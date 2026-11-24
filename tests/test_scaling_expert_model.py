@@ -355,3 +355,18 @@ def test_repeated_steps_are_bitwise_identical():
         loss.backward()
         results.append([loss.detach()] + [p.grad.clone() for p in model.parameters() if p.grad is not None])
     assert all(torch.equal(a, b) for a, b in zip(*results))
+
+
+def test_router_stays_fp32_under_bf16_autocast():
+    """Rounding router scores to BF16 can change which experts top-k selects."""
+    torch.manual_seed(0)
+    arch = ExpertArchitecture(family="moe", layers=3, width=32, heads=2, routed_experts=16, top_k=4, expert_width=8)
+    module = RoutedExperts(arch, 1)
+    for p in module.parameters():
+        nn.init.normal_(p, std=.3)
+    rows = torch.randn(64, arch.width).bfloat16()
+    expected = rows.float() @ module.router.weight.T
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        logits, gates, index = module.route(rows)
+    assert logits.dtype == gates.dtype == torch.float32
+    torch.testing.assert_close(logits, expected, rtol=1e-6, atol=1e-6)

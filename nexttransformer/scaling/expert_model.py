@@ -35,7 +35,7 @@ from nexttransformer.models.backbone import GPT, GPTConfig, MLP, Linear, norm
 from nexttransformer.models.config import CHUNK_BACKENDS
 from nexttransformer.models.linear import CausalDepthwise, LinearMixer
 from nexttransformer.models.lm import FlexibleMLP
-from nexttransformer.models.sparse import SparseMixer
+from nexttransformer.models.sparse import BACKENDS as SPARSE_BACKENDS, SparseMixer
 from nexttransformer.scaling.moe_recipe import EXPERT_FAMILIES, load_t3_recipe
 
 MANIFEST = Path(__file__).resolve().parents[2] / "configs/scaling/t3.json"
@@ -275,9 +275,11 @@ class RoutedExperts(nn.Module):
             nn.init.normal_(self.router.weight, std=self.router_init_std)
 
     def route(self, rows):
-        logits = self.router(rows.float())
-        selected, index = logits.topk(self.top_k, dim=-1)
-        return logits, selected.softmax(-1), index
+        # FP32 even inside the trainer's BF16 autocast, which would otherwise round the router matmul.
+        with torch.autocast(rows.device.type, enabled=False):
+            logits = F.linear(rows.float(), self.router.weight.float())
+            selected, index = logits.topk(self.top_k, dim=-1)
+            return logits, selected.softmax(-1), index
 
     def _counts(self, index):
         if self.accounting:
@@ -364,6 +366,14 @@ class ExpertLM(GPT):
         for block in self.transformer.h:
             if isinstance(block.attn, SparseMixer):
                 block.attn.in_burnin = self.optimizer_step < self.arch.burnin_steps
+
+    def set_sparse_backend(self, backend):
+        """DSA execution path: "reference" (CPU and the cost audit) or "kernel" (CUDA); the same function."""
+        if backend not in SPARSE_BACKENDS:
+            raise ValueError(f"unknown sparse backend {backend!r}")
+        for block in self.transformer.h:
+            if isinstance(block.attn, SparseMixer):
+                block.attn.backend = backend
 
     @property
     def routed_layers(self):
