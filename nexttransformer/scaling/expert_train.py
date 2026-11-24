@@ -160,8 +160,9 @@ def evaluation_model(arch, directory, device):
     model = build_expert_model(arch, device)
     model.load_state_dict(state, strict=True)
     model.set_step(saved['state']['step'])
-    if device.type == 'cuda':
-        model.set_sparse_backend('kernel')
+    # As in the 49B trainer: CORE inputs have any length, and DSA's kernel needs multiples of 128 tokens.
+    # The reference path computes the same function.
+    model.set_sparse_backend('reference')
     return model, saved['state']['step']
 
 
