@@ -470,6 +470,8 @@ def run_core(args, arch, output, node, device, tokenizer, steps, tc, rank):
     for step in steps:
         model, loaded = evaluation_model(arch, node_directory(output, step, node), device)
         if loaded != step: raise RuntimeError('checkpoint step differs from its directory')
+        rows = tc.global_batch_tokens//arch.sequence_len
+        model.forward_flops_per_token = main_term_formula(arch, stages(arch)[-1], rows=rows)/tc.global_batch_tokens/3
         # CORE inputs vary in length; compiled kernels specialized to one length (KDA's gated output) run
         # eagerly, with the same arithmetic.
         with torch.compiler.set_stance('force_eager'):
