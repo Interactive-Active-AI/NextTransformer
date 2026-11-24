@@ -2,9 +2,9 @@
 
 Status: CPU mathematics, expert parallelism, cost proofs, optimizer and trainer resume verified on CPU.
 On one 8×H200 node: KDA kernels against the FP64 oracle, the routed-expert layer against the CPU and
-across expert layouts, trainer resume, NCCL transport, and throughput and memory of all eight Hybrid and
-Looped cells (synthetic tokens; real-data runs await the staged data). Routing coefficients are pilot
-settings, not frozen.
+across expert layouts, throughput and memory of all eight Hybrid and Looped cells, and the trainer on the
+pinned data and tokenizer (resource verification, resume, validation BPB, full CORE-22, and the launch
+of a formal configuration). Routing coefficients are pilot settings, not frozen.
 
 ## Files
 
@@ -128,6 +128,24 @@ GPU-hours are for the cell's whole budget, before evaluation and checkpoint over
   bitwise reproducible. The FLA and DSA kernels add their own precision (logits within 6e-3 of the CPU
   in FP32, within 2e-2 in BF16). NVIDIA containers set `TORCH_ALLOW_TF32_CUBLAS_OVERRIDE`; the router
   matmul stays IEEE FP32 regardless.
+
+## Single-node run on the pinned data
+
+With the pinned ClimbMix revision (all 6,543 shards) and tokenizer, verified by `verify_resources`:
+
+- kda-dsa-T3-L20, P=1: a run stopped after update 3 and resumed equals the continuous run bitwise in
+  every loss, gradient norm and the validation BPB; the training loss falls from 10.40 to 9.46 in six
+  updates. Data loading takes about 0.05 s of a 3.1 s update; one full validation (41,943,040 tokens)
+  takes 46 s.
+- Full CORE-22 on the consolidated checkpoint: 22 entries without truncation (maxEvaluatedTokens 5,835),
+  about 28 minutes for L20 on eight GPUs. CORE runs DSA's reference path, as the 49B trainer does,
+  because its inputs are not multiples of 128 tokens, and runs length-specialized compiled kernels
+  eagerly.
+- kda-dsa-T3-L32, P=4: validation through the expert exchanges stays in step across ranks.
+- The unmodified formal L20 configuration launches with its cost proof current, validates on the
+  full validation budget (BPB 3.1689 at update 0, against 3.1688 for the published Dense T3-L20 record),
+  and stops cleanly. Throughput on real data equals the synthetic measurements (L20: 3.09 s per update
+  for Hybrid, 1.87 s for Looped).
 
 ## Launching
 
