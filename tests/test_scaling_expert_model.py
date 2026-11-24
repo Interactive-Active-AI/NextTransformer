@@ -372,3 +372,16 @@ def test_router_stays_fp32_under_bf16_autocast():
         logits, gates, index = module.route(rows)
     assert logits.dtype == gates.dtype == torch.float32
     torch.testing.assert_close(logits, expected, rtol=1e-6, atol=1e-6)
+
+
+def test_evaluation_accepts_prompts_beyond_the_training_context():
+    """Full CORE prompts reach 5,835 tokens at a 2,048-token training context."""
+    arch = load_architecture("kda-dsa-T3-L20").debug()
+    model = build_expert_model(arch)
+    tokens = torch.randint(arch.vocab_size, (1, 3 * arch.sequence_len))
+    with pytest.raises(ValueError):
+        model(tokens, tokens)
+    model.eval()
+    with torch.no_grad():
+        logits = model(tokens)
+    assert logits.shape == (1, 3 * arch.sequence_len, arch.vocab_size) and torch.isfinite(logits).all()

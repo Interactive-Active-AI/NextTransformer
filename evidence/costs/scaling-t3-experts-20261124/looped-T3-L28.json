@@ -36,7 +36,7 @@
     "cell_id": "looped-T3-L28"
   },
   "torch": "2.9.1",
-  "audit_seconds": 4.454128958284855,
+  "audit_seconds": 4.54362029209733,
   "per_token": {
     "joint": {
       "main_term_flops_per_token": 6312886415.9296875,
@@ -366,9 +366,9 @@
       "nexttransformer/protocol/compute.py": "208d630abcd0e9dbe2991a18591f50dcd7ddab52753c3ac12fd60949bb58d711",
       "nexttransformer/protocol/fingerprint.py": "030484506aac68e35e5292246a2b21b92c39216971784ffd1a7d03c90f4290e7",
       "nexttransformer/scaling/expert_cost.py": "a4eb655be328654f3658ea0f4204848a8ca336c3b5c468379d1094d3b48a2156",
-      "nexttransformer/scaling/expert_model.py": "99fc5cc0fd849b2e806731f424fc6a942b958c14ce9b6ed5acab5b33293331d3",
+      "nexttransformer/scaling/expert_model.py": "3c7f2010187b13f4b700e7b9e179c311a9697747f8499c2e4e843d20f7944e61",
       "nexttransformer/scaling/moe_recipe.py": "b4ef25f14665d87367a35ea2d3cdc58558d9d1196a38b9083e723adcf4dbd3e8"
     },
-    "sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606"
+    "sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036"
   }
 }

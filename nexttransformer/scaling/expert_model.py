@@ -494,7 +494,10 @@ class ExpertLM(GPT):
 
     def forward(self, idx, targets=None, loss_reduction="mean"):
         a = self.arch
-        if idx.ndim != 2 or not 0 < idx.shape[1] <= a.sequence_len:
+        # Training rows are at most the training context. Evaluation may run longer prompts (full CORE
+        # reaches 5,835 tokens), as the native shell's inference view allows: up to the rotary cache.
+        limit = a.sequence_len if self.training else self.cos.size(1)
+        if idx.ndim != 2 or not 0 < idx.shape[1] <= limit:
             raise ValueError("expects packed rows with 0 < T <= context")
         t = idx.shape[1]
         cos_sin = (self.cos[:, :t], self.sin[:, :t])

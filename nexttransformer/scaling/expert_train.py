@@ -470,8 +470,11 @@ def run_core(args, arch, output, node, device, tokenizer, steps, tc, rank):
     for step in steps:
         model, loaded = evaluation_model(arch, node_directory(output, step, node), device)
         if loaded != step: raise RuntimeError('checkpoint step differs from its directory')
-        result = evaluate_core(model, tokenizer, args.resources, device, tc.core_max_per_task if step < tc.steps else -1,
-                               core_max_tokens=args.core_max_tokens)
+        # CORE inputs vary in length; compiled kernels specialized to one length (KDA's gated output) run
+        # eagerly, with the same arithmetic.
+        with torch.compiler.set_stance('force_eager'):
+            result = evaluate_core(model, tokenizer, args.resources, device,
+                                   tc.core_max_per_task if step < tc.steps else -1, core_max_tokens=args.core_max_tokens)
         event = {'event': 'core', 'step': step, **result}
         if rank == 0:
             atomic_json(output/('core_final.json' if step == tc.steps else f'core_{step:08d}.json'), event)

@@ -24,7 +24,7 @@
       },
       "manifest_estimated_updates": null,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "64714289d541505b99537b978006c6a786666111355ba22c7ff5cd33dfe0f1ca",
+      "source_sha256": "fb454ecf72faf4c44b07cc69ded0e0865df6498cb0d9f998271b667a26ddab33",
       "proof": "kda-dsa-T3-L16.json"
     },
     "kda-dsa-T3-L20": {
@@ -47,7 +47,7 @@
       },
       "manifest_estimated_updates": null,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "64714289d541505b99537b978006c6a786666111355ba22c7ff5cd33dfe0f1ca",
+      "source_sha256": "fb454ecf72faf4c44b07cc69ded0e0865df6498cb0d9f998271b667a26ddab33",
       "proof": "kda-dsa-T3-L20.json"
     },
     "kda-dsa-T3-L28": {
@@ -70,7 +70,7 @@
       },
       "manifest_estimated_updates": null,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "64714289d541505b99537b978006c6a786666111355ba22c7ff5cd33dfe0f1ca",
+      "source_sha256": "fb454ecf72faf4c44b07cc69ded0e0865df6498cb0d9f998271b667a26ddab33",
       "proof": "kda-dsa-T3-L28.json"
     },
     "kda-dsa-T3-L32": {
@@ -93,7 +93,7 @@
       },
       "manifest_estimated_updates": null,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "64714289d541505b99537b978006c6a786666111355ba22c7ff5cd33dfe0f1ca",
+      "source_sha256": "fb454ecf72faf4c44b07cc69ded0e0865df6498cb0d9f998271b667a26ddab33",
       "proof": "kda-dsa-T3-L32.json"
     },
     "looped-T3-L16": {
@@ -113,7 +113,7 @@
       },
       "manifest_estimated_updates": 63357,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606",
+      "source_sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036",
       "proof": "looped-T3-L16.json"
     },
     "looped-T3-L20": {
@@ -133,7 +133,7 @@
       },
       "manifest_estimated_updates": 36348,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606",
+      "source_sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036",
       "proof": "looped-T3-L20.json"
     },
     "looped-T3-L28": {
@@ -153,7 +153,7 @@
       },
       "manifest_estimated_updates": 15107,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606",
+      "source_sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036",
       "proof": "looped-T3-L28.json"
     },
     "looped-T3-L32": {
@@ -173,7 +173,7 @@
       },
       "manifest_estimated_updates": 10545,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606",
+      "source_sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036",
       "proof": "looped-T3-L32.json"
     },
     "moe-T3-L16": {
@@ -193,7 +193,7 @@
       },
       "manifest_estimated_updates": 63357,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606",
+      "source_sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036",
       "proof": "moe-T3-L16.json"
     },
     "moe-T3-L20": {
@@ -213,7 +213,7 @@
       },
       "manifest_estimated_updates": 36348,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606",
+      "source_sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036",
       "proof": "moe-T3-L20.json"
     },
     "moe-T3-L28": {
@@ -233,7 +233,7 @@
       },
       "manifest_estimated_updates": 15107,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606",
+      "source_sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036",
       "proof": "moe-T3-L28.json"
     },
     "moe-T3-L32": {
@@ -253,7 +253,7 @@
       },
       "manifest_estimated_updates": 10545,
       "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
-      "source_sha256": "4626336e882a52ae7c55148b426c6a11f90c00ac331a1d5b3a7c909dd3313606",
+      "source_sha256": "e4b88f3d93779ae18448bbc5b7b30653947254750c0c0c4d9c76835b392ed036",
       "proof": "moe-T3-L32.json"
     }
   }
