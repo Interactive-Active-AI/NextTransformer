@@ -93,3 +93,17 @@ def test_expert_parallel_run_resumes_bitwise_and_consolidates(tmp_path, monkeypa
     model.load_state_dict(state, strict=True)
     assert saved["state"]["step"] == 6 and saved["expert_parallel_size"] == WORLD
     assert torch.equal(model.transformer.h[1].mlp.expert_fc[2:4], banks[1])
+
+
+@pytest.mark.parametrize("family", ["kda_dsa", "looped"])
+@pytest.mark.parametrize("depth", [16, 20, 28, 32])
+def test_cell_configs_train_the_manifest_cell_on_its_proven_budget(family, depth):
+    from nexttransformer.scaling.expert_train import check_cell, load_expert_config
+    root = Path(__file__).resolve().parents[1]
+    arch, train, proof_path = load_expert_config(root / f"configs/scaling/t3_{family}_l{depth}.json")
+    assert arch == load_architecture(arch.cell_id)
+    dense = json.loads((root / "configs/scaling/t3_dense_l20.json").read_text())["train"]
+    assert {k: v for k, v in asdict(train).items() if k != "total_tokens"} == \
+        {k: v for k, v in dense.items() if k != "total_tokens"}
+    proof, _ = check_cell(arch, train, proof_path)
+    assert proof["plan"]["tokens"] == train.total_tokens and abs(proof["plan"]["relative_error"]) < 1e-4
