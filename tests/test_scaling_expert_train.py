@@ -108,6 +108,8 @@ def test_expert_parallel_run_resumes_bitwise_and_consolidates(tmp_path, monkeypa
         assert pairs[step]["grad_norm"] == pairs_resumed[step]["grad_norm"]
         assert abs(pairs[step]["lm_loss"] - expected[step]["lm_loss"]) < 1e-5
     from nexttransformer.scaling.expert_checkpoint import consolidated_state
+    pair_shards = _weights(tmp_path, "pairs", 6)[1]
+    assert [s["experts"] is None for s in pair_shards] == [False, False, True, True]   # replicas write no banks
     paired, _ = consolidated_state(tmp_path / "pairs/checkpoint_00000006/node_000")
     for name, value in paired.items():
         if name.endswith(".expert_fc"):

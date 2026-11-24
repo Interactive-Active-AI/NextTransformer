@@ -1,8 +1,9 @@
 """Checkpoints of expert-parallel T3 runs, in the layout of `nexttransformer.scaling.checkpoint`.
 
 checkpoint_<step>/node_<n>/ holds `model.pt` (the replicated parameters, configurations and run state,
-written once per node), one `rank_<r>.pt` per rank (its routed-expert banks, optimizer shard, RNG states
-and data cursor) and `complete.json` (sizes and SHA-256 of every node's files). A run resumes on the same
+written once per node), one `rank_<r>.pt` per rank (its optimizer shard, RNG states and data cursor, and,
+for the ranks of the first expert group, their routed-expert banks; the other groups hold replicas of the
+same banks) and `complete.json` (sizes and SHA-256 of every node's files). A run resumes on the same
 rank layout; `consolidated_state` rebuilds the one-rank state dict from a node's files.
 """
 from dataclasses import asdict
@@ -41,7 +42,9 @@ def save_expert_checkpoint(output, model, optimizer, stream, train_config, state
         files[name] = {'bytes': (directory/name).stat().st_size, 'sha256': sha256(directory/name)}
 
     replicated, experts = split_state(model)
-    write(f'rank_{rank:04d}.pt', {'experts': experts, 'optimizer': optimizer.state_dict(), 'rng': rng_state(),
+    parallel = model.routed_layers[0].parallel
+    write(f'rank_{rank:04d}.pt', {'experts': experts if rank < parallel else None,
+                                   'optimizer': optimizer.state_dict(), 'rng': rng_state(),
                                    'data': stream.state_dict(), 'optimizer_step': model.optimizer_step})
     if local_rank == 0:
         write('model.pt', {'model': replicated, 'architecture': asdict(model.arch), 'train_config': asdict(train_config),
@@ -66,7 +69,8 @@ def load_expert_checkpoint(output, step, model, optimizer, stream, device):
         manifest = json.loads((directory/'complete.json').read_text())
         files = manifest['nodes'][f'{node:03d}']['files']
         layout = (manifest['world_size'], manifest['local_world_size']) == (world, local_world)
-        needed = [f'rank_{rank:04d}.pt', 'model.pt']
+        parallel = model.routed_layers[0].parallel
+        needed = sorted({f'rank_{rank:04d}.pt', f'rank_{rank % parallel:04d}.pt', 'model.pt'})
         ok = layout and all((directory/name).stat().st_size == files[name]['bytes'] and
                             sha256(directory/name) == files[name]['sha256'] for name in needed)
     except (OSError, KeyError, ValueError):
@@ -77,7 +81,9 @@ def load_expert_checkpoint(output, step, model, optimizer, stream, device):
     local = torch.load(directory/f'rank_{rank:04d}.pt', map_location='cpu', weights_only=False)
     if saved['architecture'] != asdict(model.arch) or saved['expert_parallel_size'] != model.routed_layers[0].parallel:
         raise ValueError('checkpoint architecture or expert layout differs from this run')
-    model.load_state_dict({**saved['model'], **local['experts']}, strict=True)
+    experts = local['experts'] if rank < parallel else torch.load(
+        directory/f'rank_{rank % parallel:04d}.pt', map_location='cpu', weights_only=False, mmap=True)['experts']
+    model.load_state_dict({**saved['model'], **experts}, strict=True)
     model.set_step(local['optimizer_step'])
     optimizer.load_state_dict(local['optimizer'])
     stream.load_state_dict(local['data'])

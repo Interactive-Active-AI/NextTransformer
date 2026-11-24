@@ -17,8 +17,9 @@ event history and W&B run on rank zero. It differs where the expert families req
   consolidated model without expert parallelism. CORE gives ranks unequal numbers of variable-length
   examples, which the experts' collective exchanges cannot follow; the scores are those of the same weights.
 
---dry-run prints the plan, --benchmark times updates (with --synthetic-data before data is staged),
---smoke-steps runs a bounded test, --core-only evaluates CORE for a run's existing checkpoints.
+--dry-run prints the plan, --benchmark times updates, --smoke-steps runs a bounded test (both may use
+--synthetic-data before the data is staged; such smoke runs skip evaluation), --core-only evaluates CORE
+for a run's existing checkpoints.
 """
 from nexttransformer.runtime.site import add_runtime_arguments, bootstrap_runtime
 if __name__ == '__main__':
@@ -180,7 +181,8 @@ def main(argv=None):
     parser.add_argument('--stop-after', type=int, default=0, help='checkpoint and stop after this many updates of this launch')
     parser.add_argument('--benchmark', type=int, default=0, metavar='STEPS',
                         help='time STEPS updates; no evaluation, checkpoints, tracking or run records')
-    parser.add_argument('--synthetic-data', action='store_true', help='benchmark on seeded uniform tokens')
+    parser.add_argument('--synthetic-data', action='store_true',
+                        help='seeded uniform tokens for benchmarks and smoke runs; skips evaluation')
     parser.add_argument('--core-only', action='store_true', help="evaluate CORE for this run's pending checkpoints")
     parser.add_argument('--expert-parallel', type=int, default=0,
                         help='ranks per expert group (default: all ranks of the node); the groups replicate each other')
@@ -193,7 +195,8 @@ def main(argv=None):
         parser.error('--resume takes never, auto or a step')
     if args.benchmark and (args.smoke_steps or args.stop_after or args.resume != 'never' or args.core_only):
         parser.error('--benchmark cannot be combined with smoke, stop, resume or CORE options')
-    if args.synthetic_data and not args.benchmark: parser.error('--synthetic-data is for benchmarks only')
+    if args.synthetic_data and not (args.benchmark or args.smoke_steps):
+        parser.error('--synthetic-data is for benchmarks and smoke runs only')
     if args.keep_local < 2: parser.error('--keep-local must keep at least two checkpoints')
     arch, tc, proof_path = load_expert_config(args.config)
     rows = tc.global_batch_tokens//arch.sequence_len
@@ -341,7 +344,7 @@ def main(argv=None):
                 print(json.dumps(event), flush=True)
 
         def validation(step):
-            if benchmark or step in state['completed_val_steps']: return
+            if benchmark or args.synthetic_data or step in state['completed_val_steps']: return
             result = evaluate_bpb(model, tokenizer, data_dir, args.resources, val_tokens, args.micro_batch, rank, world, device)
             state['completed_val_steps'].append(step)
             state['validation_forward_flops'] += result['forward_flops_estimate']
