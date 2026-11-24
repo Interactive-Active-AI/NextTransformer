@@ -40,7 +40,8 @@ def _rank(rank, port, root, run, argv):
         experts=model.transformer.h[1].mlp.expert_fc.shape[0], parallel=model.transformer.h[1].mlp.parallel)
     expert_train.main(["--config", str(root / "config.json"), "--output", str(root / run), "--runtime-dir",
                        str(root / "runtime"), "--resources", str(root), "--data-dir", str(root), "--micro-batch", "1",
-                       "--log-every", "1", "--wandb-mode", "disabled", "--smoke-steps", "6", *argv])
+                       "--log-every", "1", "--wandb-mode", "disabled",
+                       *([] if "--core-only" in argv else ["--smoke-steps", "6"]), *argv])
 
 
 def _run(root, run, *argv):

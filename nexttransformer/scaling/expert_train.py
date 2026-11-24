@@ -215,7 +215,8 @@ def main(argv=None):
     smoke = benchmark or bool(args.smoke_steps)
     proof, stale = (check_cell(arch, tc, proof_path) if is_manifest_cell(arch.cell_id) and not benchmark
                     else (None, []))
-    if not smoke and (proof is None or (stale and not args.allow_source_change)):
+    # Training needs the proven budget on the current source; evaluating existing checkpoints does not.
+    if not smoke and not args.core_only and (proof is None or (stale and not args.allow_source_change)):
         raise ValueError('a full run needs its cost proof recorded on the current source'
                          + (f'; changed since the proof: {stale}' if stale else ''))
     output = args.output or args.runtime_dir/'runs'/(args.run_name or 'scaling_'+args.config.stem)
@@ -227,7 +228,7 @@ def main(argv=None):
     node, local_rank, local_world = topology()
     if world != local_world:
         raise ValueError('a cell runs on one node so that expert exchanges stay inside it')
-    if not smoke and world != 8:
+    if not smoke and not args.core_only and world != 8:
         raise ValueError('formal runs keep the frozen 8-stream data layout of the published Dense cells')
     expert_parallel = args.expert_parallel or world
     if world % expert_parallel or arch.routed_experts % expert_parallel:
