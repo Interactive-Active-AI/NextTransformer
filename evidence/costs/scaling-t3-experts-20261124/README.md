@@ -54,7 +54,7 @@ one convention to all three families.
 
 ## The two conventions disagree by family
 
-The operator ledger is 0.87–0.91 of the main term for Vanilla MoE and Looped, but 0.998–0.999 of it for
+The operator ledger is 0.87–0.91 of the main term for Vanilla MoE and Looped, but 0.997–0.998 of it for
 Hybrid's sparse stage. The main term charges full attention for all S keys although causal attention
 needs about half, while DSA's 256 keys are charged nearly as executed. Budgets fixed with the ledger
 would give the full-attention families 9.5–15% more updates (L32 to L16) and Hybrid 0.2–0.3% more. These proofs
@@ -67,4 +67,4 @@ export CUDA_VISIBLE_DEVICES= NANOCHAT_DTYPE=float32 TORCH_COMPILE_DISABLE=1 OMP_
 python -m nexttransformer.scaling.expert_cost --cells kda-dsa-T3-L20 --output <directory>
 ```
 
-Each cell takes about 20 s (Looped L16) to 2 min (Hybrid L32) on one CPU core.
+Each cell takes a few seconds (Vanilla MoE, Looped) to about 40 s (Hybrid L32) on one CPU core.
