@@ -120,6 +120,11 @@ class ExpertArchitecture:
     def n_kv_head(self): return self.heads
     @property
     def method(self): return self.family
+    # Read by the native evaluation and tracking code: one routing step, no Circle exits.
+    @property
+    def architecture(self): return self.family
+    @property
+    def routing_steps(self): return 1
 
     @property
     def n_layer(self):
@@ -345,6 +350,11 @@ class ExpertLM(GPT):
         super().__init__(GPTConfig(sequence_len=arch.sequence_len, vocab_size=arch.vocab_size, n_layer=arch.n_layer,
                                    n_embd=arch.width, n_head=arch.heads, n_kv_head=arch.heads, window_pattern="L"))
         self.arch = arch
+        self.config = arch                     # the native evaluation reads sequence length and routing steps
+        self.max_seq_len = arch.sequence_len
+        self.forward_flops_per_token = 0.      # set by the trainer from the cost proof; evaluation reports it
+        self.last_stats = {}
+        self.last_loads = []
         self.value_embeds = nn.ModuleDict()
         for i, (block, kind) in enumerate(zip(self.transformer.h, arch.layout)):
             if kind == "kda":
@@ -423,6 +433,7 @@ class ExpertLM(GPT):
         x0, backout = x, None
         zero = x.new_zeros((), dtype=torch.float32)
         balance, z, index = zero, zero, zero
+        self.last_loads = []
         order = a.execution_order
         for virtual, physical in enumerate(order):
             block = self.transformer.h[physical]
@@ -430,6 +441,7 @@ class ExpertLM(GPT):
             x = block(x, None, cos_sin, self.window_sizes[physical], None)
             if isinstance(block.mlp, RoutedExperts):
                 balance, z = balance + block.mlp.last_terms[0], z + block.mlp.last_terms[1]
+                self.last_loads.append(block.mlp.last_load)
             if isinstance(block.attn, SparseMixer):
                 index = index + block.attn.last_aux
             if virtual == len(order) // 2:
@@ -437,6 +449,8 @@ class ExpertLM(GPT):
         x = norm(x - self.backout_lambda.to(x.dtype) * backout)
         logits = self.lm_head(x)[..., :a.vocab_size].float()
         logits = 15 * torch.tanh(logits / 15)
+        self.last_stats = dict(input_tokens=idx.numel(), forward_flops=self.forward_flops_per_token * idx.numel(),
+                               active_depth_sum=idx.numel() * len(order), active_tokens=[idx.numel()])
         if targets is None:
             return logits
         losses = F.cross_entropy(logits.flatten(0, 1), targets.flatten(), ignore_index=-1,
