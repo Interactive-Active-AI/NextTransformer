@@ -17,7 +17,7 @@ WORLD = 4
 ARCH = load_architecture("kda-dsa-T3-L20").debug(vocab_size=64, sequence_len=16, routed_experts=8, top_k=2,
                                                 burnin_steps=2)
 TRAIN = dict(protocol="test", total_tokens=8 * 128, global_batch_tokens=128, val_every=2, val_tokens=64,
-             final_bpb_tokens=64, checkpoint_every=2, milestone_every=4)
+             final_bpb_tokens=64, checkpoint_every=2, milestone_every=4, core_every=4)
 
 
 def _write_config(root):
@@ -34,6 +34,10 @@ def _rank(rank, port, root, run, argv):
         data_revision="r", data_inventory_sha256="i", validation_sha256="v", tokenizer_sha256="t"), "manifest")
     expert_train.RustBPETokenizer.from_directory = staticmethod(lambda path: Tokenizer())
     expert_train.evaluate_bpb = lambda *a, **k: dict(val_bpb=1.0, forward_flops_estimate=0.0, seconds=0.0)
+    # CORE sees the consolidated one-rank model: report a quantity that needs every rank's experts.
+    expert_train.evaluate_core = lambda model, *a, **k: dict(
+        core_metric=float(model.transformer.h[1].mlp.expert_fc.double().sum()),
+        experts=model.transformer.h[1].mlp.expert_fc.shape[0], parallel=model.transformer.h[1].mlp.parallel)
     expert_train.main(["--config", str(root / "config.json"), "--output", str(root / run), "--runtime-dir",
                        str(root / "runtime"), "--resources", str(root), "--data-dir", str(root), "--micro-batch", "1",
                        "--log-every", "1", "--wandb-mode", "disabled", "--smoke-steps", "6", *argv])
@@ -87,6 +91,13 @@ def test_expert_parallel_run_resumes_bitwise_and_consolidates(tmp_path, monkeypa
     # Each rank holds its own experts; together they form the one-rank model.
     banks = [s["experts"]["transformer.h.1.mlp.expert_fc"] for s in a[1]]
     assert all(bank.shape[0] == 2 for bank in banks) and not torch.equal(banks[0], banks[1])
+    # CORE after the run, from the step-4 checkpoint, on every rank's consolidated model.
+    _run(tmp_path, "continuous", "--core-only")
+    core = json.loads((tmp_path / "continuous/core_00000004.json").read_text())
+    shards4 = _weights(tmp_path, "continuous", 4)[1]
+    total = sum(float(s["experts"]["transformer.h.1.mlp.expert_fc"].double().sum()) for s in shards4)
+    assert core["experts"] == ARCH.routed_experts and core["parallel"] == 1
+    assert abs(core["core_metric"] - total) < 1e-9
     from nexttransformer.scaling.expert_checkpoint import consolidated_state
     state, saved = consolidated_state(tmp_path / "continuous/checkpoint_00000006/node_000")
     model = build_expert_model(ARCH)
