@@ -1,8 +1,10 @@
 # T3 expert families: Vanilla MoE, Hybrid (KDA–DSA) and Looped
 
 Status: CPU mathematics, expert parallelism, cost proofs, optimizer and trainer resume verified on CPU.
-GPU kernels verified on H200 for KDA (FLA chunk kernels against the FP64 oracle). Throughput and memory
-measurements are in progress. Routing coefficients are pilot settings, not frozen.
+On one 8×H200 node: KDA kernels against the FP64 oracle, the routed-expert layer against the CPU and
+across expert layouts, trainer resume, NCCL transport, and throughput and memory of all eight Hybrid and
+Looped cells (synthetic tokens; real-data runs await the staged data). Routing coefficients are pilot
+settings, not frozen.
 
 ## Files
 
@@ -41,11 +43,12 @@ between them comes from attention or weight sharing, not from two MoE implementa
 
 ## Expert parallelism
 
-A cell runs on one node with expert parallelism over its ranks: rank r of P holds experts
-[r·E/P, (r+1)·E/P). Slots go to the owner of their expert and their outputs come back by two all-to-all
+A cell runs on one node. `--expert-parallel P` splits the experts over groups of P consecutive ranks
+(rank r of a group holds experts [r·E/P, (r+1)·E/P)); the groups replicate one another. Slots go to the owner of their expert and their outputs come back by two all-to-all
 exchanges whose backward is the reverse exchange. Everything else is replicated. After the micro-batches
-of an update, replicated gradients are averaged over the ranks and expert gradients are divided by P,
-since the reverse exchange already summed every rank's tokens into them. There is no DDP.
+of an update, replicated gradients are averaged over all ranks; expert gradients, which the reverse
+exchange already summed over the group, are summed over replicas and divided by the number of ranks.
+Replicas share the expert Muon update. There is no DDP. Checkpoints hold one copy of each expert shard.
 
 ## Verification on CPU
 
@@ -91,6 +94,40 @@ options of `nexttransformer.scaling.train`. Differences from the Dense trainer:
   consolidated model without expert parallelism; `--core-only` repeats pending evaluations. CORE gives
   ranks unequal numbers of variable-length examples, which the experts' exchanges cannot follow. The
   scores are those of the same weights.
+
+## Measured on one 8×H200 node
+
+The trainer's `--benchmark` on synthetic tokens, optimizer included, for the fastest layout that fits.
+GPU-hours are for the cell's whole budget, before evaluation and checkpoint overhead.
+
+| Cell | Expert layout | Micro-batch | Seconds per update | Tokens/s per GPU | MFU | GPU-hours | Peak memory |
+|---|---|---|---|---|---|---|---|
+| kda-dsa-T3-L16 | P=1 | 16 | 1.79 | 73,400 | 10.3% | 274 | 92 GiB |
+| kda-dsa-T3-L20 | P=1 | 8 | 3.09 | 42,400 | 10.5% | 267 | 92 GiB |
+| kda-dsa-T3-L28 | P=2 | 4 | 7.47 | 17,600 | 10.8% | 260 | 106 GiB |
+| kda-dsa-T3-L32 | P=4 | 4 | 9.50 | 13,800 | 12.3% | 229 | 110 GiB |
+| looped-T3-L16 | P=1 | 16 | 1.15 | 114,300 | 17.4% | 162 | 61 GiB |
+| looped-T3-L20 | P=1 | 16 | 1.85 | 70,700 | 18.8% | 150 | 93 GiB |
+| looped-T3-L28 | P=2 | 8 | 4.82 | 27,200 | 17.4% | 162 | 100 GiB |
+| looped-T3-L32 | P=4 | 4 | 7.11 | 18,400 | 16.9% | 166 | 74 GiB |
+
+- Expert layout: P is the size of an expert group; the other groups replicate it. With P=8 the two
+  all-to-all exchanges per routed layer took about half of each micro-step (about 300 GB/s per GPU over
+  NVLink, close to its practical limit), so the smallest P that fits memory is fastest.
+- Hybrid runs at lower MFU than Looped mainly because DSA's GPU kernel executes 128 × 128 tiles and
+  the 256 selected keys of a query spread over most tiles at a 2,048-token context, so the executed work
+  is close to dense attention while the main term charges 256 keys. KDA's FLA kernels take about a quarter
+  of a Hybrid micro-step.
+- Checks on the same node: the routed-expert layer at the L20 width with 256 experts matches the CPU to
+  about 1e-6 in IEEE FP32, and expert parallelism over 8 GPUs equals one GPU holding every expert bitwise
+  in outputs and replicated gradients; trainer runs stopped after update 3 and resumed equal continuous
+  runs bitwise, and NCCL used NVLink peer-to-peer. A whole Hybrid group on the GPU, with KDA's PyTorch
+  chunk algorithm and DSA's reference path in IEEE FP32, matches the CPU in the dense burn-in stage
+  (median gradient error 2e-6). In the sparse stage, DSA's indexer scores pass a ReLU, so many keys tie
+  at zero and top-256 chooses among the ties differently on CPU and CUDA; runs on one device remain
+  bitwise reproducible. The FLA and DSA kernels add their own precision (logits within 6e-3 of the CPU
+  in FP32, within 2e-2 in BF16). NVIDIA containers set `TORCH_ALLOW_TF32_CUBLAS_OVERRIDE`; the router
+  matmul stays IEEE FP32 regardless.
 
 ## Launching
 
