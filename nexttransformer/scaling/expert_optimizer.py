@@ -13,10 +13,11 @@ Groups follow the published Dense T3 recipe and add the expert families' own par
 Muon weight decay follows the scaling rule wd * sqrt(B/B0) * D12 / N, with N the logical stored block and
 head parameters whatever the expert sharding (Looped counts its core once).
 
-Gradient ownership: `synchronize_gradients` averages every replicated gradient over the data-parallel
-group and divides each expert gradient by the expert-group size, because the reverse all-to-all already
-summed every rank's tokens into it. The optimizer then shards the replicated states as the Dense trainer
-does and updates expert banks locally.
+Gradient ownership: an expert's owner in each expert group receives, through the reverse all-to-all,
+the sum of every group member's contribution. `synchronize_gradients` therefore sums expert gradients over
+the replicas of the same experts (one per expert group) and divides by the number of ranks, and averages
+every replicated gradient over all ranks; both then equal the gradient of the mean loss. The optimizer
+shards the replicated states as the Dense trainer does and updates expert banks locally.
 """
 from collections import defaultdict
 import math
@@ -93,8 +94,8 @@ def parameter_groups(model, config):
 
 
 @torch.no_grad()
-def synchronize_gradients(model, data_group=None, expert_group=None):
-    """Average replicated gradients over data ranks; scale expert gradients by 1 / expert-group size."""
+def synchronize_gradients(model, data_group=None, expert_group=None, replica_group=None):
+    """Average replicated gradients over all ranks; sum expert gradients over replicas, divided by all ranks."""
     replicated, experts = [], []
     for name, p in model.named_parameters():
         if p.grad is None:
@@ -110,8 +111,14 @@ def synchronize_gradients(model, data_group=None, expert_group=None):
             for grad, value in zip(grads, _unflatten_dense_tensors(flat, grads)):
                 grad.copy_(value)
     parallel = dist.get_world_size(expert_group) if expert_group is not None else 1
-    if parallel > 1:
-        torch._foreach_div_(experts, float(parallel))
+    replicas = dist.get_world_size(replica_group) if replica_group is not None else 1
+    if replicas > 1:
+        flat = _flatten_dense_tensors(experts)
+        dist.all_reduce(flat, group=replica_group)
+        for grad, value in zip(experts, _unflatten_dense_tensors(flat, experts)):
+            grad.copy_(value)
+    if parallel*replicas > 1:
+        torch._foreach_div_(experts, float(parallel*replicas))
 
 
 class ExpertOptimizer(ExperimentOptimizer):

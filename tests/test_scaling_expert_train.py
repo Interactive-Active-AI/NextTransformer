@@ -98,7 +98,20 @@ def test_expert_parallel_run_resumes_bitwise_and_consolidates(tmp_path, monkeypa
     total = sum(float(s["experts"]["transformer.h.1.mlp.expert_fc"].double().sum()) for s in shards4)
     assert core["experts"] == ARCH.routed_experts and core["parallel"] == 1
     assert abs(core["core_metric"] - total) < 1e-9
+    # Two expert groups of two ranks: resumes bitwise, and trains the same model as one group of four.
+    _run(tmp_path, "pairs", "--expert-parallel", "2")
+    _run(tmp_path, "pairs-segmented", "--expert-parallel", "2", "--stop-after", "3")
+    _run(tmp_path, "pairs-segmented", "--expert-parallel", "2", "--resume", "auto")
+    pairs, pairs_resumed = _events(tmp_path, "pairs"), _events(tmp_path, "pairs-segmented")
+    for step in pairs:
+        assert pairs[step]["lm_loss"] == pairs_resumed[step]["lm_loss"]
+        assert pairs[step]["grad_norm"] == pairs_resumed[step]["grad_norm"]
+        assert abs(pairs[step]["lm_loss"] - expected[step]["lm_loss"]) < 1e-5
     from nexttransformer.scaling.expert_checkpoint import consolidated_state
+    paired, _ = consolidated_state(tmp_path / "pairs/checkpoint_00000006/node_000")
+    for name, value in paired.items():
+        if name.endswith(".expert_fc"):
+            assert value.shape[0] == ARCH.routed_experts
     state, saved = consolidated_state(tmp_path / "continuous/checkpoint_00000006/node_000")
     model = build_expert_model(ARCH)
     model.load_state_dict(state, strict=True)

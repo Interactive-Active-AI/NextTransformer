@@ -127,3 +127,41 @@ def test_expert_parallel_hybrid_model_matches_one_rank_in_both_dsa_stages(tmp_pa
         assert all(v == 0 for k, v in errors.items() if k.startswith("init/") or k == "counts"), rank
         bad = {k: v for k, v in errors.items() if v > 2e-5}
         assert not bad, (rank, bad)
+
+
+def _replica_rank(rank, port, path):
+    from nexttransformer.scaling.expert_model import build_expert_model, load_architecture
+    from nexttransformer.scaling.expert_optimizer import synchronize_gradients
+    _init(rank, port)
+    # Two expert groups of two ranks each; ranks r and r+2 hold the same experts.
+    groups = [dist.new_group([0, 1]), dist.new_group([2, 3])]
+    replicas = [dist.new_group([0, 2]), dist.new_group([1, 3])]
+    arch = load_architecture("looped-T3-L20").debug(routed_experts=8, top_k=2)
+    full, parallel = build_expert_model(arch), build_expert_model(arch, expert_group=groups[rank // 2])
+    tokens = torch.randint(arch.vocab_size, (2, arch.sequence_len + 1), generator=torch.Generator().manual_seed(rank))
+    for model in (full, parallel):
+        model(tokens[:, :-1], tokens[:, 1:]).backward()
+    synchronize_gradients(full, None, None, dist.group.WORLD)        # every rank holds every expert
+    synchronize_gradients(parallel, None, groups[rank // 2], replicas[rank % 2])
+    reference = dict(full.named_parameters())
+    errors = {}
+    for name, p in parallel.named_parameters():
+        ref = reference[name].grad
+        if name.endswith((".expert_fc", ".expert_proj")):
+            module = parallel.get_submodule(name.rsplit(".", 1)[0])
+            ref = ref[module.first:module.first + module.local]
+        errors[name] = float((p.grad - ref).abs().max() / ref.abs().max().clamp_min(1e-12))
+    gathered = [None] * WORLD
+    dist.all_gather_object(gathered, errors)
+    if rank == 0:
+        torch.save(gathered, path)
+    dist.barrier()
+    dist.destroy_process_group()
+
+
+@pytest.mark.slow
+def test_replicated_expert_groups_give_the_gradient_of_the_mean_loss(tmp_path):
+    _spawn(_replica_rank, str(tmp_path / "errors.pt"))
+    for rank, errors in enumerate(torch.load(tmp_path / "errors.pt")):
+        bad = {k: v for k, v in errors.items() if v > 1e-5}
+        assert not bad, (rank, bad)

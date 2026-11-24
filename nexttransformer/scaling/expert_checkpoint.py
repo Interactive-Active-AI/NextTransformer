@@ -88,9 +88,8 @@ def load_expert_checkpoint(output, step, model, optimizer, stream, device):
 def consolidated_state(directory):
     """The one-rank state dict of a checkpoint: replicated parameters and every rank's expert banks in order."""
     saved = torch.load(directory/'model.pt', map_location='cpu', weights_only=False, mmap=True)
-    ranks = sorted(directory.glob('rank_*.pt'))
-    if len(ranks) != saved['expert_parallel_size']:
-        raise ValueError('a single-node checkpoint holds one expert shard per rank')
+    # Ranks 0..P-1 form the first expert group; the other groups hold replicas of the same shards.
+    ranks = [directory/f'rank_{r:04d}.pt' for r in range(saved['expert_parallel_size'])]
     banks = [torch.load(path, map_location='cpu', weights_only=False, mmap=True)['experts'] for path in ranks]
     state = dict(saved['model'])
     for name in banks[0]:

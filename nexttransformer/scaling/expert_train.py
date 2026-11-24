@@ -5,8 +5,11 @@ the frozen 8-stream BestFitStream layout (every update reads the same 512 sequen
 1,000 updates, an independent final BPB, node-local checkpoints that restore every rank's state, and the
 event history and W&B run on rank zero. It differs where the expert families require:
 
-- Experts are parallel over the node's ranks and there is no DDP: `expert_optimizer.synchronize_gradients`
-  averages replicated gradients and scales expert gradients, and the gradient norm includes every expert.
+- Experts are split over groups of --expert-parallel consecutive ranks; each group holds every expert
+  once and the groups replicate one another. There is no DDP: `expert_optimizer.synchronize_gradients`
+  averages replicated gradients and combines expert gradients over replicas, and the gradient norm
+  includes every expert. The expert layout is an execution choice: it changes memory and speed, not the
+  mathematics, and a resume must keep it.
 - Compute is BF16 without autocast, the convention of the 49B trainer that validated KDA and DSA.
 - Training FLOPs per update are the cell's main term (`expert_cost`), stage by stage. A full run requires
   the cell's published cost proof, with the same budget, recorded on the current source.
@@ -179,6 +182,8 @@ def main(argv=None):
                         help='time STEPS updates; no evaluation, checkpoints, tracking or run records')
     parser.add_argument('--synthetic-data', action='store_true', help='benchmark on seeded uniform tokens')
     parser.add_argument('--core-only', action='store_true', help="evaluate CORE for this run's pending checkpoints")
+    parser.add_argument('--expert-parallel', type=int, default=0,
+                        help='ranks per expert group (default: all ranks of the node); the groups replicate each other')
     parser.add_argument('--log-every', type=int, default=10)
     parser.add_argument('--keep-local', type=int, default=2, help='rolling checkpoints kept on each node besides milestones')
     args = parser.parse_args(argv)
@@ -221,7 +226,14 @@ def main(argv=None):
         raise ValueError('a cell runs on one node so that expert exchanges stay inside it')
     if not smoke and world != 8:
         raise ValueError('formal runs keep the frozen 8-stream data layout of the published Dense cells')
-    expert_group = dist.new_group(list(range(world))) if world > 1 else None
+    expert_parallel = args.expert_parallel or world
+    if world % expert_parallel or arch.routed_experts % expert_parallel:
+        raise ValueError('expert groups must divide the ranks and the experts evenly')
+    # Every rank creates every group, in the same order.
+    groups = [dist.new_group(list(range(i, i+expert_parallel))) for i in range(0, world, expert_parallel)] if world > 1 else []
+    replicas = [dist.new_group(list(range(i, world, expert_parallel))) for i in range(expert_parallel)] if world > 1 else []
+    expert_group = groups[rank//expert_parallel] if expert_parallel > 1 else None
+    replica_group = replicas[rank % expert_parallel] if world//expert_parallel > 1 else None
     accumulation = tc.accumulation(arch, world, args.micro_batch)
     run_lock = None
     if not benchmark and local_rank == 0:
@@ -310,7 +322,7 @@ def main(argv=None):
             'model': asdict(arch), 'train': asdict(tc), **identity, 'source': source,
             'previous_source_sha256': previous_source, 'cost_proof': proof_path,
             'cost_proof_stale_files': stale, 'core_max_tokens': args.core_max_tokens, 'command': sys.argv,
-            'world_size': world, 'expert_parallel_size': world, 'nodes': hosts,
+            'world_size': world, 'expert_parallel_size': expert_parallel, 'nodes': hosts,
             'device': torch.cuda.get_device_name(device) if device.type == 'cuda' else str(device),
             'micro_batch': args.micro_batch, 'gradient_accumulation': accumulation, 'compute': 'bf16 without autocast',
             'native_manifest_sha256': manifest_hash, 'smoke': smoke, 'parameters': counts,
@@ -359,7 +371,7 @@ def main(argv=None):
                                      terms['index_loss']]).double()/accumulation
                 current = torch.stack(model.last_loads).double()
                 loads = current if loads is None else loads+current
-            synchronize_gradients(model, None, expert_group)
+            synchronize_gradients(model, None, expert_group, replica_group)
             grad_norm = global_grad_norm(model, expert_group)
             if world > 1:
                 dist.all_reduce(sums)
@@ -418,7 +430,8 @@ def main(argv=None):
             memory = torch.tensor(float(max(t[3] for t in measured)), device=device)
             if world > 1: dist.all_reduce(memory, op=dist.ReduceOp.MAX)
             seconds = statistics.median(t[0] for t in measured)
-            summary = {'event': 'benchmark', 'cell': arch.cell_id, 'world_size': world, 'micro_batch': args.micro_batch,
+            summary = {'event': 'benchmark', 'cell': arch.cell_id, 'world_size': world,
+                       'expert_parallel_size': expert_parallel, 'micro_batch': args.micro_batch,
                        'gradient_accumulation': accumulation, 'global_batch_tokens': tc.global_batch_tokens,
                        'synthetic_data': args.synthetic_data, 'attention': identity['attention'],
                        'measured_steps': len(measured), 'step_seconds': seconds,
