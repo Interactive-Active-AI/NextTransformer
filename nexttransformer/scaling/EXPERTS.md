@@ -92,6 +92,23 @@ options of `nexttransformer.scaling.train`. Differences from the Dense trainer:
   ranks unequal numbers of variable-length examples, which the experts' exchanges cannot follow. The
   scores are those of the same weights.
 
+## Launching
+
+The launchers of `launch/scaling/` serve both trainers; `TRAINER` selects this one. On the cell's node:
+
+```bash
+export TRAINER=nexttransformer.scaling.expert_train NNODES=1 NODE_RANK=0 MASTER_ADDR=127.0.0.1 MASTER_PORT=29500
+CONFIG=configs/scaling/t3_kda_dsa_l20.json
+python -m nexttransformer.scaling.expert_train --config $CONFIG --site-config site.local.json --dry-run
+OUTPUT_DIR=$RUNS/smoke launch/scaling/node.sh $CONFIG --site-config site.local.json --smoke-steps 6 --stop-after 3
+OUTPUT_DIR=$RUNS/smoke launch/scaling/node.sh $CONFIG --site-config site.local.json --smoke-steps 6 --resume auto
+# The run: the watchdog resumes from the newest complete checkpoint; s3_sync mirrors checkpoints and records.
+OUTPUT_DIR=$RUNS/kda-dsa-T3-L20 launch/scaling/watchdog.sh $CONFIG --site-config site.local.json --wandb-metrics full
+OUTPUT_DIR=$RUNS/kda-dsa-T3-L20 S3_PREFIX=s3://bucket/prefix/kda-dsa-T3-L20 launch/scaling/s3_sync.sh
+```
+
+`MICRO_BATCH` sets rows per rank and micro-step; the accumulation follows from the global batch.
+
 ## Open questions for maintainers
 
 1. The main term charges full attention for all S keys and DSA for its 256 keys; under the operator
