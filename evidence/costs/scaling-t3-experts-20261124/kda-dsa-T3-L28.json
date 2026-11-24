@@ -1,0 +1,915 @@
+{
+  "cell": "kda-dsa-T3-L28",
+  "protocol": "nextt-scale-2k-v1",
+  "main_term_version": "scaling-main-term-v1",
+  "ledger_version": "reference-aten-math-v2",
+  "manifest_sha256": "db73d29cc60428e30129a6263c4fc26b78d493a5009351ab133d5632b770c534",
+  "architecture": {
+    "family": "kda-dsa",
+    "layers": 28,
+    "width": 1792,
+    "heads": 14,
+    "vocab_size": 32768,
+    "sequence_len": 2048,
+    "routed_experts": 256,
+    "top_k": 8,
+    "expert_width": 448,
+    "pre_layers": 0,
+    "core_layers": 0,
+    "post_layers": 0,
+    "loops": 1,
+    "pattern": [
+      "KDA",
+      "KDA",
+      "KDA",
+      "DSA"
+    ],
+    "sparse_topk": 256,
+    "index_heads": 4,
+    "index_dim": 128,
+    "index_rope_dim": 64,
+    "index_loss_weight": 1.0,
+    "burnin_steps": 512,
+    "gate_rank": 16,
+    "conv_size": 4,
+    "backend": "fla_chunk64",
+    "reference_chunk": 128,
+    "aux_loss_coeff": 0.01,
+    "z_loss_coeff": 0.001,
+    "router_init_std": 0.02,
+    "seed": 42,
+    "cell_id": "kda-dsa-T3-L28"
+  },
+  "torch": "2.9.1",
+  "audit_seconds": 103.21336712501943,
+  "per_token": {
+    "burnin": {
+      "main_term_flops_per_token": 6079955087.9296875,
+      "ledger_flops_per_token": 5919606554.635237,
+      "ledger_phases_per_token": {
+        "forward": 2013064975.5539722,
+        "backward": 3906541579.0812645,
+        "optimizer": 0.0
+      }
+    },
+    "sparse": {
+      "main_term_flops_per_token": 5810208911.9296875,
+      "ledger_flops_per_token": 5800681123.010237,
+      "ledger_phases_per_token": {
+        "forward": 1973243790.3039722,
+        "backward": 3827437332.7062645,
+        "optimizer": 0.0
+      }
+    }
+  },
+  "plan": {
+    "updates": 16390,
+    "tokens": 17186160640,
+    "stage_updates": {
+      "burnin": 512,
+      "sparse": 15878
+    },
+    "cumulative_training_flops": 100000002587900854272,
+    "relative_error": 2.5879008491713762e-08
+  },
+  "stages": {
+    "burnin": {
+      "formula_version": "reference-aten-math-v2",
+      "phases": {
+        "forward": 2110851619806482,
+        "backward": 4096305742826716,
+        "optimizer": 0
+      },
+      "pair_block": 64,
+      "total": 6207157362633198,
+      "matrix_total": 6186399908683776,
+      "padded_envelope": 6397257923045870,
+      "operators": {
+        "backward/aten._log_softmax_backward_data.default": {
+          "calls": 1,
+          "theory": 137438953472,
+          "padded_envelope": 137438953472,
+          "matrix": 0
+        },
+        "backward/aten._softmax_backward_data.default": {
+          "calls": 166,
+          "theory": 90026541056,
+          "padded_envelope": 90026541056,
+          "matrix": 0
+        },
+        "backward/aten.add.Tensor": {
+          "calls": 17186,
+          "theory": 4858476234216,
+          "padded_envelope": 4858476234216,
+          "matrix": 0
+        },
+        "backward/aten.bmm.default": {
+          "calls": 5579,
+          "theory": 110022029737984,
+          "padded_envelope": 129909875802112,
+          "matrix": 110022029737984
+        },
+        "backward/aten.convolution_backward.default": {
+          "calls": 63,
+          "theory": 1894080577536,
+          "padded_envelope": 1894080577536,
+          "matrix": 1894080577536
+        },
+        "backward/aten.cumsum.default": {
+          "calls": 21,
+          "theory": 38843449344,
+          "padded_envelope": 38843449344,
+          "matrix": 0
+        },
+        "backward/aten.div.Scalar": {
+          "calls": 120,
+          "theory": 174779793408,
+          "padded_envelope": 174779793408,
+          "matrix": 0
+        },
+        "backward/aten.div.Tensor": {
+          "calls": 506,
+          "theory": 380104605809,
+          "padded_envelope": 380104605809,
+          "matrix": 0
+        },
+        "backward/aten.embedding_dense_backward.default": {
+          "calls": 1,
+          "theory": 1879048192,
+          "padded_envelope": 1879048192,
+          "matrix": 0
+        },
+        "backward/aten.exp.default": {
+          "calls": 27,
+          "theory": 7247757312,
+          "padded_envelope": 7247757312,
+          "matrix": 0
+        },
+        "backward/aten.linalg_solve_triangular.default": {
+          "calls": 21,
+          "theory": 4971961516032,
+          "padded_envelope": 4971961516032,
+          "matrix": 4971961516032
+        },
+        "backward/aten.mm.default": {
+          "calls": 28231,
+          "theory": 3858061848428544,
+          "padded_envelope": 3858061848428544,
+          "matrix": 3858061848428544
+        },
+        "backward/aten.mul.Scalar": {
+          "calls": 7153,
+          "theory": 297022783488,
+          "padded_envelope": 297022783488,
+          "matrix": 0
+        },
+        "backward/aten.mul.Tensor": {
+          "calls": 10204,
+          "theory": 3206514256445,
+          "padded_envelope": 3225935981117,
+          "matrix": 0
+        },
+        "backward/aten.native_layer_norm_backward.default": {
+          "calls": 7,
+          "theory": 13153337344,
+          "padded_envelope": 13153337344,
+          "matrix": 0
+        },
+        "backward/aten.neg.default": {
+          "calls": 890,
+          "theory": 222997549824,
+          "padded_envelope": 232708412160,
+          "matrix": 0
+        },
+        "backward/aten.nll_loss_backward.default": {
+          "calls": 1,
+          "theory": 2097152,
+          "padded_envelope": 2097152,
+          "matrix": 0
+        },
+        "backward/aten.pow.Tensor_Scalar": {
+          "calls": 7153,
+          "theory": 297022783488,
+          "padded_envelope": 297022783488,
+          "matrix": 0
+        },
+        "backward/aten.sigmoid_backward.default": {
+          "calls": 22,
+          "theory": 927988224,
+          "padded_envelope": 927988224,
+          "matrix": 0
+        },
+        "backward/aten.silu_backward.default": {
+          "calls": 84,
+          "theory": 1262720385024,
+          "padded_envelope": 1262720385024,
+          "matrix": 0
+        },
+        "backward/aten.softplus_backward.default": {
+          "calls": 21,
+          "theory": 197300060160,
+          "padded_envelope": 197300060160,
+          "matrix": 0
+        },
+        "backward/aten.sub.Tensor": {
+          "calls": 27,
+          "theory": 7247757312,
+          "padded_envelope": 7247757312,
+          "matrix": 0
+        },
+        "backward/aten.sum.default": {
+          "calls": 56,
+          "theory": 105226698696,
+          "padded_envelope": 105226698696,
+          "matrix": 0
+        },
+        "backward/aten.sum.dim_IntList": {
+          "calls": 1193,
+          "theory": 1440870092670,
+          "padded_envelope": 1450580955006,
+          "matrix": 0
+        },
+        "backward/aten.tanh_backward.default": {
+          "calls": 1,
+          "theory": 103079215104,
+          "padded_envelope": 103079215104,
+          "matrix": 0
+        },
+        "backward/aten.threshold_backward.default": {
+          "calls": 7052,
+          "theory": 181797912576,
+          "padded_envelope": 181797912576,
+          "matrix": 0
+        },
+        "backward/indexed_attention": {
+          "calls": 112,
+          "theory": 108331143266304,
+          "padded_envelope": 216556546031616,
+          "matrix": 107804752871424
+        },
+        "forward/aten._log_softmax.default": {
+          "calls": 1,
+          "theory": 171798691840,
+          "padded_envelope": 171798691840,
+          "matrix": 0
+        },
+        "forward/aten._softmax.default": {
+          "calls": 278,
+          "theory": 1164800163840,
+          "padded_envelope": 1164800163840,
+          "matrix": 0
+        },
+        "forward/aten.add.Tensor": {
+          "calls": 1646,
+          "theory": 390782386352,
+          "padded_envelope": 390782386352,
+          "matrix": 0
+        },
+        "forward/aten.add_.Scalar": {
+          "calls": 93,
+          "theory": 574619648,
+          "padded_envelope": 574619648,
+          "matrix": 0
+        },
+        "forward/aten.bmm.default": {
+          "calls": 2891,
+          "theory": 106322183847936,
+          "padded_envelope": 113780126121984,
+          "matrix": 106322183847936
+        },
+        "forward/aten.clamp_min.default": {
+          "calls": 379,
+          "theory": 30688673793,
+          "padded_envelope": 30688673793,
+          "matrix": 0
+        },
+        "forward/aten.convolution.default": {
+          "calls": 63,
+          "theory": 947040288768,
+          "padded_envelope": 947040288768,
+          "matrix": 947040288768
+        },
+        "forward/aten.cos.default": {
+          "calls": 14,
+          "theory": 917504,
+          "padded_envelope": 917504,
+          "matrix": 0
+        },
+        "forward/aten.cumsum.default": {
+          "calls": 21,
+          "theory": 38843449344,
+          "padded_envelope": 38843449344,
+          "matrix": 0
+        },
+        "forward/aten.div.Tensor": {
+          "calls": 394,
+          "theory": 143344534065,
+          "padded_envelope": 143344534065,
+          "matrix": 0
+        },
+        "forward/aten.exp.default": {
+          "calls": 105,
+          "theory": 118996636416,
+          "padded_envelope": 118996636416,
+          "matrix": 0
+        },
+        "forward/aten.linalg_solve_triangular.default": {
+          "calls": 21,
+          "theory": 4971961516032,
+          "padded_envelope": 4971961516032,
+          "matrix": 4971961516032
+        },
+        "forward/aten.linalg_vector_norm.default": {
+          "calls": 42,
+          "theory": 158456610816,
+          "padded_envelope": 158456610816,
+          "matrix": 0
+        },
+        "forward/aten.log.default": {
+          "calls": 224,
+          "theory": 30064771072,
+          "padded_envelope": 30064771072,
+          "matrix": 0
+        },
+        "forward/aten.logsumexp.default": {
+          "calls": 27,
+          "theory": 28991029248,
+          "padded_envelope": 28991029248,
+          "matrix": 0
+        },
+        "forward/aten.mean.default": {
+          "calls": 27,
+          "theory": 28311552,
+          "padded_envelope": 28311552,
+          "matrix": 0
+        },
+        "forward/aten.mean.dim": {
+          "calls": 205,
+          "theory": 385204879360,
+          "padded_envelope": 385204879360,
+          "matrix": 0
+        },
+        "forward/aten.mm.default": {
+          "calls": 14126,
+          "theory": 1937501673463808,
+          "padded_envelope": 1937501673463808,
+          "matrix": 1937501673463808
+        },
+        "forward/aten.mul.Tensor": {
+          "calls": 2054,
+          "theory": 1872459995453,
+          "padded_envelope": 1882170857789,
+          "matrix": 0
+        },
+        "forward/aten.native_layer_norm.default": {
+          "calls": 7,
+          "theory": 6613368832,
+          "padded_envelope": 6613368832,
+          "matrix": 0
+        },
+        "forward/aten.neg.default": {
+          "calls": 84,
+          "theory": 39462802624,
+          "padded_envelope": 39462802624,
+          "matrix": 0
+        },
+        "forward/aten.nll_loss_forward.default": {
+          "calls": 1,
+          "theory": 2097152,
+          "padded_envelope": 2097152,
+          "matrix": 0
+        },
+        "forward/aten.pow.Scalar": {
+          "calls": 14,
+          "theory": 448,
+          "padded_envelope": 448,
+          "matrix": 0
+        },
+        "forward/aten.pow.Tensor_Scalar": {
+          "calls": 7060,
+          "theory": 296448163840,
+          "padded_envelope": 296448163840,
+          "matrix": 0
+        },
+        "forward/aten.relu.default": {
+          "calls": 7052,
+          "theory": 181797912576,
+          "padded_envelope": 181797912576,
+          "matrix": 0
+        },
+        "forward/aten.rsqrt.default": {
+          "calls": 93,
+          "theory": 574619648,
+          "padded_envelope": 574619648,
+          "matrix": 0
+        },
+        "forward/aten.sigmoid.default": {
+          "calls": 22,
+          "theory": 1237317632,
+          "padded_envelope": 1237317632,
+          "matrix": 0
+        },
+        "forward/aten.silu.default": {
+          "calls": 84,
+          "theory": 789200240640,
+          "padded_envelope": 789200240640,
+          "matrix": 0
+        },
+        "forward/aten.sin.default": {
+          "calls": 14,
+          "theory": 917504,
+          "padded_envelope": 917504,
+          "matrix": 0
+        },
+        "forward/aten.softplus.default": {
+          "calls": 21,
+          "theory": 157840048128,
+          "padded_envelope": 157840048128,
+          "matrix": 0
+        },
+        "forward/aten.sub.Tensor": {
+          "calls": 785,
+          "theory": 94598332416,
+          "padded_envelope": 94598332416,
+          "matrix": 0
+        },
+        "forward/aten.sum.default": {
+          "calls": 141,
+          "theory": 9443955,
+          "padded_envelope": 9443955,
+          "matrix": 0
+        },
+        "forward/aten.sum.dim_IntList": {
+          "calls": 390,
+          "theory": 437535106304,
+          "padded_envelope": 437535106304,
+          "matrix": 0
+        },
+        "forward/aten.tanh.default": {
+          "calls": 1,
+          "theory": 34359738368,
+          "padded_envelope": 34359738368,
+          "matrix": 0
+        },
+        "forward/indexed_attention": {
+          "calls": 112,
+          "theory": 54534044909568,
+          "padded_envelope": 109014859907072,
+          "matrix": 53902376435712
+        }
+      },
+      "unknown": {},
+      "diagnostic_scalar_reads": 112,
+      "main_term": {
+        "version": "scaling-main-term-v1",
+        "phases": {
+          "forward": 2164952940912640,
+          "backward": 4210342045368320
+        },
+        "total": 6375294986280960,
+        "operators": {
+          "backward/aten.bmm.default": 129909875802112,
+          "backward/aten.convolution_backward.default": 1894080577536,
+          "backward/aten.linalg_solve_triangular.default": 4971961516032,
+          "backward/aten.mm.default": 3858061848428544,
+          "backward/indexed_attention": 215504279044096,
+          "forward/aten.bmm.default": 113780126121984,
+          "forward/aten.convolution.default": 947040288768,
+          "forward/aten.linalg_solve_triangular.default": 4971961516032,
+          "forward/aten.mm.default": 1937501673463808,
+          "forward/indexed_attention": 107752139522048
+        }
+      },
+      "stage": "burnin",
+      "rows": 512,
+      "sequence_len": 2048,
+      "tokens": 1048576
+    },
+    "sparse": {
+      "formula_version": "reference-aten-math-v2",
+      "phases": {
+        "forward": 2069096080661778,
+        "backward": 4013358928579804,
+        "optimizer": 0
+      },
+      "pair_block": 64,
+      "total": 6082455009241582,
+      "matrix_total": 6062584255930368,
+      "padded_envelope": 6112382942849518,
+      "operators": {
+        "backward/aten._log_softmax_backward_data.default": {
+          "calls": 1,
+          "theory": 137438953472,
+          "padded_envelope": 137438953472,
+          "matrix": 0
+        },
+        "backward/aten._softmax_backward_data.default": {
+          "calls": 166,
+          "theory": 90026541056,
+          "padded_envelope": 90026541056,
+          "matrix": 0
+        },
+        "backward/aten.add.Tensor": {
+          "calls": 17186,
+          "theory": 4858476234216,
+          "padded_envelope": 4858476234216,
+          "matrix": 0
+        },
+        "backward/aten.bmm.default": {
+          "calls": 5579,
+          "theory": 110022029737984,
+          "padded_envelope": 129909875802112,
+          "matrix": 110022029737984
+        },
+        "backward/aten.convolution_backward.default": {
+          "calls": 63,
+          "theory": 1894080577536,
+          "padded_envelope": 1894080577536,
+          "matrix": 1894080577536
+        },
+        "backward/aten.cumsum.default": {
+          "calls": 21,
+          "theory": 38843449344,
+          "padded_envelope": 38843449344,
+          "matrix": 0
+        },
+        "backward/aten.div.Scalar": {
+          "calls": 120,
+          "theory": 174779793408,
+          "padded_envelope": 174779793408,
+          "matrix": 0
+        },
+        "backward/aten.div.Tensor": {
+          "calls": 506,
+          "theory": 380104605809,
+          "padded_envelope": 380104605809,
+          "matrix": 0
+        },
+        "backward/aten.embedding_dense_backward.default": {
+          "calls": 1,
+          "theory": 1879048192,
+          "padded_envelope": 1879048192,
+          "matrix": 0
+        },
+        "backward/aten.exp.default": {
+          "calls": 27,
+          "theory": 7247757312,
+          "padded_envelope": 7247757312,
+          "matrix": 0
+        },
+        "backward/aten.linalg_solve_triangular.default": {
+          "calls": 21,
+          "theory": 4971961516032,
+          "padded_envelope": 4971961516032,
+          "matrix": 4971961516032
+        },
+        "backward/aten.mm.default": {
+          "calls": 28231,
+          "theory": 3858061848428544,
+          "padded_envelope": 3858061848428544,
+          "matrix": 3858061848428544
+        },
+        "backward/aten.mul.Scalar": {
+          "calls": 7153,
+          "theory": 297022783488,
+          "padded_envelope": 297022783488,
+          "matrix": 0
+        },
+        "backward/aten.mul.Tensor": {
+          "calls": 10204,
+          "theory": 3206514256445,
+          "padded_envelope": 3225935981117,
+          "matrix": 0
+        },
+        "backward/aten.native_layer_norm_backward.default": {
+          "calls": 7,
+          "theory": 13153337344,
+          "padded_envelope": 13153337344,
+          "matrix": 0
+        },
+        "backward/aten.neg.default": {
+          "calls": 890,
+          "theory": 222997549824,
+          "padded_envelope": 232708412160,
+          "matrix": 0
+        },
+        "backward/aten.nll_loss_backward.default": {
+          "calls": 1,
+          "theory": 2097152,
+          "padded_envelope": 2097152,
+          "matrix": 0
+        },
+        "backward/aten.pow.Tensor_Scalar": {
+          "calls": 7153,
+          "theory": 297022783488,
+          "padded_envelope": 297022783488,
+          "matrix": 0
+        },
+        "backward/aten.sigmoid_backward.default": {
+          "calls": 22,
+          "theory": 927988224,
+          "padded_envelope": 927988224,
+          "matrix": 0
+        },
+        "backward/aten.silu_backward.default": {
+          "calls": 84,
+          "theory": 1262720385024,
+          "padded_envelope": 1262720385024,
+          "matrix": 0
+        },
+        "backward/aten.softplus_backward.default": {
+          "calls": 21,
+          "theory": 197300060160,
+          "padded_envelope": 197300060160,
+          "matrix": 0
+        },
+        "backward/aten.sub.Tensor": {
+          "calls": 27,
+          "theory": 7247757312,
+          "padded_envelope": 7247757312,
+          "matrix": 0
+        },
+        "backward/aten.sum.default": {
+          "calls": 56,
+          "theory": 105226698696,
+          "padded_envelope": 105226698696,
+          "matrix": 0
+        },
+        "backward/aten.sum.dim_IntList": {
+          "calls": 1193,
+          "theory": 1440870092670,
+          "padded_envelope": 1450580955006,
+          "matrix": 0
+        },
+        "backward/aten.tanh_backward.default": {
+          "calls": 1,
+          "theory": 103079215104,
+          "padded_envelope": 103079215104,
+          "matrix": 0
+        },
+        "backward/aten.threshold_backward.default": {
+          "calls": 7052,
+          "theory": 181797912576,
+          "padded_envelope": 181797912576,
+          "matrix": 0
+        },
+        "backward/indexed_attention": {
+          "calls": 112,
+          "theory": 25384329019392,
+          "padded_envelope": 27069568253952,
+          "matrix": 25260984369152
+        },
+        "forward/aten._log_softmax.default": {
+          "calls": 1,
+          "theory": 171798691840,
+          "padded_envelope": 171798691840,
+          "matrix": 0
+        },
+        "forward/aten._softmax.default": {
+          "calls": 278,
+          "theory": 1164800163840,
+          "padded_envelope": 1164800163840,
+          "matrix": 0
+        },
+        "forward/aten.add.Tensor": {
+          "calls": 1646,
+          "theory": 390782386352,
+          "padded_envelope": 390782386352,
+          "matrix": 0
+        },
+        "forward/aten.add_.Scalar": {
+          "calls": 93,
+          "theory": 574619648,
+          "padded_envelope": 574619648,
+          "matrix": 0
+        },
+        "forward/aten.bmm.default": {
+          "calls": 2891,
+          "theory": 106322183847936,
+          "padded_envelope": 113780126121984,
+          "matrix": 106322183847936
+        },
+        "forward/aten.clamp_min.default": {
+          "calls": 379,
+          "theory": 30688673793,
+          "padded_envelope": 30688673793,
+          "matrix": 0
+        },
+        "forward/aten.convolution.default": {
+          "calls": 63,
+          "theory": 947040288768,
+          "padded_envelope": 947040288768,
+          "matrix": 947040288768
+        },
+        "forward/aten.cos.default": {
+          "calls": 14,
+          "theory": 917504,
+          "padded_envelope": 917504,
+          "matrix": 0
+        },
+        "forward/aten.cumsum.default": {
+          "calls": 21,
+          "theory": 38843449344,
+          "padded_envelope": 38843449344,
+          "matrix": 0
+        },
+        "forward/aten.div.Tensor": {
+          "calls": 394,
+          "theory": 143344534065,
+          "padded_envelope": 143344534065,
+          "matrix": 0
+        },
+        "forward/aten.exp.default": {
+          "calls": 105,
+          "theory": 118996636416,
+          "padded_envelope": 118996636416,
+          "matrix": 0
+        },
+        "forward/aten.linalg_solve_triangular.default": {
+          "calls": 21,
+          "theory": 4971961516032,
+          "padded_envelope": 4971961516032,
+          "matrix": 4971961516032
+        },
+        "forward/aten.linalg_vector_norm.default": {
+          "calls": 42,
+          "theory": 158456610816,
+          "padded_envelope": 158456610816,
+          "matrix": 0
+        },
+        "forward/aten.log.default": {
+          "calls": 224,
+          "theory": 30064771072,
+          "padded_envelope": 30064771072,
+          "matrix": 0
+        },
+        "forward/aten.logsumexp.default": {
+          "calls": 27,
+          "theory": 28991029248,
+          "padded_envelope": 28991029248,
+          "matrix": 0
+        },
+        "forward/aten.mean.default": {
+          "calls": 27,
+          "theory": 28311552,
+          "padded_envelope": 28311552,
+          "matrix": 0
+        },
+        "forward/aten.mean.dim": {
+          "calls": 205,
+          "theory": 385204879360,
+          "padded_envelope": 385204879360,
+          "matrix": 0
+        },
+        "forward/aten.mm.default": {
+          "calls": 14126,
+          "theory": 1937501673463808,
+          "padded_envelope": 1937501673463808,
+          "matrix": 1937501673463808
+        },
+        "forward/aten.mul.Tensor": {
+          "calls": 2054,
+          "theory": 1872459995453,
+          "padded_envelope": 1882170857789,
+          "matrix": 0
+        },
+        "forward/aten.native_layer_norm.default": {
+          "calls": 7,
+          "theory": 6613368832,
+          "padded_envelope": 6613368832,
+          "matrix": 0
+        },
+        "forward/aten.neg.default": {
+          "calls": 84,
+          "theory": 39462802624,
+          "padded_envelope": 39462802624,
+          "matrix": 0
+        },
+        "forward/aten.nll_loss_forward.default": {
+          "calls": 1,
+          "theory": 2097152,
+          "padded_envelope": 2097152,
+          "matrix": 0
+        },
+        "forward/aten.pow.Scalar": {
+          "calls": 14,
+          "theory": 448,
+          "padded_envelope": 448,
+          "matrix": 0
+        },
+        "forward/aten.pow.Tensor_Scalar": {
+          "calls": 7060,
+          "theory": 296448163840,
+          "padded_envelope": 296448163840,
+          "matrix": 0
+        },
+        "forward/aten.relu.default": {
+          "calls": 7052,
+          "theory": 181797912576,
+          "padded_envelope": 181797912576,
+          "matrix": 0
+        },
+        "forward/aten.rsqrt.default": {
+          "calls": 93,
+          "theory": 574619648,
+          "padded_envelope": 574619648,
+          "matrix": 0
+        },
+        "forward/aten.sigmoid.default": {
+          "calls": 22,
+          "theory": 1237317632,
+          "padded_envelope": 1237317632,
+          "matrix": 0
+        },
+        "forward/aten.silu.default": {
+          "calls": 84,
+          "theory": 789200240640,
+          "padded_envelope": 789200240640,
+          "matrix": 0
+        },
+        "forward/aten.sin.default": {
+          "calls": 14,
+          "theory": 917504,
+          "padded_envelope": 917504,
+          "matrix": 0
+        },
+        "forward/aten.softplus.default": {
+          "calls": 21,
+          "theory": 157840048128,
+          "padded_envelope": 157840048128,
+          "matrix": 0
+        },
+        "forward/aten.sub.Tensor": {
+          "calls": 785,
+          "theory": 94598332416,
+          "padded_envelope": 94598332416,
+          "matrix": 0
+        },
+        "forward/aten.sum.default": {
+          "calls": 141,
+          "theory": 9443955,
+          "padded_envelope": 9443955,
+          "matrix": 0
+        },
+        "forward/aten.sum.dim_IntList": {
+          "calls": 390,
+          "theory": 437535106304,
+          "padded_envelope": 437535106304,
+          "matrix": 0
+        },
+        "forward/aten.tanh.default": {
+          "calls": 1,
+          "theory": 34359738368,
+          "padded_envelope": 34359738368,
+          "matrix": 0
+        },
+        "forward/indexed_attention": {
+          "calls": 112,
+          "theory": 12778505764864,
+          "padded_envelope": 13626857488384,
+          "matrix": 12630492184576
+        }
+      },
+      "unknown": {},
+      "diagnostic_scalar_reads": 112,
+      "main_term": {
+        "version": "scaling-main-term-v1",
+        "phases": {
+          "forward": 2070669818830848,
+          "backward": 4021775801204736
+        },
+        "total": 6092445620035584,
+        "operators": {
+          "backward/aten.bmm.default": 129909875802112,
+          "backward/aten.convolution_backward.default": 1894080577536,
+          "backward/aten.linalg_solve_triangular.default": 4971961516032,
+          "backward/aten.mm.default": 3858061848428544,
+          "backward/indexed_attention": 26938034880512,
+          "forward/aten.bmm.default": 113780126121984,
+          "forward/aten.convolution.default": 947040288768,
+          "forward/aten.linalg_solve_triangular.default": 4971961516032,
+          "forward/aten.mm.default": 1937501673463808,
+          "forward/indexed_attention": 13469017440256
+        }
+      },
+      "stage": "sparse",
+      "rows": 512,
+      "sequence_len": 2048,
+      "tokens": 1048576
+    }
+  },
+  "source": {
+    "files": {
+      "nexttransformer/models/backbone.py": "8cdedc2e418b9d4dc45884e07f59904fcdec066bb3d76664b2adf2d415f704e3",
+      "nexttransformer/models/linear.py": "70179a009108a4bf6f778b490f0b6d0c456bd8623f0e3fbad5a42d39ba05d455",
+      "nexttransformer/models/lm.py": "96b72447e7282a18a78946f2fbbcfe04f5595200b3a80ecdcd3b1dc050b31269",
+      "nexttransformer/models/sparse.py": "7a83026f921f518a489b757ed7e9ecff45f8883e7c8dc126f80f104be14e834a",
+      "nexttransformer/protocol/compute.py": "208d630abcd0e9dbe2991a18591f50dcd7ddab52753c3ac12fd60949bb58d711",
+      "nexttransformer/protocol/fingerprint.py": "030484506aac68e35e5292246a2b21b92c39216971784ffd1a7d03c90f4290e7",
+      "nexttransformer/scaling/expert_cost.py": "fb6db9eefa99aee53b69c27b73f591b2febbad84a1d2fc675f38d9f7d35967e9",
+      "nexttransformer/scaling/expert_model.py": "1920b73dfee957b9f1f63a8741dcbfa69cbadc4b71e15a2614724877e2d2cea3",
+      "nexttransformer/scaling/moe_recipe.py": "b4ef25f14665d87367a35ea2d3cdc58558d9d1196a38b9083e723adcf4dbd3e8"
+    },
+    "sha256": "5890a2f50f0570ea8181480ce0314305bcea4d3ffae778a124a7ac27e073e612"
+  }
+}

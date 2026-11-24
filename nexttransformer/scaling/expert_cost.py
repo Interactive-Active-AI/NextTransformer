@@ -32,7 +32,7 @@ from torch._subclasses.fake_tensor import FakeTensorMode
 from nexttransformer.models.config import CHUNK_BACKENDS
 from nexttransformer.protocol.compute import FORMULA_VERSION, Ledger, attention_rules
 from nexttransformer.protocol.fingerprint import ROOT, traced
-from nexttransformer.scaling.expert_model import RoutedExperts, build_expert_model, load_architecture
+from nexttransformer.scaling.expert_model import MANIFEST, RoutedExperts, build_expert_model, load_architecture
 
 MAIN_TERM = "scaling-main-term-v1"
 ROWS = 512   # rows of one T3 update: 512 x 2048 = 1,048,576 tokens
@@ -187,10 +187,10 @@ def source_files(executed):
 
 
 def proof(cell):
-    arch = load_architecture(cell)
     started = time.monotonic()
     records = {}
     with traced() as executed:
+        arch = load_architecture(cell)
         for stage in stages(arch):
             records[stage] = audit(arch, stage)
     per_update = {s: r["main_term"]["total"] for s, r in records.items()}
@@ -203,15 +203,35 @@ def proof(cell):
                        ledger_flops_per_token=r["total"] / tokens,
                        ledger_phases_per_token={k: v / tokens for k, v in r["phases"].items()})
                for s, r in records.items()}
+    manifest = hashlib.sha256(MANIFEST.read_bytes()).hexdigest()
     return dict(cell=cell, protocol="nextt-scale-2k-v1", main_term_version=MAIN_TERM, ledger_version=FORMULA_VERSION,
-                architecture=asdict(arch), torch=torch.__version__, audit_seconds=time.monotonic() - started,
-                per_token=summary, plan=plan(arch, per_update), stages=records, source=source_files(executed))
+                manifest_sha256=manifest, architecture=asdict(arch), torch=torch.__version__,
+                audit_seconds=time.monotonic() - started, per_token=summary, plan=plan(arch, per_update),
+                stages=records, source=source_files(executed))
+
+
+def summarize(directory):
+    """One table of every proof in `directory`, beside the manifest's planning estimate."""
+    cells = {c["id"]: c for c in json.loads(MANIFEST.read_text())["cells"]}
+    rows = {}
+    for path in sorted(Path(directory).glob("*-T3-L*.json")):
+        record = json.loads(path.read_text())
+        row = cells[record["cell"]]
+        rows[record["cell"]] = dict(
+            family=row["family"], **record["plan"],
+            main_term_gflops_per_token={s: v["main_term_flops_per_token"] / 1e9 for s, v in record["per_token"].items()},
+            ledger_gflops_per_token={s: v["ledger_flops_per_token"] / 1e9 for s, v in record["per_token"].items()},
+            manifest_estimated_updates=row.get("estimatedUpdates"), manifest_sha256=record["manifest_sha256"],
+            source_sha256=record["source"]["sha256"], proof=path.name)
+    return dict(protocol="nextt-scale-2k-v1", main_term_version=MAIN_TERM, ledger_version=FORMULA_VERSION,
+                training_flops=10**20, cells=rows)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cells", nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True, help="directory for one <cell>.json per cell")
+    parser.add_argument("--summary", action="store_true", help="then write summary.json over every proof there")
     args = parser.parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
     for cell in args.cells:
@@ -222,6 +242,8 @@ def main(argv=None):
                                             for s, v in record["per_token"].items()},
                               updates=p["updates"], tokens=p["tokens"], relative_error=p["relative_error"],
                               seconds=round(record["audit_seconds"], 1))), flush=True)
+    if args.summary:
+        (args.output / "summary.json").write_text(json.dumps(summarize(args.output), indent=2) + "\n")
 
 
 if __name__ == "__main__":
