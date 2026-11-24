@@ -165,3 +165,39 @@ def test_replicated_expert_groups_give_the_gradient_of_the_mean_loss(tmp_path):
     for rank, errors in enumerate(torch.load(tmp_path / "errors.pt")):
         bad = {k: v for k, v in errors.items() if v > 1e-5}
         assert not bad, (rank, bad)
+
+
+def _sharded_muon_rank(rank, port, path):
+    from nexttransformer.scaling.expert_optimizer import ExpertOptimizer
+    _init(rank, port)
+    group = dict(kind="muon", lr=.02, initial_lr=.02, momentum=.95, ns_steps=5, beta2=.9, weight_decay=.1,
+                 initial_weight_decay=.1)
+    # Three banks of five matrices: 15 matrices over four replicas, so the last share is short.
+    generator = torch.Generator().manual_seed(0)
+    start = [torch.randn(5, 6, 10, generator=generator) for _ in range(3)]
+    grads = [[torch.randn(5, 6, 10, generator=generator) for _ in range(3)] for _ in range(3)]
+    sharded = [torch.nn.Parameter(t.clone()) for t in start]
+    single = [torch.nn.Parameter(t.clone()) for t in start]
+    optimizers = (ExpertOptimizer([dict(group, params=sharded, expert=True)], dist.group.WORLD),
+                  ExpertOptimizer([dict(group, params=single, expert=True)]))
+    for step in grads:
+        for params, optimizer in zip((sharded, single), optimizers):
+            for p, g in zip(params, step):
+                p.grad = g.clone()
+            optimizer.step()
+    equal = all(torch.equal(a, b) for a, b in zip(sharded, single))
+    state = optimizers[0].state[sharded[0]]["momentum_buffer"].shape[0]
+    gathered = [None] * WORLD
+    dist.all_gather_object(gathered, (equal, state))
+    if rank == 0:
+        torch.save(gathered, path)
+    dist.barrier()
+    dist.destroy_process_group()
+
+
+@pytest.mark.slow
+def test_replicas_share_the_expert_muon_update(tmp_path):
+    _spawn(_sharded_muon_rank, str(tmp_path / "result.pt"))
+    results = torch.load(tmp_path / "result.pt")
+    assert all(equal for equal, _ in results)
+    assert all(size == 4 for _, size in results)     # ceil(15 / 4) matrices of state per replica

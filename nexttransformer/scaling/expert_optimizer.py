@@ -122,7 +122,17 @@ def synchronize_gradients(model, data_group=None, expert_group=None, replica_gro
 
 
 class ExpertOptimizer(ExperimentOptimizer):
-    """The Dense trainer's sharded Muon/AdamW for replicated groups; local Muon for expert banks."""
+    """The Dense trainer's sharded Muon/AdamW for replicated groups; Muon for expert banks.
+
+    Expert gradients are identical on every replica of an expert shard after `synchronize_gradients`.
+    The replicas split the shard's expert matrices between them: each updates its share, keeping
+    Muon state for that share only, and the updated matrices are gathered back. Without replicas the
+    rank updates its whole shard.
+    """
+
+    def __init__(self, groups, replica_group=None):
+        super().__init__(groups)
+        self.replica_group = replica_group
 
     @torch.no_grad()
     def step(self):
@@ -149,26 +159,47 @@ class ExpertOptimizer(ExperimentOptimizer):
             self._finish_gathers(gathers)
 
     def _expert_muon(self, group):
-        """Every expert matrix of every bank in the group is its own Muon matrix: one stack of them."""
+        """Every expert matrix of every bank in the group is its own Muon matrix."""
         params = group["params"]
         local, m, n = params[0].shape
-        grads = torch.cat([p.grad for p in params])
-        stacked = torch.cat([p for p in params])
+        total = local*len(params)
+        replicas = dist.get_world_size(self.replica_group) if self.replica_group is not None else 1
+        owner = dist.get_rank(self.replica_group) if self.replica_group is not None else 0
+        chunk = -(-total//replicas)
+        start, stop = min(total, owner*chunk), min(total, (owner+1)*chunk)
+
+        def owned(tensors):
+            """Matrices [start, stop) of the concatenated banks, without concatenating the others."""
+            pieces = []
+            for b, tensor in enumerate(tensors):
+                lo, hi = max(start, b*local), min(stop, (b+1)*local)
+                if lo < hi:
+                    pieces.append(tensor[lo-b*local:hi-b*local])
+            return pieces
         state = self.state[params[0]]
+        reference = params[0]
         if "momentum_buffer" not in state:
-            state["momentum_buffer"] = torch.zeros_like(stacked)
+            state["momentum_buffer"] = reference.new_zeros(chunk, m, n)
         if "second_momentum_buffer" not in state:
-            shape = (stacked.shape[0], m, 1) if m >= n else (stacked.shape[0], 1, n)
-            state["second_momentum_buffer"] = torch.zeros(shape, dtype=stacked.dtype, device=stacked.device)
-        self._muon_momentum_t.fill_(group["momentum"])
-        self._muon_beta2_t.fill_(group["beta2"])
-        self._muon_lr_t.fill_(group["lr"] * max(1., m / n) ** .5)
-        self._muon_wd_t.fill_(group["weight_decay"])
-        muon_step_fused(grads, stacked, state["momentum_buffer"], state["second_momentum_buffer"],
-                        self._muon_momentum_t, self._muon_lr_t, self._muon_wd_t, self._muon_beta2_t,
-                        group["ns_steps"], -1 if m >= n else -2)
-        torch._foreach_copy_(params, list(stacked.split(local)))
+            state["second_momentum_buffer"] = reference.new_zeros((chunk, m, 1) if m >= n else (chunk, 1, n))
+        count = stop-start
+        stacked = reference.new_zeros(chunk, m, n)
+        if count:
+            grads = torch.cat(owned([p.grad for p in params]))
+            stacked[:count].copy_(torch.cat(owned(params)))
+            self._muon_momentum_t.fill_(group["momentum"])
+            self._muon_beta2_t.fill_(group["beta2"])
+            self._muon_lr_t.fill_(group["lr"]*max(1., m/n)**.5)
+            self._muon_wd_t.fill_(group["weight_decay"])
+            muon_step_fused(grads, stacked[:count], state["momentum_buffer"][:count],
+                            state["second_momentum_buffer"][:count], self._muon_momentum_t, self._muon_lr_t,
+                            self._muon_wd_t, self._muon_beta2_t, group["ns_steps"], -1 if m >= n else -2)
+        if replicas > 1:
+            gathered = reference.new_empty(chunk*replicas, m, n)
+            dist.all_gather_into_tensor(gathered, stacked, group=self.replica_group)
+            stacked = gathered
+        torch._foreach_copy_(params, list(stacked[:total].split(local)))
 
 
-def build_optimizer(model, config):
-    return ExpertOptimizer(parameter_groups(model, config))
+def build_optimizer(model, config, replica_group=None):
+    return ExpertOptimizer(parameter_groups(model, config), replica_group)

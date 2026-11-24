@@ -289,7 +289,7 @@ def main(argv=None):
     model = build_expert_model(arch, device, expert_group)
     if device.type == 'cuda':
         model.set_sparse_backend('kernel')
-    optimizer = build_optimizer(model, tc)
+    optimizer = build_optimizer(model, tc, replica_group)
     state = initial_state(identity['data'])
     if resumed is not None:
         saved = load_expert_checkpoint(output, resumed, model, optimizer, train, device)
