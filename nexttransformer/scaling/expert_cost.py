@@ -44,11 +44,11 @@ class ScalingLedger(Ledger):
     The parent charges a chunk tile's causal pairs and an attention call's required edges, and
     records the full shape as the padded envelope of the same operator. The matrix share of that
     envelope is the rectangular matrix count: padded * matrix / count, exact for every rule.
-    Three operators of the routed FFN are added: the experts' grouped GEMM, top-k's backward,
-    which places gradients with a plain scatter (data movement, zero like gather), and the
-    router z-loss's logsumexp.
+    Four operators of the routed FFN are added: the experts' grouped GEMM, the dispatch's
+    index_select and top-k's backward scatter (data movement, zero like gather), and the router
+    z-loss's logsumexp.
     """
-    ZERO = Ledger.ZERO | {"scatter"}
+    ZERO = Ledger.ZERO | {"scatter", "index_select"}
 
     def __init__(self, pair_block=None):
         super().__init__(pair_block)

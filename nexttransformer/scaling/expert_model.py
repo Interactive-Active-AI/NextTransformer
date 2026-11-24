@@ -19,6 +19,7 @@ Routing loss formulas and expert initialization follow the Megatron-Core adapter
 `megatron_moe.py`, so the three families can share one routing recipe and one initialization.
 The coefficients are pilot settings, not a frozen recipe.
 """
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 import json
 import math
@@ -199,6 +200,63 @@ def _input_init(weight):
     return nn.init.uniform_(weight, -bound, bound)
 
 
+@contextmanager
+def _ieee_fp32():
+    """Exact FP32 matmuls on CUDA, whatever the process-wide TF32 setting."""
+    previous = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = False
+    try:
+        yield
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = previous
+
+
+class _RouterLogits(torch.autograd.Function):
+    """x @ w.T in IEEE FP32, forward and backward; the trainer enables TF32 for everything else."""
+
+    @staticmethod
+    def forward(ctx, rows, weight):
+        ctx.save_for_backward(rows, weight)
+        with _ieee_fp32():
+            return rows @ weight.T
+
+    @staticmethod
+    def backward(ctx, grad):
+        rows, weight = ctx.saved_tensors
+        with _ieee_fp32():
+            return grad @ weight, grad.T @ rows
+
+
+class _Permute(torch.autograd.Function):
+    """rows[order] for a permutation; the gradient is the inverse gather, deterministic and atomic-free."""
+
+    @staticmethod
+    def forward(ctx, rows, order, inverse):
+        ctx.save_for_backward(inverse)
+        return rows.index_select(0, order)
+
+    @staticmethod
+    def backward(ctx, grad):
+        inverse, = ctx.saved_tensors
+        return grad.index_select(0, inverse), None, None
+
+
+class _Replicate(torch.autograd.Function):
+    """The k slots of every token in `order`: rows[order // k]. The gradient sums each token's k slots."""
+
+    @staticmethod
+    def forward(ctx, rows, order, inverse, k):
+        ctx.save_for_backward(inverse)
+        ctx.shape = (rows.shape[0], k)
+        return rows.index_select(0, torch.div(order, k, rounding_mode="floor"))
+
+    @staticmethod
+    def backward(ctx, grad):
+        inverse, = ctx.saved_tensors
+        n, k = ctx.shape
+        return grad.index_select(0, inverse).view(n, k, -1).sum(1), None, None, None
+
+
 class _AllToAll(torch.autograd.Function):
     """Variable-size all-to-all of rows; its backward is the same exchange in reverse."""
 
@@ -280,9 +338,9 @@ class RoutedExperts(nn.Module):
             nn.init.normal_(self.router.weight, std=self.router_init_std)
 
     def route(self, rows):
-        # FP32 even inside the trainer's BF16 autocast, which would otherwise round the router matmul.
+        # IEEE FP32 even under BF16 autocast or TF32 matmuls, either of which would round the scores.
         with torch.autocast(rows.device.type, enabled=False):
-            logits = F.linear(rows.float(), self.router.weight.float())
+            logits = _RouterLogits.apply(rows.float(), self.router.weight.float())
             selected, index = logits.topk(self.top_k, dim=-1)
             return logits, selected.softmax(-1), index
 
@@ -292,8 +350,12 @@ class RoutedExperts(nn.Module):
             return torch.tensor([base + (e < extra) for e in range(self.num_experts)], device=index.device)
         return torch.bincount(index.flatten(), minlength=self.num_experts)
 
-    def _experts(self, x, counts):
-        """Expert-major rows through this rank's experts: one grouped GEMM per matrix."""
+    def _experts(self, x, weights, counts):
+        """Expert-major rows through this rank's experts: one grouped GEMM per matrix.
+
+        Routing weights scale the activation before the second matrix, in FP32 as in Megatron-Core,
+        on d/4 columns rather than on the d-column output.
+        """
         offsets = counts.cumsum(0).to(torch.int32)
         # The fake-tensor kernel of the grouped GEMM accepts BF16 only; the ledger counts every
         # floating dtype alike and casts as zero, so the audit runs the same operator in BF16.
@@ -301,10 +363,11 @@ class RoutedExperts(nn.Module):
         fc = self.expert_fc.to(dtype).transpose(-2, -1)
         proj = self.expert_proj.to(dtype).transpose(-2, -1)
         hidden = F.relu(torch._grouped_mm(x.to(dtype), fc, offs=offsets)).square()
+        hidden = (hidden.float() * weights.unsqueeze(-1)).to(dtype)
         return torch._grouped_mm(hidden, proj, offs=offsets).to(x.dtype)
 
-    def _exchange(self, slots, counts):
-        """Send expert-sorted slots to their owners, compute, and return outputs in the same order."""
+    def _exchange(self, slots, weights, counts):
+        """Send expert-sorted slots and their weights to the experts' owners; return outputs in the same order."""
         p, local = self.parallel, self.local
         received = torch.empty_like(counts)
         dist.all_to_all_single(received, counts, group=self.group)
@@ -312,13 +375,15 @@ class RoutedExperts(nn.Module):
         send = counts.view(p, local).sum(1).tolist()
         back = received.sum(1).tolist()
         rows = _AllToAll.apply(slots, back, send, self.group)
+        weights = _AllToAll.apply(weights, back, send, self.group)
         # Arrivals are source-major; a stable sort on the local expert makes them expert-major.
         label = torch.arange(local, device=counts.device).repeat(p).repeat_interleave(received.flatten())
         order = label.argsort(stable=True)
         inverse = torch.empty_like(order)
         inverse[order] = torch.arange(order.numel(), device=order.device)
-        out = self._experts(rows[order], received.sum(0))[inverse]
-        return _AllToAll.apply(out, send, back, self.group)
+        out = self._experts(_Permute.apply(rows, order, inverse), _Permute.apply(weights, order, inverse),
+                            received.sum(0))
+        return _AllToAll.apply(_Permute.apply(out, inverse, order), send, back, self.group)
 
     def forward(self, hidden):
         rows = hidden.flatten(0, -2)
@@ -328,10 +393,11 @@ class RoutedExperts(nn.Module):
         order = index.flatten().argsort(stable=True)
         inverse = torch.empty_like(order)
         inverse[order] = torch.arange(order.numel(), device=order.device)
-        slots = rows.unsqueeze(1).expand(n, k, rows.shape[1]).reshape(n * k, -1)[order]
-        routed = self._experts(slots, counts) if self.parallel == 1 else self._exchange(slots, counts)
-        routed = routed[inverse].view(n, k, -1)
-        routed = (routed * gates.to(routed.dtype).unsqueeze(-1)).sum(1)
+        slots = _Replicate.apply(rows, order, inverse, k)
+        weights = _Permute.apply(gates.flatten(), order, inverse)
+        routed = (self._experts(slots, weights, counts) if self.parallel == 1
+                  else self._exchange(slots, weights, counts))
+        routed = _Permute.apply(routed, inverse, order).view(n, k, -1).sum(1)
         output = self.shared(rows) + routed
         # Megatron-Core switch loss over this micro-batch's tokens, and the router z-loss.
         probs = logits.softmax(-1)

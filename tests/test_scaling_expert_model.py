@@ -75,14 +75,16 @@ def test_routed_experts_match_the_reference_mixture(experts, top_k, tokens):
     hidden = torch.randn(1, tokens, arch.width)
     mine_in, ref_in = hidden.clone().requires_grad_(), hidden.clone().requires_grad_()
     out, expected = module(mine_in), ref(ref_in)
-    torch.testing.assert_close(out, expected, rtol=1e-5, atol=1e-6)
+    # Routing weights scale the activation before the second matrix (as Megatron-Core does), the
+    # reference scales the output after it: equal algebra, different FP32 rounding.
+    torch.testing.assert_close(out, expected, rtol=1e-5, atol=1e-5)
     upstream = torch.randn_like(out)
     (out * upstream).sum().backward()
     (expected * upstream).sum().backward()
-    torch.testing.assert_close(mine_in.grad, ref_in.grad, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(mine_in.grad, ref_in.grad, rtol=1e-5, atol=1e-5)
     mine, expected_grads = grads_of_routed(module), grads_of_routed(ref)
     for name in mine:
-        torch.testing.assert_close(mine[name], expected_grads[name], rtol=1e-5, atol=1e-6, msg=name)
+        torch.testing.assert_close(mine[name], expected_grads[name], rtol=1e-5, atol=1e-5, msg=name)
     if tokens * top_k < experts:
         assert (module.last_load == 0).any() and (module.expert_fc.grad[module.last_load == 0] == 0).all()
 
