@@ -26,6 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import torch
+import torch.distributed as dist
 from torch import nn
 from torch.nn import functional as F
 
@@ -193,33 +194,64 @@ def _input_init(weight):
     return nn.init.uniform_(weight, -bound, bound)
 
 
+class _AllToAll(torch.autograd.Function):
+    """Variable-size all-to-all of rows; its backward is the same exchange in reverse."""
+
+    @staticmethod
+    def forward(ctx, rows, output_sizes, input_sizes, group):
+        ctx.sizes, ctx.group = (output_sizes, input_sizes), group
+        out = rows.new_empty(sum(output_sizes), *rows.shape[1:])
+        dist.all_to_all_single(out, rows.contiguous(), output_sizes, input_sizes, group=group)
+        return out
+
+    @staticmethod
+    def backward(ctx, grad):
+        output_sizes, input_sizes = ctx.sizes
+        out = grad.new_empty(sum(input_sizes), *grad.shape[1:])
+        dist.all_to_all_single(out, grad.contiguous(), input_sizes, output_sizes, group=ctx.group)
+        return out, None, None, None
+
+
 class RoutedExperts(nn.Module):
     """One shared ReLU-squared expert plus a dropless top-k mixture of routed ReLU-squared experts.
 
     The router runs in FP32 on FP32 master weights. Top-k selects on the logits; the selected
     logits are normalized by a softmax. Routed expert weights are stored as banks
-    `expert_fc[e]` (width x d) and `expert_proj[e]` (d x width) so a grouped GEMM can execute
-    them; the optimizer still treats every expert matrix as its own 2D matrix.
+    `expert_fc[e]` (width x d) and `expert_proj[e]` (d x width) and executed by one grouped GEMM
+    per matrix; the optimizer still treats every expert matrix as its own 2D matrix.
 
-    Dispatch is deterministic: slots are ordered by a stable sort on expert id, every gather or
-    scatter is a permutation, and the k expert outputs of a token are summed by one reduction.
-    The routing regularizers are the Megatron-Core micro-batch auxiliary load-balancing loss and
-    the router z-loss; they are added to the returned loss, never to the reported CE.
+    With an expert group of size P, this rank stores experts [r E/P, (r+1) E/P). Slots are sent
+    to the rank owning their expert and their outputs returned by two all-to-all exchanges; the
+    router, the shared expert and the routing losses stay local. An expert's gradient then sums
+    the contributions of every rank's tokens; the trainer divides it by P, as it averages the
+    replicated parameters.
+
+    Dispatch is deterministic: slots are ordered by stable sorts, every gather or scatter is a
+    permutation, and the k expert outputs of a token are summed by one reduction. The routing
+    regularizers are the Megatron-Core micro-batch auxiliary load-balancing loss and the router
+    z-loss over this rank's tokens; they are added to the returned loss, never to the reported CE.
     """
     # Set by the cost ledger: dispatch with the shape-determined balanced counts, so fake tensors
     # need no data-dependent sizes. Dropless top-k cost does not depend on the assignment.
     accounting = False
 
-    def __init__(self, arch, layer):
+    def __init__(self, arch, layer, expert_group=None):
         super().__init__()
         d, h, e = arch.width, arch.expert_width, arch.routed_experts
         self.layer, self.top_k, self.num_experts = layer, arch.top_k, e
         self.aux_loss_coeff, self.z_loss_coeff = arch.aux_loss_coeff, arch.z_loss_coeff
         self.router_init_std, self.seed = arch.router_init_std, arch.seed
+        self.group = expert_group
+        self.parallel = dist.get_world_size(expert_group) if expert_group is not None else 1
+        rank = dist.get_rank(expert_group) if expert_group is not None else 0
+        if e % self.parallel:
+            raise ValueError("routed experts must divide evenly across the expert group")
+        self.local = e // self.parallel
+        self.first = rank * self.local
         self.router = Linear(d, e, bias=False)
         self.shared = FlexibleMLP(SimpleNamespace(width=d, mlp_width=h))
-        self.expert_fc = nn.Parameter(torch.empty(e, h, d))
-        self.expert_proj = nn.Parameter(torch.empty(e, d, h))
+        self.expert_fc = nn.Parameter(torch.empty(self.local, h, d))
+        self.expert_proj = nn.Parameter(torch.empty(self.local, d, h))
         self.last_terms = None
         self.last_load = None
 
@@ -235,8 +267,8 @@ class RoutedExperts(nn.Module):
                 torch.manual_seed(seed)
                 _input_init(fc)
                 nn.init.zeros_(proj)
-        for expert in range(self.num_experts):
-            draw(base + expert, self.expert_fc[expert], self.expert_proj[expert])
+        for i in range(self.local):
+            draw(base + self.first + i, self.expert_fc[i], self.expert_proj[i])
         draw(base + self.num_experts, self.shared.c_fc.weight, self.shared.c_proj.weight)
         with torch.random.fork_rng(devices=devices):
             torch.manual_seed(base + self.num_experts + 1)
@@ -249,32 +281,49 @@ class RoutedExperts(nn.Module):
 
     def _counts(self, index):
         if self.accounting:
-            slots = index.numel()
-            base, extra = divmod(slots, self.num_experts)
-            sizes = [base + (expert < extra) for expert in range(self.num_experts)]
-            return torch.tensor(sizes, device=index.device), sizes
-        counts = torch.bincount(index.flatten(), minlength=self.num_experts)
-        return counts, counts.tolist()
+            base, extra = divmod(index.numel(), self.num_experts)
+            return torch.tensor([base + (e < extra) for e in range(self.num_experts)], device=index.device)
+        return torch.bincount(index.flatten(), minlength=self.num_experts)
 
-    def _experts(self, x, sizes):
-        """Expert-major rows through their experts; one matmul pair per nonempty segment."""
-        fc, proj = self.expert_fc.to(x.dtype), self.expert_proj.to(x.dtype)
-        outputs = []
-        for expert, part in enumerate(x.split(sizes)):
-            if part.shape[0]:
-                outputs.append(F.linear(F.relu(F.linear(part, fc[expert])).square(), proj[expert]))
-        return torch.cat(outputs) if outputs else x.new_zeros(x.shape)
+    def _experts(self, x, counts):
+        """Expert-major rows through this rank's experts: one grouped GEMM per matrix."""
+        offsets = counts.cumsum(0).to(torch.int32)
+        # The fake-tensor kernel of the grouped GEMM accepts BF16 only; the ledger counts every
+        # floating dtype alike and casts as zero, so the audit runs the same operator in BF16.
+        dtype = torch.bfloat16 if self.accounting else x.dtype
+        fc = self.expert_fc.to(dtype).transpose(-2, -1)
+        proj = self.expert_proj.to(dtype).transpose(-2, -1)
+        hidden = F.relu(torch._grouped_mm(x.to(dtype), fc, offs=offsets)).square()
+        return torch._grouped_mm(hidden, proj, offs=offsets).to(x.dtype)
+
+    def _exchange(self, slots, counts):
+        """Send expert-sorted slots to their owners, compute, and return outputs in the same order."""
+        p, local = self.parallel, self.local
+        received = torch.empty_like(counts)
+        dist.all_to_all_single(received, counts, group=self.group)
+        received = received.view(p, local)          # [source rank, local expert]
+        send = counts.view(p, local).sum(1).tolist()
+        back = received.sum(1).tolist()
+        rows = _AllToAll.apply(slots, back, send, self.group)
+        # Arrivals are source-major; a stable sort on the local expert makes them expert-major.
+        label = torch.arange(local, device=counts.device).repeat(p).repeat_interleave(received.flatten())
+        order = label.argsort(stable=True)
+        inverse = torch.empty_like(order)
+        inverse[order] = torch.arange(order.numel(), device=order.device)
+        out = self._experts(rows[order], received.sum(0))[inverse]
+        return _AllToAll.apply(out, send, back, self.group)
 
     def forward(self, hidden):
         rows = hidden.flatten(0, -2)
         n, k = rows.shape[0], self.top_k
         logits, gates, index = self.route(rows)
-        counts, sizes = self._counts(index)
+        counts = self._counts(index)
         order = index.flatten().argsort(stable=True)
         inverse = torch.empty_like(order)
         inverse[order] = torch.arange(order.numel(), device=order.device)
-        slots = rows.unsqueeze(1).expand(n, k, rows.shape[1]).reshape(n * k, -1)
-        routed = self._experts(slots[order], sizes)[inverse].view(n, k, -1)
+        slots = rows.unsqueeze(1).expand(n, k, rows.shape[1]).reshape(n * k, -1)[order]
+        routed = self._experts(slots, counts) if self.parallel == 1 else self._exchange(slots, counts)
+        routed = routed[inverse].view(n, k, -1)
         routed = (routed * gates.to(routed.dtype).unsqueeze(-1)).sum(1)
         output = self.shared(rows) + routed
         # Megatron-Core switch loss over this micro-batch's tokens, and the router z-loss.
@@ -290,7 +339,7 @@ class RoutedExperts(nn.Module):
 class ExpertLM(GPT):
     """The T3 shell over one expert family's stack."""
 
-    def __init__(self, arch: ExpertArchitecture):
+    def __init__(self, arch: ExpertArchitecture, expert_group=None):
         super().__init__(GPTConfig(sequence_len=arch.sequence_len, vocab_size=arch.vocab_size, n_layer=arch.n_layer,
                                    n_embd=arch.width, n_head=arch.heads, n_kv_head=arch.heads, window_pattern="L"))
         self.arch = arch
@@ -302,7 +351,7 @@ class ExpertLM(GPT):
                 block.attn = SparseMixer(arch, i, kind="dsa")
             block.attn.ve_gate = None
             if i:
-                block.mlp = RoutedExperts(arch, i)
+                block.mlp = RoutedExperts(arch, i, expert_group)
         self.optimizer_step = 0
         self.last_terms = {}
         self.set_step(0)
@@ -319,6 +368,10 @@ class ExpertLM(GPT):
     @property
     def routed_layers(self):
         return [block.mlp for block in self.transformer.h if isinstance(block.mlp, RoutedExperts)]
+
+    def expert_parameters(self):
+        """Names of the routed expert banks; with expert parallelism each rank holds different ones."""
+        return [name for name, _ in self.named_parameters() if name.endswith((".expert_fc", ".expert_proj"))]
 
     @torch.no_grad()
     def init_weights(self):
@@ -393,10 +446,21 @@ class ExpertLM(GPT):
 
 
 def parameter_counts(model):
-    """Stored and per-token active parameters; Looped stores its core once and executes it twice."""
+    """Logical stored and per-token active parameters, whatever this rank's expert shard.
+
+    Looped stores its core once and executes it twice.
+    """
     a = model.arch
-    stored = sum(p.numel() for p in model.parameters())
-    blocks = [sum(p.numel() for p in block.parameters()) for block in model.transformer.h]
+
+    def logical(module):
+        count = 0
+        for p in module.parameters(recurse=False):
+            count += p.numel()
+        if isinstance(module, RoutedExperts):
+            count += (module.parallel - 1) * (module.expert_fc.numel() + module.expert_proj.numel())
+        return count + sum(logical(child) for child in module.children())
+    stored = logical(model)
+    blocks = [logical(block) for block in model.transformer.h]
     routed = a.routed_experts * 2 * a.width * a.expert_width
     active = 0
     for physical in a.execution_order:
@@ -407,11 +471,14 @@ def parameter_counts(model):
                 embedding_and_head=model.transformer.wte.weight.numel() + model.lm_head.weight.numel())
 
 
-def build_expert_model(arch, device="cpu"):
-    """Meta construction, then the same initialization order as the reference models."""
+def build_expert_model(arch, device="cpu", expert_group=None):
+    """Meta construction, then the same initialization order as the reference models.
+
+    Every rank draws the same replicated weights; expert weights are keyed by global expert id.
+    """
     torch.manual_seed(arch.seed)
     with torch.device("meta"):
-        model = ExpertLM(arch)
+        model = ExpertLM(arch, expert_group)
     if str(device) == "meta":
         return model
     model.to_empty(device=device)

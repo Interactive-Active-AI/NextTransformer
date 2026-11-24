@@ -44,8 +44,9 @@ class ScalingLedger(Ledger):
     The parent charges a chunk tile's causal pairs and an attention call's required edges, and
     records the full shape as the padded envelope of the same operator. The matrix share of that
     envelope is the rectangular matrix count: padded * matrix / count, exact for every rule.
-    Two operators of the routed FFN are added: top-k's backward places gradients with a plain
-    scatter (data movement, zero like gather), and the router z-loss uses logsumexp.
+    Three operators of the routed FFN are added: the experts' grouped GEMM, top-k's backward,
+    which places gradients with a plain scatter (data movement, zero like gather), and the
+    router z-loss's logsumexp.
     """
     ZERO = Ledger.ZERO | {"scatter"}
 
@@ -64,7 +65,21 @@ class ScalingLedger(Ledger):
             self.main_ops[self.phase + "/" + name] += whole
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
-        if func._schema.name.split("::")[-1] == "logsumexp":
+        name = func._schema.name.split("::")[-1]
+        if name == "_grouped_mm":
+            # Routed experts: rows [M, K] by per-expert matrices [G, K, N], or, for the weight gradient,
+            # [K, M] by [M, N] contracted per expert segment of M. Either way 2 x M x K x N.
+            result = func(*args, **(kwargs or {}))
+            a, b = args[:2]
+            if (a.dim(), b.dim()) == (2, 3):
+                matrix = 2 * a.shape[0] * a.shape[1] * b.shape[2]
+            elif (a.dim(), b.dim()) == (2, 2):
+                matrix = 2 * a.shape[0] * a.shape[1] * b.shape[1]
+            else:
+                raise RuntimeError(f"unaccounted grouped matmul layout: {a.shape} x {b.shape}")
+            self.add(str(func), matrix, matrix)
+            return result
+        if name == "logsumexp":
             # Router z-loss. Charged as its expansion: max, subtract, exp, sum, log and add back.
             result = func(*args, **(kwargs or {}))
             n, rows = args[0].numel(), result.numel()

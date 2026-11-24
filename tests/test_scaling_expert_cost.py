@@ -22,8 +22,11 @@ SMEAR = 6 * 24 * ROWS * 2047   # the smear gate runs on T - 1 positions; the man
 
 @pytest.mark.parametrize("cell", ["moe-T3-L20", "looped-T3-L20", "kda-dsa-T3-L20"])
 def test_audited_graph_equals_the_hand_derived_main_term(cell):
-    """Debug widths over three 64-token chunks plus a partial one: first, middle and last chunk all occur."""
-    arch = load_architecture(cell).debug(sequence_len=200)
+    """Debug widths over three 64-token chunks plus a partial one: first, middle and last chunk all occur.
+
+    Width 96 keeps the expert rows 16-byte aligned, which the grouped GEMM's fake-tensor kernel requires.
+    """
+    arch = load_architecture(cell).debug(sequence_len=200, width=96)
     for stage in stages(arch):
         report = audit(arch, stage, rows=2)
         assert not report["unknown"]
