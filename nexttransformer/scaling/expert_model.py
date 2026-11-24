@@ -362,6 +362,12 @@ class RoutedExperts(nn.Module):
         dtype = torch.bfloat16 if self.accounting else x.dtype
         fc = self.expert_fc.to(dtype).transpose(-2, -1)
         proj = self.expert_proj.to(dtype).transpose(-2, -1)
+        if x.is_cuda and dtype != torch.bfloat16:
+            # The CUDA grouped GEMM takes BF16 only; other dtypes (FP32 checks) run one matmul pair per expert.
+            sizes = counts.tolist()
+            outputs = [(F.relu(part @ fc[e]).square().float() * w.unsqueeze(-1)).to(dtype) @ proj[e]
+                       for e, (part, w) in enumerate(zip(x.split(sizes), weights.split(sizes)))]
+            return torch.cat(outputs)
         hidden = F.relu(torch._grouped_mm(x.to(dtype), fc, offs=offsets)).square()
         hidden = (hidden.float() * weights.unsqueeze(-1)).to(dtype)
         return torch._grouped_mm(hidden, proj, offs=offsets).to(x.dtype)
