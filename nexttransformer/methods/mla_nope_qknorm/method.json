@@ -1,0 +1,9 @@
+{
+ "name": "mla_nope_qknorm",
+ "family": "others",
+ "title": "MLA-NoPE + QK-norm",
+ "paper": {"title": "DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model", "url": "https://arxiv.org/abs/2405.04434"},
+ "options": {"q_rank": 768, "kv_rank": 256, "qk_nope_dim": 128, "qk_rope_dim": 0, "v_head_dim": 128},
+ "debug_options": {"q_rank": 20, "kv_rank": 8, "qk_nope_dim": 16, "qk_rope_dim": 0, "v_head_dim": 16},
+ "shell": {"layers": 26, "mlp_width": 6144, "window_pattern": "L"}
+}
