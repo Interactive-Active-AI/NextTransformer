@@ -63,7 +63,7 @@
   "statement": "Full Attention Residuals and Canon layers at all four positions in one model. Canon-A/C act on the input that each sublayer reads over depth, so the causal short convolution mixes neighbouring tokens of the depth mixture; Canon-B on q, k and v and Canon-D on the MLP hidden as in the Canon paper. Neither paper combines the two; the Canon paper does not use depth attention."
  },
  "artifacts": {
-  "checkpointUrl": "https://huggingface.co/GY2233/nextt-arena-attnres-full-canon-abcd/blob/main/model.pt",
+  "checkpointUrl": "https://huggingface.co/NextTransformer/AttnRes-Canon-49B-Tokens",
   "logsUrl": "https://huggingface.co/GY2233/nextt-arena-attnres-full-canon-abcd/tree/main/logs",
   "traceUrl": "https://github.com/ggeeyyi/NextTransformer/tree/25c553d9e03e43334c7fdf3171736b5a8bf42413/evidence/checks/arena-v1",
   "historyUrl": null,

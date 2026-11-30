@@ -58,7 +58,7 @@
   "statement": "Combines a hashed bigram memory, added to the token embedding, with the AttnRes-Canon trunk, and moves Canon layers onto the depth sources: every block output and the embedding source pass through a causal convolution before any sublayer reads them over depth, and the final depth read has its own. MSAR also applies causal taps to depth sources, but keeps them as separate streams."
  },
  "artifacts": {
-  "checkpointUrl": "https://huggingface.co/GY2233/nextt-arena-ngram-canon-attnres/blob/main/model.pt",
+  "checkpointUrl": "https://huggingface.co/NextTransformer/NGram-AttnRes-Canon-49B-Tokens",
   "logsUrl": "https://huggingface.co/GY2233/nextt-arena-ngram-canon-attnres/tree/main/logs",
   "traceUrl": null,
   "historyUrl": null,
