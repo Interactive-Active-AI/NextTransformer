@@ -57,7 +57,7 @@
   "statement": "Adds the headwise sigmoid output gate of Gated Attention to every attention layer of the AttnRes-Canon trunk, whose sublayers read their input over depth with Full AttnRes and Canon layers. The registered gated_attention_headwise applies the same gate in the Dense shell."
  },
  "artifacts": {
-  "checkpointUrl": "https://huggingface.co/GY2233/nextt-arena-canon-depth-lab/blob/main/model.pt",
+  "checkpointUrl": "https://huggingface.co/NextTransformer/Gated-AttnRes-Canon-49B-Tokens",
   "logsUrl": "https://huggingface.co/GY2233/nextt-arena-canon-depth-lab/tree/main/logs",
   "traceUrl": null,
   "historyUrl": null,

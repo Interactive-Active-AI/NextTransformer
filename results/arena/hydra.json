@@ -58,7 +58,7 @@
   "statement": "A hashed bigram and trigram memory read as one more source of the Full AttnRes depth attention, so every sublayer and the final readout weight it per token, on a deeper and narrower AttnRes-Canon trunk (27 layers, FFN 4608). The cited n-gram memories add their embeddings to the token input or the hidden state; here the memory is never added to the input and competes with the block outputs in each depth read."
  },
  "artifacts": {
-  "checkpointUrl": "https://huggingface.co/GY2233/nextt-arena-hydra/blob/main/model.pt",
+  "checkpointUrl": "https://huggingface.co/NextTransformer/Hydra-49B-Tokens",
   "logsUrl": "https://huggingface.co/GY2233/nextt-arena-hydra/tree/main/logs",
   "traceUrl": null,
   "historyUrl": null,
