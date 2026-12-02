@@ -151,12 +151,15 @@ class ExpertOptimizer(ExperimentOptimizer):
             gathers = []
             for group, info in zip(self.param_groups, infos):
                 if group.get("expert"):
-                    self._expert_muon(group)
+                    continue
                 elif group["kind"] == "adamw":
                     self._compute_adamw(group, info, gathers, rank, world)
                 else:
                     self._compute_muon(group, info, gathers, rank)
             self._finish_gathers(gathers)
+            for group in self.param_groups:
+                if group.get("expert"):
+                    self._expert_muon(group)
 
     def _expert_muon(self, group):
         """Every expert matrix of every bank in the group is its own Muon matrix."""
