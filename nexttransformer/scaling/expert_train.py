@@ -42,9 +42,11 @@ import torch
 import torch.distributed as dist
 
 from nanochat.flash_attention import USE_FA3
+from nanochat.loss_eval import evaluate_bpb as upstream_bpb
 from nanochat.tokenizer import RustBPETokenizer
 from nexttransformer.evaluation.context import add_core_max_tokens, check_full_context, resume_core_limit
-from nexttransformer.evaluation.native import evaluate_bpb, evaluate_core
+from nexttransformer.evaluation.metrics import Metrics
+from nexttransformer.evaluation.native import CountedModel, evaluate_bpb, evaluate_core
 from nexttransformer.native.optimizer import set_schedule
 from nexttransformer.protocol.fingerprint import ROOT
 from nexttransformer.runtime.data import BestFitStream, verify_resources
@@ -135,6 +137,75 @@ class SyntheticStream:
         self.rows = state['rows']
 
 
+class ShardedBestFitStream:
+    """Splits the frozen stream_world BestFitStream across world = k * stream_world ranks.
+
+    Ranks sharing logical stream `rank % stream_world` take disjoint micro-batch slices from the
+    same underlying stream, so every global update consumes the exact same 512 sequences as an
+    8-rank run.
+    """
+
+    def __init__(self, data_dir, tokenizer, split, rank, world, sequence_len, stream_world=8):
+        if world % stream_world:
+            raise ValueError(f'world_size ({world}) must be a multiple of stream_world ({stream_world})')
+        self.stream_world = stream_world
+        self.n_shards = world // stream_world
+        self.shard = rank // stream_world
+        self._stream = BestFitStream(data_dir, tokenizer, split, rank % stream_world, stream_world, sequence_len)
+
+    @property
+    def rows(self):
+        return self._stream.rows // self.n_shards
+
+    def batch(self, batch_size, device):
+        all_rows = [self._stream._row() for _ in range(self.n_shards * batch_size)]
+        mine = all_rows[self.shard * batch_size:(self.shard + 1) * batch_size]
+        rows = torch.tensor(mine, dtype=torch.long)
+        x, y = rows[:, :-1].contiguous(), rows[:, 1:].contiguous()
+        if device.type == 'cuda':
+            x, y = x.pin_memory(), y.pin_memory()
+        return x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+
+    def batches(self, batch_size, device):
+        while True:
+            yield self.batch(batch_size, device)
+
+    def state_dict(self):
+        return {'stream_world': self.stream_world, 'shard': self.shard, 'n_shards': self.n_shards,
+                'inner': self._stream.state_dict()}
+
+    def load_state_dict(self, state):
+        if (state.get('stream_world'), state.get('shard'), state.get('n_shards')) != (
+                self.stream_world, self.shard, self.n_shards):
+            raise ValueError('sharded data stream layout changed on resume')
+        self._stream.load_state_dict(state['inner'])
+
+
+@torch.no_grad()
+def evaluate_bpb_streams(model, tokenizer, data_dir, resources, tokens, batch, rank, world, device,
+                         split='val', stream_world=8):
+    if world <= stream_world:
+        return evaluate_bpb(model, tokenizer, data_dir, resources, tokens, batch, rank, world, device, split)
+    denominator = batch * world * model.config.sequence_len
+    if tokens % denominator:
+        raise ValueError('BPB token budget must divide the distributed evaluation batch')
+    stream = ShardedBestFitStream(data_dir, tokenizer, split, rank, world, model.config.sequence_len, stream_world)
+    token_bytes = torch.load(Path(resources)/'tokenizer/token_bytes.pt', map_location=device, weights_only=True)
+    metrics = Metrics(model.config.routing_steps, model.config.architecture == 'circle')
+    was_training = model.training
+    model.eval(); synchronize(device); start = time.perf_counter()
+    try:
+        value = upstream_bpb(CountedModel(model, metrics), stream.batches(batch, device), tokens//denominator, token_bytes)
+        result = metrics.result(device)
+        synchronize(device)
+        if result['input_tokens'] != tokens:
+            raise RuntimeError('BPB input token count drift')
+        return {**result, 'val_bpb' if split == 'val' else 'train_bpb': value,
+                'seconds': time.perf_counter()-start, 'split': split, 'protocol': 'nanochat_bos_bestfit'}
+    finally:
+        model.train(was_training)
+
+
 @torch.no_grad()
 def global_grad_norm(model, expert_group):
     """Norm of the whole gradient: replicated parameters once, every rank's experts once."""
@@ -187,6 +258,8 @@ def main(argv=None):
     parser.add_argument('--core-only', action='store_true', help="evaluate CORE for this run's pending checkpoints")
     parser.add_argument('--expert-parallel', type=int, default=0,
                         help='ranks per expert group (default: all ranks of the node); the groups replicate each other')
+    parser.add_argument('--stream-world', type=int, default=8,
+                        help='logical BestFitStream count (formal runs lock this to 8)')
     parser.add_argument('--log-every', type=int, default=10)
     parser.add_argument('--keep-local', type=int, default=2, help='rolling checkpoints kept on each node besides milestones')
     args = parser.parse_args(argv)
@@ -227,13 +300,17 @@ def main(argv=None):
         preflight(args.wandb_mode)
     rank, world, device = initialize(tc.seed)
     node, local_rank, local_world = topology()
-    if world != local_world:
-        raise ValueError('a cell runs on one node so that expert exchanges stay inside it')
-    if not smoke and not args.core_only and world != 8:
-        raise ValueError('formal runs keep the frozen 8-stream data layout of the published Dense cells')
-    expert_parallel = args.expert_parallel or world
-    if world % expert_parallel or arch.routed_experts % expert_parallel:
+    expert_parallel = args.expert_parallel or local_world
+    if expert_parallel > local_world or local_world % expert_parallel:
+        raise ValueError('expert groups must stay inside a node and divide local ranks evenly')
+    if world % local_world or world % expert_parallel or arch.routed_experts % expert_parallel:
         raise ValueError('expert groups must divide the ranks and the experts evenly')
+    stream_world = args.stream_world
+    if not smoke and not args.core_only:
+        if stream_world != 8 or world % 8:
+            raise ValueError('formal runs require world_size to be a multiple of the frozen 8-stream layout')
+    elif world > stream_world and world % stream_world:
+        raise ValueError('world_size must be a multiple of --stream-world when sharding streams')
     # Every rank creates every group, in the same order.
     groups = [dist.new_group(list(range(i, i+expert_parallel))) for i in range(0, world, expert_parallel)] if world > 1 else []
     replicas = [dist.new_group(list(range(i, world, expert_parallel))) for i in range(expert_parallel)] if world > 1 else []
@@ -283,9 +360,12 @@ def main(argv=None):
                 raise ValueError(f'checkpoint {resumed} is not complete on every node')
             if local_rank == 0:
                 set_aside_after(output, -1 if resumed is None else resumed, node)
-                if resumed is None: archive_records(output)
+            if rank == 0 and resumed is None:
+                archive_records(output)
         if world > 1: dist.barrier()
     train = (SyntheticStream(arch.vocab_size, arch.sequence_len, rank) if args.synthetic_data
+             else ShardedBestFitStream(data_dir, tokenizer, 'train', rank, world, arch.sequence_len, stream_world)
+             if world > stream_world
              else BestFitStream(data_dir, tokenizer, 'train', rank, world, arch.sequence_len))
     stop_step = min(tc.steps, args.benchmark or args.smoke_steps) if smoke else tc.steps
     val_tokens = (args.smoke_val_tokens or args.micro_batch*world*arch.sequence_len) if smoke else tc.val_tokens
@@ -320,14 +400,15 @@ def main(argv=None):
     state['source_sha256'], state['smoke'] = source['sha256'], smoke
     # The native evaluation reports forward FLOPs; the main-term convention charges training as 3 x forward.
     model.forward_flops_per_token = stage_flops[stages(arch)[-1]]/tc.global_batch_tokens/3
-    if not benchmark and local_rank == 0:
-        if rank == 0 and resumed is not None:
+    if not benchmark and rank == 0:
+        if resumed is not None:
             rewind_events(output, state['step'])
         atomic_json(output/('provenance.json' if resumed is None else f'resume_{state["step"]:08d}.json'), {
             'model': asdict(arch), 'train': asdict(tc), **identity, 'source': source,
             'previous_source_sha256': previous_source, 'cost_proof': proof_path,
             'cost_proof_stale_files': stale, 'core_max_tokens': args.core_max_tokens, 'command': sys.argv,
-            'world_size': world, 'expert_parallel_size': expert_parallel, 'nodes': hosts,
+            'world_size': world, 'local_world_size': local_world, 'expert_parallel_size': expert_parallel,
+            'stream_world': stream_world if world > stream_world else world, 'nodes': hosts,
             'device': torch.cuda.get_device_name(device) if device.type == 'cuda' else str(device),
             'micro_batch': args.micro_batch, 'gradient_accumulation': accumulation, 'compute': 'bf16 without autocast',
             'native_manifest_sha256': manifest_hash, 'smoke': smoke, 'parameters': counts,
@@ -347,7 +428,8 @@ def main(argv=None):
 
         def validation(step):
             if benchmark or args.synthetic_data or step in state['completed_val_steps']: return
-            result = evaluate_bpb(model, tokenizer, data_dir, args.resources, val_tokens, args.micro_batch, rank, world, device)
+            result = evaluate_bpb_streams(model, tokenizer, data_dir, args.resources, val_tokens, args.micro_batch,
+                                          rank, world, device, stream_world=stream_world)
             state['completed_val_steps'].append(step)
             state['validation_forward_flops'] += result['forward_flops_estimate']
             state['validation_seconds'] += result['seconds']
@@ -424,8 +506,9 @@ def main(argv=None):
         complete = phase is None and not smoke and state['step'] == tc.steps
         if complete:
             # The final checkpoint precedes these evaluations; a restart repeats only the unfinished ones.
-            final_bpb = {split: evaluate_bpb(model, tokenizer, data_dir, args.resources, tc.final_bpb_tokens,
-                                             args.micro_batch, rank, world, device, split) for split in ('train', 'val')}
+            final_bpb = {split: evaluate_bpb_streams(model, tokenizer, data_dir, args.resources, tc.final_bpb_tokens,
+                                                     args.micro_batch, rank, world, device, split, stream_world=stream_world)
+                         for split in ('train', 'val')}
             if rank == 0: atomic_json(output/'bpb_final.json', final_bpb)
             record({'event': 'final_bpb', 'step': state['step'],
                     **{split+'_bpb': result[split+'_bpb'] for split, result in final_bpb.items()}})

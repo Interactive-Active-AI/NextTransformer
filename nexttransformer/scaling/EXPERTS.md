@@ -41,14 +41,17 @@ between them comes from attention or weight sharing, not from two MoE implementa
 - **Looped** stores p prelude, c core and p coda blocks and executes the core twice; the core's experts
   are one set of weights, and backpropagation runs through both passes.
 
-## Expert parallelism
+## Expert parallelism and multi-node scaling
 
-A cell runs on one node. `--expert-parallel P` splits the experts over groups of P consecutive ranks
-(rank r of a group holds experts [r·E/P, (r+1)·E/P)); the groups replicate one another. Slots go to the owner of their expert and their outputs come back by two all-to-all
+`--expert-parallel P` splits the experts over groups of `P` consecutive ranks inside each node
+(`P <= local_world_size` and `local_world_size % P == 0`, so expert all-to-all exchanges never cross
+nodes). Rank `r` of a group holds experts `[r·E/P, (r+1)·E/P)`; groups replicate one another both within
+and across nodes. Slots go to the owner of their expert and their outputs come back by two all-to-all
 exchanges whose backward is the reverse exchange. Everything else is replicated. After the micro-batches
 of an update, replicated gradients are averaged over all ranks; expert gradients, which the reverse
-exchange already summed over the group, are summed over replicas and divided by the number of ranks.
-Replicas share the expert Muon update. There is no DDP. Checkpoints hold one copy of each expert shard.
+exchange already summed over the group, are summed over replicas across all nodes and divided by the
+total number of ranks. Replicas share the expert Muon update. There is no DDP. Each node's checkpoint
+holds one copy of every expert shard (written by its first local expert group, `local_rank < P`).
 
 ## Verification on CPU
 
@@ -83,8 +86,11 @@ two conventions differ between families.
 `python -m nexttransformer.scaling.expert_train --config configs/scaling/t3_kda_dsa_l20.json ...` takes the
 options of `nexttransformer.scaling.train`. Differences from the Dense trainer:
 
-- One node per cell; formal runs need eight ranks, which keeps the frozen 8-stream data layout, so every
-  update reads the same 512 sequences as the published Dense cells.
+- Single-node or multi-node per cell; formal runs require `world_size` to be a multiple of 8 and keep
+  the frozen 8-stream `BestFitStream` layout (`ShardedBestFitStream` splits each logical stream across
+  `world_size // 8` nodes in disjoint micro-batch slices), so every update reads the exact same 512
+  sequences as the published 8-GPU Dense cells (for example, 64 GPUs = 8 nodes × 8 GPUs per cell:
+  L16/L20 with `P=1, mb=8, acc=1`; L28 with `P=2, mb=4, acc=2`; L32 with `P=4, mb=4, acc=2`).
 - BF16 compute without autocast, the convention of the 49B trainer under which KDA and DSA were validated
   (the FLA kernels need one operand dtype).
 - Per-update FLOPs are the main term of the update's stage. A full run requires the cell's cost proof,

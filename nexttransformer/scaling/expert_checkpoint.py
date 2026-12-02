@@ -43,7 +43,7 @@ def save_expert_checkpoint(output, model, optimizer, stream, train_config, state
 
     replicated, experts = split_state(model)
     parallel = model.routed_layers[0].parallel
-    write(f'rank_{rank:04d}.pt', {'experts': experts if rank < parallel else None,
+    write(f'rank_{rank:04d}.pt', {'experts': experts if local_rank < parallel else None,
                                    'optimizer': optimizer.state_dict(), 'rng': rng_state(),
                                    'data': stream.state_dict(), 'optimizer_step': model.optimizer_step})
     if local_rank == 0:
@@ -70,7 +70,8 @@ def load_expert_checkpoint(output, step, model, optimizer, stream, device):
         files = manifest['nodes'][f'{node:03d}']['files']
         layout = (manifest['world_size'], manifest['local_world_size']) == (world, local_world)
         parallel = model.routed_layers[0].parallel
-        needed = sorted({f'rank_{rank:04d}.pt', f'rank_{rank % parallel:04d}.pt', 'model.pt'})
+        owner_rank = rank - local_rank + (local_rank % parallel)
+        needed = sorted({f'rank_{rank:04d}.pt', f'rank_{owner_rank:04d}.pt', 'model.pt'})
         ok = layout and all((directory/name).stat().st_size == files[name]['bytes'] and
                             sha256(directory/name) == files[name]['sha256'] for name in needed)
     except (OSError, KeyError, ValueError):
@@ -81,8 +82,8 @@ def load_expert_checkpoint(output, step, model, optimizer, stream, device):
     local = torch.load(directory/f'rank_{rank:04d}.pt', map_location='cpu', weights_only=False)
     if saved['architecture'] != asdict(model.arch) or saved['expert_parallel_size'] != model.routed_layers[0].parallel:
         raise ValueError('checkpoint architecture or expert layout differs from this run')
-    experts = local['experts'] if rank < parallel else torch.load(
-        directory/f'rank_{rank % parallel:04d}.pt', map_location='cpu', weights_only=False, mmap=True)['experts']
+    experts = local['experts'] if local_rank < parallel else torch.load(
+        directory/f'rank_{owner_rank:04d}.pt', map_location='cpu', weights_only=False, mmap=True)['experts']
     model.load_state_dict({**saved['model'], **experts}, strict=True)
     model.set_step(local['optimizer_step'])
     optimizer.load_state_dict(local['optimizer'])
@@ -94,8 +95,10 @@ def load_expert_checkpoint(output, step, model, optimizer, stream, device):
 def consolidated_state(directory):
     """The one-rank state dict of a checkpoint: replicated parameters and every rank's expert banks in order."""
     saved = torch.load(directory/'model.pt', map_location='cpu', weights_only=False, mmap=True)
-    # Ranks 0..P-1 form the first expert group; the other groups hold replicas of the same shards.
-    ranks = [directory/f'rank_{r:04d}.pt' for r in range(saved['expert_parallel_size'])]
+    # The first P ranks on any node form that node's first expert group and hold every expert shard once.
+    ranks = sorted(directory.glob('rank_*.pt'))[:saved['expert_parallel_size']]
+    if len(ranks) != saved['expert_parallel_size']:
+        raise ValueError('checkpoint directory does not hold a complete expert group')
     banks = [torch.load(path, map_location='cpu', weights_only=False, mmap=True)['experts'] for path in ranks]
     state = dict(saved['model'])
     for name in banks[0]:

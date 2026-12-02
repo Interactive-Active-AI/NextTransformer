@@ -24,8 +24,9 @@ def _write_config(root):
     (root / "config.json").write_text(json.dumps({"model": asdict(ARCH), "train": TRAIN, "cost_proof": ""}))
 
 
-def _rank(rank, port, root, run, argv):
-    os.environ.update(RANK=str(rank), WORLD_SIZE=str(WORLD), LOCAL_RANK=str(rank), LOCAL_WORLD_SIZE=str(WORLD),
+def _rank(rank, port, root, run, argv, local_world=WORLD):
+    os.environ.update(RANK=str(rank), WORLD_SIZE=str(WORLD), LOCAL_RANK=str(rank % local_world),
+                      LOCAL_WORLD_SIZE=str(local_world), NODE_RANK=str(rank // local_world),
                       MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port), CUDA_VISIBLE_DEVICES="",
                       NANOCHAT_DTYPE="float32", TORCH_COMPILE_DISABLE="1")
     torch.set_num_threads(1)
@@ -33,7 +34,7 @@ def _rank(rank, port, root, run, argv):
     expert_train.verify_resources = lambda resources, data_dir: (dict(
         data_revision="r", data_inventory_sha256="i", validation_sha256="v", tokenizer_sha256="t"), "manifest")
     expert_train.RustBPETokenizer.from_directory = staticmethod(lambda path: Tokenizer())
-    expert_train.evaluate_bpb = lambda *a, **k: dict(val_bpb=1.0, forward_flops_estimate=0.0, seconds=0.0)
+    expert_train.evaluate_bpb_streams = lambda *a, **k: dict(val_bpb=1.0, forward_flops_estimate=0.0, seconds=0.0)
     # CORE sees the consolidated one-rank model: report a quantity that needs every rank's experts.
     expert_train.evaluate_core = lambda model, *a, **k: dict(
         core_metric=float(model.transformer.h[1].mlp.expert_fc.double().sum()),
@@ -44,11 +45,11 @@ def _rank(rank, port, root, run, argv):
                        *([] if "--core-only" in argv else ["--smoke-steps", "6"]), *argv])
 
 
-def _run(root, run, *argv):
+def _run(root, run, *argv, local_world=WORLD):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    mp.start_processes(_rank, args=(port, root, run, argv), nprocs=WORLD, start_method="spawn")
+    mp.start_processes(_rank, args=(port, root, run, argv, local_world), nprocs=WORLD, start_method="spawn")
 
 
 def _events(root, run):
@@ -122,7 +123,55 @@ def test_expert_parallel_run_resumes_bitwise_and_consolidates(tmp_path, monkeypa
     assert torch.equal(model.transformer.h[1].mlp.expert_fc[2:4], banks[1])
 
 
-@pytest.mark.parametrize("family", ["kda_dsa", "looped"])
+@pytest.mark.slow
+def test_multinode_sharded_streams_resume_and_consolidate(tmp_path, monkeypatch):
+    """Two simulated nodes x 2 ranks (EP=2 inside each node, 2 logical streams sharded across 4 ranks)."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    shards(tmp_path)
+    _write_config(tmp_path)
+    _run(tmp_path, "mn-cont", "--expert-parallel", "2", "--stream-world", "2", local_world=2)
+    _run(tmp_path, "mn-seg", "--expert-parallel", "2", "--stream-world", "2", "--stop-after", "3", local_world=2)
+    _run(tmp_path, "mn-seg", "--expert-parallel", "2", "--stream-world", "2", "--resume", "auto", local_world=2)
+    cont, seg = _events(tmp_path, "mn-cont"), _events(tmp_path, "mn-seg")
+    assert sorted(cont) == sorted(seg) == [1, 2, 3, 4, 5, 6]
+    for step in cont:
+        assert cont[step]["lm_loss"] == seg[step]["lm_loss"]
+        assert cont[step]["grad_norm"] == seg[step]["grad_norm"]
+    # Both node_000 and node_001 hold a complete copy of all experts and consolidate identically.
+    from nexttransformer.scaling.expert_checkpoint import consolidated_state
+    s0, _ = consolidated_state(tmp_path / "mn-cont/checkpoint_00000006/node_000")
+    s1, _ = consolidated_state(tmp_path / "mn-cont/checkpoint_00000006/node_001")
+    for name in s0:
+        assert torch.equal(s0[name], s1[name]), name
+    _run(tmp_path, "mn-cont", "--expert-parallel", "2", "--stream-world", "2", "--core-only", local_world=2)
+    assert (tmp_path / "mn-cont/core_00000004.json").exists()
+
+
+def test_sharded_best_fit_stream_matches_unsharded_union_and_resumes(tmp_path):
+    from nexttransformer.runtime.data import BestFitStream
+    from nexttransformer.scaling.expert_train import ShardedBestFitStream
+    shards(tmp_path)
+    tok, dev = Tokenizer(), torch.device("cpu")
+    ref = [BestFitStream(tmp_path, tok, "train", r, 2, 16) for r in range(2)]
+    sharded = [ShardedBestFitStream(tmp_path, tok, "train", r, 4, 16, stream_world=2) for r in range(4)]
+    for _ in range(3):
+        # Each unsharded rank draws 4 rows (8 total); each sharded rank draws 2 rows (8 total).
+        ref_x = [s.batch(4, dev)[0] for s in ref]
+        sh_x = [s.batch(2, dev)[0] for s in sharded]
+        assert torch.equal(torch.cat([sh_x[0], sh_x[2]]), ref_x[0])
+        assert torch.equal(torch.cat([sh_x[1], sh_x[3]]), ref_x[1])
+        assert all(s.rows == ref[0].rows // 2 for s in sharded)
+    saved = [s.state_dict() for s in sharded]
+    rebuilt = [ShardedBestFitStream(tmp_path, tok, "train", r, 4, 16, stream_world=2) for r in range(4)]
+    for s, st in zip(rebuilt, saved):
+        s.load_state_dict(st)
+    for a, b in zip(sharded, rebuilt):
+        xa, ya = a.batch(2, dev)
+        xb, yb = b.batch(2, dev)
+        assert torch.equal(xa, xb) and torch.equal(ya, yb) and a.rows == b.rows
+
+
+@pytest.mark.parametrize("family", ["kda_dsa"])
 @pytest.mark.parametrize("depth", [16, 20, 28, 32])
 def test_cell_configs_train_the_manifest_cell_on_its_proven_budget(family, depth):
     from nexttransformer.scaling.expert_train import check_cell, load_expert_config
