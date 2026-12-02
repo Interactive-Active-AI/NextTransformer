@@ -19,7 +19,7 @@ import inspect
 import sys
 import textwrap
 
-EXACT = ("norm", "attention", "mlp", "residual", "readout", "embedding", "data", "weights", "addnorm")
+EXACT = ("norm", "attention", "mlp", "residual", "depth_attention", "readout", "embedding", "data", "weights", "addnorm")
 # Same function, other rounding: not bit-identical, so outside `exact`. See README.md.
 ALL = EXACT+("cudnn", "merge")
 # Sources the patches were written against, by hash of the dedented function source.
@@ -34,8 +34,10 @@ REVIEWED = {
     "lm.ReferenceLM.set_step": "73062e356751e0ae956b0e22a1bfa3185c8677351b9a9904bbc6eba9f8024df9",
     "lm.FlexibleMLP.forward": "e94e1bf3ff2d97917184e1bc6e6b24bee0f45296fcd8270d8bc872fa66b9695d",
     "lm.ReferenceLM._block": "f92bf86582e18803fab8613a2e57098d4adca0439d3ac4ffa961798f4e5f26af",
+    "lm.ReferenceLM._residual_hidden": "c23687b53d5d73415028e237f9d5b6494f1b3857e6e2c2410aa8e54fe342a176",
     "lm.ReferenceLM._readout": "c1031e09bcd2d804bc669de3f1edb3d80f996e3cfb294768587197f59be1ca21",
     "lm.ReferenceLM._token_loss": "eb6e6b3e82a59821ed0660679cd0d64f335ae8c78013c02fc99cc0315c93874a",
+    "residual.depth_attention": "643fe95a8f30c61335a7f4bd109f466aaa89ad96554d245dbd549158648d2a2c",
     "sparse.SparseMixer._projections": "771071dfe8f55c5c0fa5a9d267362231fb3b64cb256ad6fe6f315611e9c8f502",
 }
 _installed = None
@@ -55,14 +57,16 @@ def source_hash(function):
 
 
 def reviewed_functions():
-    from nexttransformer.models import backbone, lm, sparse
+    from nexttransformer.models import backbone, lm, residual, sparse
     return {"backbone.norm": backbone.norm, "backbone.apply_rotary_emb": backbone.apply_rotary_emb,
             "backbone.CausalSelfAttention.forward": backbone.CausalSelfAttention.forward,
             "backbone.MLP.forward": backbone.MLP.forward, "backbone.GPT.forward": backbone.GPT.forward,
             "backbone.Block.forward": backbone.Block.forward, "backbone.Linear.forward": backbone.Linear.forward,
             "lm.ReferenceLM.set_step": lm.ReferenceLM.set_step,
-    "lm.FlexibleMLP.forward": lm.FlexibleMLP.forward, "lm.ReferenceLM._block": lm.ReferenceLM._block,
+            "lm.FlexibleMLP.forward": lm.FlexibleMLP.forward, "lm.ReferenceLM._block": lm.ReferenceLM._block,
+            "lm.ReferenceLM._residual_hidden": lm.ReferenceLM._residual_hidden,
             "lm.ReferenceLM._readout": lm.ReferenceLM._readout, "lm.ReferenceLM._token_loss": lm.ReferenceLM._token_loss,
+            "residual.depth_attention": residual.depth_attention,
             "sparse.SparseMixer._projections": sparse.SparseMixer._projections}
 
 

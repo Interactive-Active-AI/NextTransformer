@@ -295,3 +295,172 @@ def test_embedding_gradient(kind):
                "one": lambda: torch.full((n,), 7, device="cuda")}[kind]().view(4, -1)
     g = torch.randn(*indices.shape, d, device="cuda").bfloat16()
     identical(torch.ops.aten.embedding_dense_backward(g, indices, v, -1, False), embed.dense_gradient(g, embed.Plan(indices), v))
+
+
+DEPTH_CASES = (
+    [(1536, s, scale) for s in (1, 2, 3, 5, 8, 9, 12, 16) for scale in (1e-3, 1., 10., 30.)]
+    +[(768, s, scale) for s in (1, 2, 3, 5, 8, 9, 12, 16) for scale in (1., 30.)]
+    +[(d, s, scale) for d in (320, 1024, 2048) for s in (1, 5, 9, 16) for scale in (1., 30.)]
+)
+
+
+@pytest.mark.parametrize("d,s,scale", DEPTH_CASES)
+def test_depth_attention(d, s, scale):
+    from nexttransformer.models.residual import depth_attention
+    torch.manual_seed(d+s*31)
+    q = (torch.randn(d, device="cuda")*scale).float().requires_grad_()
+    srcs = [(torch.randn(2, 64, d, device="cuda")*scale).bfloat16().requires_grad_() for _ in range(s)]
+    keys = [(torch.randn(2, 64, d, device="cuda")*scale).bfloat16().requires_grad_() for _ in range(s)]
+    g = (torch.randn(2, 64, d, device="cuda")*scale).bfloat16()
+    eager = grads(lambda q_, *rest: depth_attention(q_, list(rest[:s]), list(rest[s:])), q, *srcs, *keys, upstream=g)
+    fused = grads(lambda q_, *rest: K.DepthMix.apply(K.DepthWeights.apply(q_, None, *rest[s:]), None, *rest[:s]),
+                  q, *srcs, *keys, upstream=g)
+    for a, b in zip(eager, fused): identical(a, b)
+
+
+def test_depth_attention_wide_range_and_many_sources():
+    """Wide dynamic range pins ATen's vec4 sum(-1) order and cuBLAS K=1 subnormal sign semantics; S=24 covers full AttnRes."""
+    from nexttransformer.models.residual import depth_attention
+    torch.manual_seed(7)
+    b, t, d, s = 2, 64, 1536, 24
+    scale = torch.exp2(torch.randint(-12, 13, (b, t, d), device="cuda").float())
+    q = (torch.randn(d, device="cuda")*torch.exp2(torch.randint(-8, 9, (d,), device="cuda").float())).float().requires_grad_()
+    srcs = [(torch.randn(b, t, d, device="cuda")*scale).bfloat16().requires_grad_() for _ in range(s)]
+    keys = [(torch.randn(b, t, d, device="cuda")*scale).bfloat16().requires_grad_() for _ in range(s)]
+    g = (torch.randn(b, t, d, device="cuda")*scale).bfloat16()
+    eager = grads(lambda q_, *rest: depth_attention(q_, list(rest[:s]), list(rest[s:])), q, *srcs, *keys, upstream=g)
+    fused = grads(lambda q_, *rest: K.DepthMix.apply(K.DepthWeights.apply(q_, None, *rest[s:]), None, *rest[:s]),
+                  q, *srcs, *keys, upstream=g)
+    for a, b in zip(eager, fused): identical(a, b)
+
+
+def test_depth_attention_shared_grad_sum():
+    """Multi-call AttnRes trunk sharing completed blocks and keys via GradSum and deferred KeyGradSum."""
+    from nexttransformer.models.residual import depth_attention
+    torch.manual_seed(123)
+    b, t, d, calls = 2, 128, 1536, 12
+    x0 = torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    qs = [torch.randn(d, device="cuda", dtype=torch.float32, requires_grad=True) for _ in range(calls)]
+    up = torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16)
+
+    def run(fused):
+        blocks, keys, v_gs, k_gs, partial = [], [], [], [], x0*1.
+        for k in range(calls):
+            key = F.rms_norm(partial, (d,))
+            is_start = k % 3 == 0
+            if fused:
+                vg, kg = (K.GradSum(), K.KeyGradSum()) if is_start else (None, None)
+                h = K.DepthMix.apply(K.DepthWeights.apply(qs[k], k_gs+[kg], *(keys+[key])), v_gs+[vg], *(blocks+[partial]))
+                if is_start: blocks.append(partial); keys.append(key); v_gs.append(vg); k_gs.append(kg); partial = None
+            else:
+                h = depth_attention(qs[k], blocks+[partial], keys+[key])
+                if is_start: blocks.append(partial); keys.append(key); partial = None
+            out = h*.5
+            partial = out if partial is None else partial+out
+        return (h.detach().clone(), *torch.autograd.grad(h, (x0, *qs), up))
+
+    for a, b in zip(run(False), run(True)): identical(a, b)
+
+
+def test_depth_attention_fallbacks():
+    """Unsupported dtypes, devices, layouts, narrow widths, duplicates and no_grad fall back cleanly."""
+    from nexttransformer.models.residual import depth_attention
+    from nexttransformer.runtime import speedups
+    from nexttransformer.runtime.speedups import patches
+    saved = patches.ORIGINAL.get("depth_attention")
+    patches.ORIGINAL["depth_attention"] = depth_attention
+    try:
+        before = speedups.COUNTS.get("depth_attention", 0)
+        # CPU
+        q_cpu = torch.randn(256, requires_grad=True)
+        s_cpu = [torch.randn(2, 16, 256, dtype=torch.bfloat16, requires_grad=True) for _ in range(2)]
+        k_cpu = [torch.randn(2, 16, 256, dtype=torch.bfloat16, requires_grad=True) for _ in range(2)]
+        assert torch.equal(patches.fast_depth_attention(q_cpu, s_cpu, k_cpu), depth_attention(q_cpu, s_cpu, k_cpu))
+        # FP32 and FP64 on CUDA
+        for dtype in (torch.float32, torch.float64):
+            q = torch.randn(256, device="cuda", dtype=dtype, requires_grad=True)
+            srcs = [torch.randn(2, 16, 256, device="cuda", dtype=dtype, requires_grad=True) for _ in range(2)]
+            keys = [torch.randn(2, 16, 256, device="cuda", dtype=dtype, requires_grad=True) for _ in range(2)]
+            assert torch.equal(patches.fast_depth_attention(q, srcs, keys), depth_attention(q, srcs, keys))
+        # Non-contiguous
+        q = torch.randn(256, device="cuda", requires_grad=True)
+        nc = torch.randn(16, 2, 256, device="cuda", dtype=torch.bfloat16).transpose(0, 1).requires_grad_()
+        k_ok = torch.randn(2, 16, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        identical(patches.fast_depth_attention(q, [nc, k_ok], [k_ok, nc]), depth_attention(q, [nc, k_ok], [k_ok, nc]))
+        # Unaligned pointer (shifted by 1 BF16 element -> data_ptr % 16 == 2)
+        base = torch.randn(2*16*256+1, device="cuda", dtype=torch.bfloat16)
+        unaligned = base[1:].view(2, 16, 256).requires_grad_()
+        assert unaligned.data_ptr() % 16 != 0
+        identical(patches.fast_depth_attention(q, [unaligned], [k_ok]), depth_attention(q, [unaligned], [k_ok]))
+        # Narrow width (D=128) and tiny batch (M=8 < 16)
+        q128 = torch.randn(128, device="cuda", requires_grad=True)
+        s128 = [torch.randn(2, 16, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)]
+        identical(patches.fast_depth_attention(q128, s128, s128), depth_attention(q128, s128, s128))
+        s_tiny = [torch.randn(1, 8, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)]
+        identical(patches.fast_depth_attention(q, s_tiny, s_tiny), depth_attention(q, s_tiny, s_tiny))
+        # Duplicate sources and no_grad
+        s_ok = torch.randn(2, 16, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        identical(patches.fast_depth_attention(q, [s_ok, s_ok], [k_ok, s_ok]), depth_attention(q, [s_ok, s_ok], [k_ok, s_ok]))
+        with torch.no_grad():
+            identical(patches.fast_depth_attention(q, [s_ok], [k_ok]), depth_attention(q, [s_ok], [k_ok]))
+        assert speedups.COUNTS.get("depth_attention", 0) == before
+    finally:
+        if saved is None: patches.ORIGINAL.pop("depth_attention", None)
+        else: patches.ORIGINAL["depth_attention"] = saved
+
+
+DEPTH_PATCH_CHECK = """
+from dataclasses import replace
+import torch
+from nexttransformer.models.config import debug_config
+from nexttransformer.models.lm import build_model
+from nexttransformer.runtime import speedups
+
+torch.backends.cuda.enable_flash_sdp(False)
+torch.backends.cuda.enable_mem_efficient_sdp(False)
+torch.backends.cuda.enable_cudnn_sdp(False)
+
+def run_once(method, installed):
+    cfg = replace(debug_config(method, width=256, sequence_len=64), heads=2, layers=4)
+    model = build_model(cfg, "cuda", seed=0).train()
+    torch.manual_seed(0)
+    idx = torch.randint(0, cfg.vocab_size, (2, cfg.sequence_len), device="cuda")
+    targets = torch.roll(idx, -1, 1)
+    loss = model(idx, targets)
+    loss.backward()
+    out = [loss.detach().clone()] + [p.grad.clone() for p in model.parameters() if p.grad is not None]
+    return out
+
+# Build and run eager references BEFORE installing speedups; keep attnres_canon_abcd unloaded until AFTER install.
+ref_attnres = run_once("attnres", False)
+ref_hydra = run_once("hydra", False)
+
+# Install speedups (patches already-imported attnres & hydra AND residual.depth_attention for future plugins)
+speedups.install("exact")
+
+speedups.COUNTS.clear()
+fus_attnres = run_once("attnres", True)
+assert speedups.COUNTS.get("depth_attention", 0) > 0, speedups.COUNTS
+
+speedups.COUNTS.clear()
+fus_hydra = run_once("hydra", True)
+assert speedups.COUNTS.get("depth_attention", 0) > 0, speedups.COUNTS
+
+# Dynamically imported plugin loaded AFTER speedups.install("exact")
+speedups.COUNTS.clear()
+fus_canon = run_once("attnres_full_canon_abcd", True)
+assert speedups.COUNTS.get("depth_attention", 0) > 0, speedups.COUNTS
+
+for label, ref, fus in (("attnres", ref_attnres, fus_attnres), ("hydra", ref_hydra, fus_hydra)):
+    assert len(ref) == len(fus)
+    for i, (a, b) in enumerate(zip(ref, fus)):
+        view = {torch.bfloat16: torch.int16, torch.float32: torch.int32}[a.dtype]
+        assert torch.equal(a.contiguous().view(view), b.contiguous().view(view)), f"{label} mismatch at {i}"
+"""
+
+
+def test_depth_attention_install_covers_builtin_and_plugins():
+    """`install` patches built-in attnres, already-loaded plugins, and plugins imported afterwards."""
+    out = subprocess.run([sys.executable, "-c", DEPTH_PATCH_CHECK], cwd=Path(__file__).resolve().parents[1],
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-3000:]

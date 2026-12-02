@@ -6,15 +6,17 @@ import torch.nn.functional as F
 
 from nanochat.common import COMPUTE_DTYPE
 from nanochat.flash_attention import flash_attn
-from nexttransformer.models import backbone, lm, sparse
+from nexttransformer.models import backbone, lm, residual, sparse
 from nexttransformer.models.config import HYBRID, LINEAR, MLA, SPARSE
 from nexttransformer.models.registry import PLUGIN_METHODS
 from nexttransformer.runtime.speedups import _count
 from nexttransformer.runtime.speedups.embed import Lookup
-from nexttransformer.runtime.speedups.kernels import (AddNorm, CappedCrossEntropy, GradSum, MixNorm, Projections, ReluSquare, ResidualLinear,
-                                                      ResidualMix, RMSNorm, RopeNormScale, ValueResidual, WeightCast, WideLinear)
+from nexttransformer.runtime.speedups.kernels import (AddNorm, CappedCrossEntropy, DepthMix, DepthWeights, GradSum, KeyGradSum,
+                                                      MixNorm, Projections, ReluSquare, ResidualLinear, ResidualMix, RMSNorm,
+                                                      RopeNormScale, ValueResidual, WeightCast, WideLinear)
 
 MAX_ROW = 8192
+MAX_DEPTH_ROW = 8160  # ATen's single-warp vectorized BF16 sum(-1) limit: div_up(D, 32) < 256
 
 
 def bf16(x):
@@ -187,6 +189,66 @@ def residual_mix(self, physical, x, x0):
     return a*x+b*x0
 
 
+def _depth_row(x):
+    """CUDA BF16 tensor meeting ATen's single-warp vec4 sum(-1) preconditions."""
+    n = x.shape[-1]
+    return (bf16(x) and x.ndim >= 2 and n % 4 == 0 and 128 < n <= MAX_DEPTH_ROW
+            and x.is_contiguous() and x.data_ptr() % 16 == 0)
+
+
+def _auto_gs(tensor, attr, cls):
+    if not (tensor.requires_grad and tensor.grad_fn is not None): return None
+    gs = getattr(tensor, attr, None)
+    if gs is None:
+        gs = cls()
+        setattr(tensor, attr, gs)
+    return gs
+
+
+def fast_depth_attention(query, sources, keys, v_gs=None, k_gs=None):
+    """Fused `depth_attention`, falling back cleanly on any unsupported dtype, layout, or no_grad call."""
+    s = len(sources)
+    if (s > 0 and len(keys) == s and torch.is_grad_enabled() and query.is_cuda and query.ndim == 1
+            and query.dtype in (torch.float32, torch.bfloat16) and query.is_contiguous()):
+        first = sources[0]
+        shape = first.shape; d = shape[-1]; m = first.numel()//d
+        if (d == query.shape[0] and m >= 16 and m*d < (1 << 30) and _depth_row(first)
+                and all(t.shape == shape and _depth_row(t) for t in sources[1:])
+                and all(t.shape == shape and _depth_row(t) for t in keys)
+                and len({id(t) for t in sources}) == s and len({id(t) for t in keys}) == s):
+            _count("depth_attention")
+            if MERGE[0] and v_gs is None and k_gs is None:
+                v_gs = [_auto_gs(t, "_da_v_gs", GradSum) for t in sources]
+                k_gs = [_auto_gs(t, "_da_k_gs", KeyGradSum) for t in keys]
+            return DepthMix.apply(DepthWeights.apply(query, k_gs, *keys), v_gs, *sources)
+    return ORIGINAL["depth_attention"](query, sources, keys)
+
+
+def residual_hidden(self, idx):
+    """Block AttnRes trunk passing shared GradSum/KeyGradSum over completed depth blocks and keys."""
+    c = self.config
+    if c.method != "attnres" or not torch.is_grad_enabled(): return ORIGINAL["residual_hidden"](self, idx)
+    x = self._embed_reference(idx)
+    mlp = lambda h, physical: self.transformer.h[physical].mlp(backbone.norm(h))
+    starts = set(c.attnres_group_starts)
+    blocks, keys, v_gs, k_gs, partial = [], [], [], [], x
+    for k in range(2*c.n_layer):
+        key = backbone.norm(partial)
+        is_start = k % 2 == 0 and k//2 in starts
+        vg = GradSum() if is_start else None
+        kg = KeyGradSum() if is_start else None
+        h = fast_depth_attention(self.depth_queries[k], blocks+[partial], keys+[key], v_gs+[vg], k_gs+[kg])
+        self._record("depth_read", sublayer=k, sources=len(blocks)+1, tokens=idx.numel())
+        if is_start:
+            blocks.append(partial); keys.append(key); v_gs.append(vg); k_gs.append(kg); partial = None
+        out = self._attention_branch(h, idx, k//2) if k % 2 == 0 else mlp(h, k//2)
+        partial = out if partial is None else partial+out
+    h = fast_depth_attention(self.depth_queries[-1], blocks+[partial], keys+[backbone.norm(partial)],
+                             v_gs+[None], k_gs+[None])
+    self._record("depth_read", sublayer=2*c.n_layer, sources=len(blocks)+1, tokens=idx.numel())
+    return h
+
+
 def mixed_block(self, layer, physical, x, x0, ve, cos_sin, window):
     """layer(residual_mix(x, x0), ...) with the mix and the layer's first norm in one pass."""
     if (type(layer) is backbone.Block and "block" in ORIGINAL and wide_row(x) and x0.is_contiguous() and x.shape == x0.shape
@@ -312,6 +374,14 @@ def apply(names):
         lm.ReferenceLM._block = block
     else:
         globals()["residual_mix"] = lambda self, physical, x, x0: self.resid_lambdas[physical]*x+self.x0_lambdas[physical]*x0
+    if "depth_attention" in names:
+        ORIGINAL["depth_attention"] = residual.depth_attention
+        ORIGINAL["residual_hidden"] = lm.ReferenceLM._residual_hidden
+        for name, module in list(sys.modules.items()):
+            if (name.startswith(("nexttransformer.", "nexttransformer_plugin_"))
+                    and getattr(module, "depth_attention", None) is ORIGINAL["depth_attention"]):
+                module.depth_attention = fast_depth_attention
+        lm.ReferenceLM._residual_hidden = residual_hidden
     if "readout" in names:
         ORIGINAL["readout"] = lm.ReferenceLM._readout
         ORIGINAL["token_loss"] = lm.ReferenceLM._token_loss
