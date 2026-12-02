@@ -20,8 +20,8 @@ const resources: Record<string, { next: string; links: [string, string][] }> = {
     links: [['KdaDsaGroup · download .py', example], ['KDA mixer', 'nexttransformer/models/linear.py'], ['DSA mixer', 'nexttransformer/models/sparse.py']],
   },
   looped: {
-    next: 'Adapt the shared-core model to full attention without VE. Count both passes in the cost proof.',
-    links: [['Shared-weight execution', 'nexttransformer/models/lm.py'], ['Fixed Recursive configuration', 'configs/looped/fixed_recursive.json']],
+    next: 'Verify cost across both shared-core passes. Follow the coordination issue for the four registered depths and the separate four-pass experiments.',
+    links: [['Expert-parallel trainer', 'nexttransformer/scaling/train_moe.py'], ['R4 recipes and controls', 'configs/scaling/looped_r4/README.md'], ['Claim and progress · #99', 'https://github.com/Interactive-Active-AI/NextTransformer/issues/99']],
   },
 };
 

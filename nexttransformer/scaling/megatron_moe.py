@@ -6,7 +6,7 @@ CUDA communication, performance, or long-training stability. TP/PP/CP are 1 in
 this first adapter; expert parallelism and expert-data replicas are explicit.
 """
 from contextlib import contextmanager
-from dataclasses import fields, replace
+from dataclasses import asdict, dataclass, fields, replace
 from functools import partial
 import json
 import math
@@ -17,7 +17,18 @@ from torch import nn
 from torch.nn import functional as F
 import torch.distributed as dist
 
+from nexttransformer.models.backbone import norm
+from nexttransformer.models.config import ModelConfig
 from nexttransformer.scaling.moe_recipe import MoERecipe, load_t3_recipe
+
+
+@dataclass(frozen=True)
+class _NoVEModelConfig(ModelConfig):
+    """2K scaling config shell: disables Value Embeddings and ve_gates for all families."""
+
+    @property
+    def value_embeddings(self):
+        return False
 
 
 def relu_squared(x):
@@ -83,10 +94,108 @@ def _submodules():
     return MLPSubmodules(MasterLinear, MasterLinear)
 
 
+class _CutlassGroupedMM(torch.autograd.Function):
+    """Differentiable grouped GEMM via PyTorch 2.9 native CUTLASS `torch._grouped_mm`."""
+
+    @staticmethod
+    def forward(ctx, x, w, offs):
+        x_c = x.contiguous()
+        w_c = w.contiguous()
+        ctx.save_for_backward(x_c, w_c, offs)
+        if x_c.shape[0] == 0:
+            return x_c.new_empty((0, w_c.shape[-1]))
+        return torch._grouped_mm(x_c, w_c, offs=offs)
+
+    @staticmethod
+    def backward(ctx, grad_out):
+        x_c, w_c, offs = ctx.saved_tensors
+        if x_c.shape[0] == 0:
+            return torch.zeros_like(x_c), torch.zeros_like(w_c), None
+        dy = grad_out.contiguous()
+        dx = torch._grouped_mm(dy, w_c.transpose(-1, -2).contiguous(), offs=offs)
+        dw = torch._grouped_mm(x_c.t(), dy, offs=offs)
+        return dx, dw, None
+
+
+class _ExpertWeightView(torch.autograd.Function):
+    """Attach a fresh autograd edge to the step-local BF16 pack for each expert use."""
+
+    @staticmethod
+    def forward(ctx, packed, *masters):
+        ctx.master_dtype = masters[0].dtype
+        return packed
+
+    @staticmethod
+    def backward(ctx, gradient):
+        # The pack stores [expert, input, output]. Muon owns separate [output, input] matrices.
+        return (None, *gradient.transpose(1, 2).to(ctx.master_dtype).unbind(0))
+
+
+def expert_weight_pack(experts, projection, dtype, cache):
+    masters = [getattr(expert, projection).weight for expert in experts]
+    if cache is None:
+        return torch.stack([p.t() for p in masters]).to(dtype)
+    key = (projection, dtype)
+    if key not in cache:
+        with torch.no_grad():
+            cache[key] = torch.stack([p.t() for p in masters]).to(dtype)
+    return _ExpertWeightView.apply(cache[key], *masters)
+
+
+@contextmanager
+def cached_expert_weights(expert_modules):
+    """Reuse BF16 packs within one optimizer update, including activation rematerialization."""
+    for module in expert_modules:
+        module.step_weight_cache = {}
+    try:
+        yield
+    finally:
+        for module in expert_modules:
+            module.step_weight_cache = None
+
+
+def make_grouped_experts_class():
+    from megatron.core.transformer.moe.experts import SequentialMLP
+
+    class GroupedReLU2MLP(SequentialMLP):
+        """SequentialMLP drop-in using CUDA CUTLASS grouped_mm in BF16 with identical weights."""
+
+        step_weight_cache = None
+
+        def forward(self, permuted_local_hidden_states, tokens_per_expert, permuted_probs):
+            if (not permuted_local_hidden_states.is_cuda
+                    or permuted_local_hidden_states.dtype != torch.bfloat16
+                    or self.config.moe_apply_probs_on_input):
+                return super().forward(permuted_local_hidden_states, tokens_per_expert, permuted_probs)
+            if permuted_local_hidden_states.shape[0] == 0:
+                zero = sum(
+                    (e.linear_fc1.weight.sum() + e.linear_fc2.weight.sum() for e in self.local_experts),
+                    permuted_probs.sum(),
+                ) * 0.0
+                return permuted_local_hidden_states + zero.to(permuted_local_hidden_states.dtype), None
+            offs = tokens_per_expert.to(
+                device=permuted_local_hidden_states.device, dtype=torch.int32
+            ).cumsum(0, dtype=torch.int32)
+            dtype = permuted_local_hidden_states.dtype
+            w1 = expert_weight_pack(self.local_experts, "linear_fc1", dtype, self.step_weight_cache)
+            w2 = expert_weight_pack(self.local_experts, "linear_fc2", dtype, self.step_weight_cache)
+            fc1_out = _CutlassGroupedMM.apply(permuted_local_hidden_states, w1, offs)
+            act = (F.relu(fc1_out).square() * permuted_probs[:, None]).to(fc1_out.dtype)
+            out = _CutlassGroupedMM.apply(act, w2, offs)
+            return out, None
+
+    return GroupedReLU2MLP
+
+
 def _router_class(recipe, *, cpu):
     from megatron.core.transformer.moe.router import TopKRouter
 
     class NativeRouter(TopKRouter):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.track_load = False
+            self.last_load = None
+
         def reset_parameters(self):
             super().reset_parameters()
             if self.config.perform_initialization:
@@ -97,7 +206,14 @@ def _router_class(recipe, *, cpu):
                 if not cpu:
                     raise RuntimeError("CPU router is restricted to the explicit CPU math path")
                 return F.linear(x.float(), self.weight.float())
-            return super().gating(x)
+            with torch.amp.autocast("cuda", enabled=False):
+                return F.linear(x.float(), self.weight.float())
+
+        def forward(self, input, *args, **kwargs):
+            probs, routing_map = super().forward(input, *args, **kwargs)
+            if self.track_load:
+                self.last_load = routing_map.detach().sum(dim=0)
+            return probs, routing_map
 
     return NativeRouter
 
@@ -151,7 +267,7 @@ class CPUMathMoE(nn.Module):
 
 
 class MegatronFFN(nn.Module):
-    def __init__(self, recipe, layer_number, *, pg_collection, cpu_math=False):
+    def __init__(self, recipe, layer_number, *, pg_collection, cpu_math=False, grouped_gemm=False):
         super().__init__()
         if cpu_math:
             if dist.get_world_size() != 1:
@@ -163,10 +279,11 @@ class MegatronFFN(nn.Module):
             from megatron.core.transformer.moe.moe_layer import MoELayer, MoESubmodules
             ep = pg_collection.ep.size()
             config = transformer_config(recipe, expert_parallel_size=ep)
+            experts_cls = make_grouped_experts_class() if grouped_gemm else SequentialMLP
             self.engine = MoELayer(
                 config=config, layer_number=layer_number, pg_collection=pg_collection,
                 submodules=MoESubmodules(
-                    experts=partial(SequentialMLP, submodules=_submodules()),
+                    experts=partial(experts_cls, submodules=_submodules()),
                     shared_experts=partial(SharedExpertMLP, submodules=_submodules()),
                     router=_router_class(recipe, cpu=False)),
             )
@@ -182,7 +299,41 @@ class MegatronFFN(nn.Module):
         return output.transpose(0, 1).contiguous()
 
 
-def build_model(recipe, *, pg_collection, cpu_math=False):
+class ScaledResidualBlock(nn.Module):
+    """Apply a fixed residual multiplier inside a Looped model's shared core."""
+
+    def __init__(self, block, scale):
+        super().__init__()
+        self.attn = block.attn
+        self.mlp = block.mlp
+        self.scale = float(scale)
+
+    def forward(self, x, ve, cos_sin, window_size, kv_cache):
+        x = x + self.scale * self.attn(norm(x), ve, cos_sin, window_size, kv_cache)
+        x = x + self.scale * self.mlp(norm(x))
+        return x
+
+
+def _prelude_hidden(model, idx):
+    """Use the prelude output as the learned input skip at each R4 core entrance."""
+    c = model.config
+    embedding = model._embed_reference(idx)
+    hidden = prelude = embedding
+    midpoint = None
+    core_end = c.pre_layers + c.core_layers
+    core = list(range(c.pre_layers, core_end))
+    layers = [*range(c.pre_layers), *(core * c.loops), *range(core_end, c.n_layer)]
+    for virtual, physical in enumerate(layers):
+        anchor = prelude if physical == c.pre_layers else embedding
+        hidden = model._block(hidden, anchor, idx, physical, virtual, len(layers))
+        if virtual + 1 == c.pre_layers:
+            prelude = hidden
+        if virtual == len(layers) // 2:
+            midpoint = hidden
+    return hidden, midpoint
+
+
+def build_model(recipe, *, pg_collection, cpu_math=False, grouped_gemm=False):
     """The family's native backbone with Megatron FFNs everywhere but the dense first layer.
 
     Looped stores its shared core once, so replacing that block's FFN gives one set of
@@ -194,15 +345,25 @@ def build_model(recipe, *, pg_collection, cpu_math=False):
         raise ValueError(f"{recipe.family} has no native backbone here; see scaling.reference_blocks")
     method = "fixed_recursive" if recipe.family == "looped" else "mha_no_ve"
     device = "cpu" if cpu_math else f"cuda:{torch.cuda.current_device()}"
-    config = replace(debug_config(method, width=recipe.width, sequence_len=recipe.sequence_len),
+    base = debug_config(method, width=recipe.width, sequence_len=recipe.sequence_len)
+    extra = (dict(pre_layers=recipe.pre_layers, core_layers=recipe.core_layers,
+                  post_layers=recipe.post_layers, loops=recipe.loops)
+             if recipe.family == "looped" else {})
+    config = replace(_NoVEModelConfig(**asdict(base)),
                      layers=recipe.unique_layers, heads=recipe.heads, mlp_width=4 * recipe.width,
-                     vocab_size=recipe.vocab_size, window_pattern="L")
+                     vocab_size=recipe.vocab_size, window_pattern="L", **extra)
     if config.n_layer != recipe.unique_layers or config.maximum_depth != recipe.layers:
         raise ValueError("the backbone's stored and executed depths must match the recipe")
     model = native_model(config, device=device, seed=recipe.seed)
+    if recipe.core_input == "prelude":
+        model._ordinary_hidden = partial(_prelude_hidden, model)
     for index, block in enumerate(model.transformer.h):
         if index > 0:
-            block.mlp = MegatronFFN(recipe, index + 1, pg_collection=pg_collection, cpu_math=cpu_math)
+            block.mlp = MegatronFFN(recipe, index + 1, pg_collection=pg_collection,
+                                    cpu_math=cpu_math, grouped_gemm=grouped_gemm)
+        if (recipe.family == "looped" and recipe.core_residual_scale != 1.0
+                and recipe.pre_layers <= index < recipe.pre_layers + recipe.core_layers):
+            model.transformer.h[index] = ScaledResidualBlock(block, recipe.core_residual_scale)
     model.moe_recipe = recipe
     model.moe_cpu_math = cpu_math
     return model

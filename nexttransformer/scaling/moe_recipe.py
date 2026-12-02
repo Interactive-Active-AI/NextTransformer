@@ -6,6 +6,7 @@ settings, not a registered long-training recipe. This module does not import Meg
 and can describe every T3 cell on CPU.
 """
 from dataclasses import asdict, dataclass, replace
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -19,7 +20,7 @@ SHARED_FFN_RECIPE = dict(firstLayerDense=True, ffn="ReLU²", routedExperts=256,
 FULL_ATTENTION = ("moe", "looped")
 EXPERT_FAMILIES = (*FULL_ATTENTION, "kda-dsa")
 ATTENTION_NOTE = {"moe": "native full causal MHA; no VE",
-                  "looped": "native full causal MHA, shared core executed twice; no VE",
+                  "looped": "native full causal MHA, tied recurrent blocks; no VE",
                   "kda-dsa": "three KDA mixers then one DSA mixer; no VE"}
 
 
@@ -41,10 +42,16 @@ class MoERecipe:
     z_loss_coeff: float = 0.001
     router_init_std: float = 0.02
     family: str = "moe"
-    # Layers holding their own weights. Looped stores its core once and executes it twice,
+    # Layers holding their own weights. Looped stores its core once and executes it on each pass,
     # so it has fewer unique layers than the executed depth that sets its cost.
     unique_layers: int | None = None
     loops: int = 1
+    pre_layers: int | None = None
+    core_layers: int | None = None
+    post_layers: int | None = None
+    core_residual_scale: float = 1.0
+    core_input: str = "embedding"
+    decay_reference_parameters: int | None = None
 
     def __post_init__(self):
         if self.expert_width is None:
@@ -70,6 +77,27 @@ class MoERecipe:
             raise ValueError("routing loss coefficients must be finite and nonnegative")
         if not math.isfinite(self.router_init_std) or self.router_init_std <= 0:
             raise ValueError("router initialization standard deviation must be positive")
+        if not math.isfinite(self.core_residual_scale) or not 0.0 < self.core_residual_scale <= 1.0:
+            raise ValueError("core_residual_scale must lie in (0, 1]")
+        if self.decay_reference_parameters is not None and (
+                self.family != "looped" or self.decay_reference_parameters <= 0):
+            raise ValueError("a Looped decay reference must be a positive parameter count")
+        if self.core_input not in ("embedding", "prelude"):
+            raise ValueError("unknown recurrent input source")
+        if self.core_input == "prelude" and (self.family != "looped" or self.loops < 2):
+            raise ValueError("prelude writes require a recurrent core")
+        if self.loops > 1:
+            parts = (self.pre_layers, self.core_layers, self.post_layers)
+            if any(p is None or p <= 0 for p in parts):
+                raise ValueError("Looped recipes require positive pre_layers, core_layers and post_layers")
+            if self.pre_layers + self.core_layers + self.post_layers != self.unique_layers:
+                raise ValueError("pre_layers + core_layers + post_layers must equal unique_layers")
+            if self.pre_layers + self.loops * self.core_layers + self.post_layers != self.layers:
+                raise ValueError("pre_layers + loops * core_layers + post_layers must equal executed layers")
+
+    @property
+    def architecture(self):
+        return self.family
 
     def block_active(self):
         """Parameters a token activates across the executed depth, for the cost estimate.
@@ -88,20 +116,30 @@ class MoERecipe:
         """Whether these parameter counts describe the family: a flat stack of MHA layers."""
         return self.family in FULL_ATTENTION and self.unique_layers == self.layers
 
+    def weight_counts(self):
+        """Stored parameter counts for any full-attention expert family (MoE or Looped)."""
+        if self.family not in FULL_ATTENTION:
+            raise ValueError(f"{self.family} capacity needs its own accounting; see the T3 manifest")
+        u, d, e, h = self.unique_layers, self.width, self.routed_experts, self.expert_width
+        attention = 4 * u * d * d
+        first_ffn = 8 * d * d
+        expert = 2 * d * h
+        routers = (u - 1) * d * e
+        total = attention + first_ffn + (u - 1) * (e + 1) * expert + routers
+        active_unique = attention + first_ffn + (u - 1) * (self.top_k + 1) * expert + routers
+        small = 2 * u + 26
+        io = 2 * d * math.ceil(self.vocab_size / 64) * 64
+        return dict(block_total=total, block_active=self.block_active(),
+                    block_active_unique=active_unique, block_active_executed=self.block_active(),
+                    embedding_and_head=io, native_small_parameters=small, model_total=total + io + small)
+
     def counts(self):
         if not self.describes_capacity():
             raise ValueError(f"{self.family} capacity needs its own accounting; see the T3 manifest")
-        d, e, h = self.width, self.routed_experts, self.expert_width
-        attention = 4 * self.layers * d * d
-        first_ffn = 8 * d * d
-        expert = 2 * d * h
-        routers = (self.layers - 1) * d * e
-        total = attention + first_ffn + (self.layers - 1) * (e + 1) * expert + routers
-        # NextT's inherited residual/smear/backout parameters, unchanged by this adapter.
-        small = 2 * self.layers + 26
-        io = 2 * d * math.ceil(self.vocab_size / 64) * 64
-        return dict(block_total=total, block_active=self.block_active(), embedding_and_head=io,
-                    native_small_parameters=small, model_total=total + io + small)
+        wc = self.weight_counts()
+        return dict(block_total=wc["block_total"], block_active=wc["block_active"],
+                    embedding_and_head=wc["embedding_and_head"],
+                    native_small_parameters=wc["native_small_parameters"], model_total=wc["model_total"])
 
     def estimate(self):
         # Native main-term convention; elementwise/auxiliary and engineering costs still
@@ -118,7 +156,8 @@ class MoERecipe:
     def manifest(self):
         counts = self.counts() if self.describes_capacity() else None
         return dict(protocol="nextt-scale-2k-v1", recipe=asdict(self), counts=counts,
-                    estimate=self.estimate(), attention=ATTENTION_NOTE[self.family],
+                    estimate=self.estimate(), attention=(f"native full causal MHA, shared core executed {self.loops} times; no VE"
+                              if self.family == "looped" else ATTENTION_NOTE[self.family]),
                     ffn="first dense 4d; then routed top-k plus one shared d/4; ReLU squared",
                     optimizer="native Muon + AdamW; AdamW router; unsharded states in initial adapter",
                     routing_status="pilot coefficients; not frozen for formal training",
@@ -126,8 +165,11 @@ class MoERecipe:
                     formal_training_ready=False)
 
     def debug(self, *, routed_experts=8, top_k=2):
-        # One block per role, so Looped debugs as a prelude, one shared core pass twice and a coda.
-        shape = dict(layers=2 + self.loops, unique_layers=3) if self.loops > 1 else dict(layers=3, unique_layers=3)
+        # One block per role, so Looped debugs as a prelude, one recurrent layer for the configured number of passes and a coda.
+        if self.loops > 1:
+            shape = dict(layers=2 + self.loops, unique_layers=3, pre_layers=1, core_layers=1, post_layers=1)
+        else:
+            shape = dict(layers=3, unique_layers=3, pre_layers=None, core_layers=None, post_layers=None)
         return replace(self, **shape, width=32, heads=2, vocab_size=64, sequence_len=8,
                        routed_experts=routed_experts, top_k=top_k, expert_width=8,
                        global_batch_tokens=32, cell_id=self.cell_id + "-cpu-debug")
@@ -151,4 +193,43 @@ def load_t3_recipe(cell_id="moe-T3-L20", path=None):
                      vocab_size=data["vocabSize"], sequence_len=data["sequenceLength"],
                      seed=data["seed"], global_batch_tokens=data["globalBatchTokens"],
                      training_flops=data["trainingFlops"], expert_width=cell["expertWidth"], cell_id=cell_id,
-                     family=cell["family"], unique_layers=unique, loops=loops)
+                     family=cell["family"], unique_layers=unique, loops=loops,
+                     pre_layers=cell.get("preLayers"), core_layers=cell.get("coreLayers"),
+                     post_layers=cell.get("postLayers"),
+                     core_residual_scale=float(rule.get("coreResidualScale", 1.0)))
+
+
+def load_moe_config(path):
+    from nexttransformer.scaling.config import ScalingTrainConfig
+    raw = json.loads(Path(path).read_text())
+    if set(raw) != {"model", "train"}:
+        raise ValueError("configuration requires model and train sections")
+    m = dict(raw["model"])
+    if m.pop("value_embeddings", False) is not False:
+        raise ValueError("2K scaling expert families require value_embeddings=false")
+    if m.pop("window_pattern", "L") != "L":
+        raise ValueError("2K scaling expert families require window_pattern=L")
+    if m.pop("shared_experts", 1) != 1 or m.pop("first_layer_dense", True) is not True:
+        raise ValueError("2K scaling expert families require 1 shared expert and dense layer 0")
+    mc = MoERecipe(**m)
+    tc = ScalingTrainConfig(**raw["train"])
+    if tc.seed != mc.seed or tc.global_batch_tokens != mc.global_batch_tokens:
+        raise ValueError("model and train seed/global_batch_tokens must match")
+    for name in ("global_batch_tokens", "val_tokens", "final_bpb_tokens"):
+        if getattr(tc, name) % mc.sequence_len:
+            raise ValueError(f"{name} must contain whole sequences")
+    return mc, tc
+
+
+def model_record(mc):
+    """Keep legacy embedding-input checkpoint identities and config hashes byte-compatible."""
+    record = asdict(mc)
+    if mc.decay_reference_parameters is None:
+        record.pop("decay_reference_parameters")
+    if mc.core_input == "embedding":
+        record.pop("core_input")
+    return record
+
+
+def moe_config_hash(mc, tc):
+    return hashlib.sha256(json.dumps({"model": model_record(mc), "train": asdict(tc)}, sort_keys=True).encode()).hexdigest()

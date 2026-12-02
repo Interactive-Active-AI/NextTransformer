@@ -2,10 +2,12 @@
 from dataclasses import replace
 import importlib.util
 import io
+from pathlib import Path
 import tempfile
 import unittest
 
 import torch
+import torch.distributed as dist
 from torch.nn import functional as F
 
 from nexttransformer.scaling.moe_recipe import load_t3_recipe
@@ -74,6 +76,25 @@ class RecipeTests(unittest.TestCase):
             self.assertEqual(load_t3_recipe("kda-dsa-T3-L20", own).family, "kda-dsa")
             shared = write(lambda recipe: recipe.update(selectedExperts=4))
             self.assertRaises(ValueError, load_t3_recipe, "kda-dsa-T3-L20", shared)
+
+
+
+    def test_t3_looped_configs_match_manifest(self):
+        from nexttransformer.scaling.moe_recipe import load_moe_config, moe_config_hash
+        manifest = t3_manifest()
+        for depth in manifest["depths"]:
+            cell = next(c for c in manifest["cells"] if c["id"] == f"looped-T3-L{depth}")
+            mc, tc = load_moe_config(Path(__file__).resolve().parents[1] / f"configs/scaling/t3_looped_l{depth}.json")
+            self.assertEqual(mc.family, "looped")
+            self.assertEqual(mc.layers, cell["layers"])
+            self.assertEqual(mc.unique_layers, cell["uniqueLayers"])
+            self.assertEqual(mc.pre_layers, cell["preLayers"])
+            self.assertEqual(mc.core_layers, cell["coreLayers"])
+            self.assertEqual(mc.post_layers, cell["postLayers"])
+            self.assertEqual(mc.core_residual_scale, 0.5)
+            self.assertEqual(tc.total_tokens, cell["estimatedTokens"])
+            self.assertEqual(tc.steps, cell["estimatedUpdates"])
+            self.assertEqual(len(moe_config_hash(mc, tc)), 64)
 
 
 @unittest.skipUnless(HAVE_MCORE, "optional Megatron-Core stack is not installed")
@@ -230,6 +251,131 @@ class MegatronCPUTests(unittest.TestCase):
         torch.testing.assert_close(expected, got, rtol=0, atol=0)
         for a, b in zip(model.parameters(), restored.parameters()):
             torch.testing.assert_close(a, b, rtol=0, atol=0)
+
+
+
+    def test_looped_backbone_no_ve_core_scale_and_resume(self):
+        from nexttransformer.models.backbone import norm
+        from nexttransformer.scaling.config import ScalingTrainConfig
+        from nexttransformer.scaling.megatron_moe import ScaledResidualBlock, build_model, set_aux_loss_scale
+        from nexttransformer.scaling.megatron_optimizer import build_optimizer, clip_grad_norm_
+        r = load_t3_recipe("looped-T3-L20").debug()
+        self.assertEqual(r.core_residual_scale, 0.5)
+        model = build_model(r, pg_collection=self.pg, cpu_math=True)
+        self.assertEqual(len(model.transformer.h), r.unique_layers)
+        self.assertEqual(model.config.maximum_depth, r.layers)
+        self.assertEqual(len(model.value_embeds), 0)
+        self.assertTrue(all(b.attn.ve_gate is None for b in model.transformer.h))
+        self.assertEqual(sum(p.numel() for p in model.parameters()), r.weight_counts()["model_total"])
+        self.assertNotIsInstance(model.transformer.h[0], ScaledResidualBlock)
+        self.assertIsInstance(model.transformer.h[1], ScaledResidualBlock)
+        self.assertNotIsInstance(model.transformer.h[2], ScaledResidualBlock)
+        # Verify 0.5 residual scaling math on the shared core block.
+        core = model.transformer.h[1]
+        x = torch.randn(2, 8, 32)
+        cs = (model.cos[:, :8].float(), model.sin[:, :8].float())
+        with torch.no_grad():
+            got = core(x, None, cs, (8, 0), None)
+            h1 = x + 0.5 * core.attn(norm(x), None, cs, (8, 0), None)
+            expected = h1 + 0.5 * core.mlp(norm(h1))
+        torch.testing.assert_close(got, expected, rtol=1e-5, atol=1e-6)
+        # Optimizer + checkpoint save/resume continuation.
+        tc = ScalingTrainConfig(protocol="nextt-scale-2k-v1", total_tokens=320, global_batch_tokens=32)
+        opt = build_optimizer(model, tc, pg_collection=self.pg)
+        tokens = torch.randint(64, (2, 8))
+        def step(m, o):
+            o.zero_grad(set_to_none=True)
+            set_aux_loss_scale(1.0)
+            loss = m(tokens, targets=tokens)
+            loss.backward()
+            gnorm = clip_grad_norm_(o, 0.0)
+            self.assertTrue(gnorm >= 0.0)
+            o.step()
+            return loss.detach()
+        step(model, opt)
+        buf = io.BytesIO()
+        torch.save(dict(model=model.state_dict(), optimizer=opt.state_dict(), rng=torch.get_rng_state()), buf)
+        restored = build_model(r, pg_collection=self.pg, cpu_math=True)
+        other = build_optimizer(restored, tc, pg_collection=self.pg)
+        buf.seek(0)
+        payload = torch.load(buf, weights_only=True)
+        restored.load_state_dict(payload["model"])
+        other.load_state_dict(payload["optimizer"])
+        torch.set_rng_state(payload["rng"])
+        torch.testing.assert_close(step(model, opt), step(restored, other), rtol=0, atol=0)
+
+
+@unittest.skipUnless(HAVE_MCORE and torch.cuda.is_available(), "requires Megatron-Core and CUDA")
+class MegatronCUDATests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not dist.is_initialized():
+            import tempfile
+            cls._tmp = tempfile.TemporaryDirectory()
+            dist.init_process_group("nccl", init_method="file://" + cls._tmp.name + "/init", rank=0, world_size=1)
+        from megatron.core.process_groups_config import ProcessGroupCollection
+        from dataclasses import fields as dc_fields
+        cls.pg = ProcessGroupCollection()
+        for f in dc_fields(cls.pg):
+            setattr(cls.pg, f.name, dist.group.WORLD)
+
+    def test_grouped_relu2_matches_sequential_mlp_bf16(self):
+        from functools import partial
+        from megatron.core.transformer.moe.experts import SequentialMLP
+        from nexttransformer.scaling.megatron_moe import _submodules, make_grouped_experts_class, transformer_config
+        torch.manual_seed(7)
+        r = replace(load_t3_recipe("looped-T3-L20").debug(routed_experts=8, top_k=2), aux_loss_coeff=0.0, z_loss_coeff=0.0)
+        cfg = transformer_config(r, cpu=False, expert_parallel_size=1)
+        dev = torch.cuda.current_device()
+        seq_mlp = SequentialMLP(8, cfg, _submodules(), self.pg).to(dev)
+        grp_cls = make_grouped_experts_class()
+        grp_mlp = grp_cls(8, cfg, _submodules(), self.pg).to(dev)
+        with torch.no_grad():
+            for s, g in zip(seq_mlp.local_experts, grp_mlp.local_experts):
+                torch.nn.init.normal_(s.linear_fc1.weight, std=0.05)
+                torch.nn.init.normal_(s.linear_fc2.weight, std=0.05)
+                g.linear_fc1.weight.copy_(s.linear_fc1.weight)
+                g.linear_fc2.weight.copy_(s.linear_fc2.weight)
+        counts = torch.tensor([3, 0, 5, 1, 0, 4, 2, 2], device=dev, dtype=torch.int64)
+        x = torch.randn(17, r.width, device=dev, dtype=torch.bfloat16, requires_grad=True)
+        x2 = x.detach().clone().requires_grad_(True)
+        probs = torch.rand(17, device=dev, dtype=torch.bfloat16, requires_grad=True)
+        probs2 = probs.detach().clone().requires_grad_(True)
+        y_seq, _ = seq_mlp(x, counts, probs)
+        y_grp, _ = grp_mlp(x2, counts, probs2)
+        torch.testing.assert_close(y_grp, y_seq, rtol=2e-2, atol=2e-2)
+        w = torch.randn_like(y_seq)
+        (y_seq * w).sum().backward()
+        (y_grp * w).sum().backward()
+        torch.testing.assert_close(x2.grad, x.grad, rtol=2e-2, atol=2e-2)
+        torch.testing.assert_close(probs2.grad, probs.grad, rtol=2e-2, atol=2e-2)
+        for s, g in zip(seq_mlp.local_experts, grp_mlp.local_experts):
+            torch.testing.assert_close(g.linear_fc1.weight.grad, s.linear_fc1.weight.grad, rtol=2e-2, atol=2e-2)
+            torch.testing.assert_close(g.linear_fc2.weight.grad, s.linear_fc2.weight.grad, rtol=2e-2, atol=2e-2)
+
+    def test_looped_cuda_recompute_and_grouped_gemm(self):
+        from functools import partial
+        from torch.utils.checkpoint import checkpoint
+        from nexttransformer.scaling.config import ScalingTrainConfig
+        from nexttransformer.scaling.megatron_moe import build_model, set_aux_loss_scale
+        from nexttransformer.scaling.megatron_optimizer import build_optimizer, clip_grad_norm_
+        r = load_t3_recipe("looped-T3-L20").debug(routed_experts=8, top_k=2)
+        dev = torch.device("cuda", torch.cuda.current_device())
+        model = build_model(r, pg_collection=self.pg, cpu_math=False, grouped_gemm=True)
+        for block in model.transformer.h:
+            block.forward = partial(checkpoint, block.forward, use_reentrant=False)
+        tc = ScalingTrainConfig(protocol="nextt-scale-2k-v1", total_tokens=320, global_batch_tokens=32)
+        opt = build_optimizer(model, tc, pg_collection=self.pg)
+        tokens = torch.randint(64, (2, 8), device=dev)
+        opt.zero_grad(set_to_none=True)
+        set_aux_loss_scale(1.0, device=dev)
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            loss = model(tokens, targets=tokens)
+        loss.backward()
+        gnorm = clip_grad_norm_(opt, 0.0, device=dev)
+        self.assertTrue(torch.isfinite(loss) and gnorm > 0.0)
+        self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()))
+        opt.step()
 
 
 if __name__ == "__main__":

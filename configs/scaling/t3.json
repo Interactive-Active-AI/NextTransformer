@@ -142,7 +142,8 @@
         "selectedExperts": 8,
         "sharedExperts": 1,
         "expertWidthDivisor": 4,
-        "expertsSharedAcrossLoops": true
+        "expertsSharedAcrossLoops": true,
+        "coreResidualScale": 0.5
       },
       "effectiveTflops": [
         [

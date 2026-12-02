@@ -14,9 +14,11 @@ import argparse
 import json
 import math
 from pathlib import Path
+import re
 import statistics
 
 from nexttransformer.scaling.config import config_hash, load_config
+from nexttransformer.scaling.moe_recipe import load_moe_config, moe_config_hash
 
 REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO/'results/scaling/runs'
@@ -29,16 +31,32 @@ def by_step(rows, kind):
     return {row['step']: row for row in rows if row.get('event') == kind}
 
 
+def _load_any_config(config):
+    raw = json.loads(Path(config).read_text())
+    if 'family' in raw.get('model', {}):
+        mc, tc = load_moe_config(config)
+        return mc, tc, moe_config_hash(mc, tc), True
+    mc, tc = load_config(config)
+    return mc, tc, config_hash(mc, tc), False
+
+
 def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
     run, config = Path(run), Path(config)
-    mc, tc = load_config(config)
+    mc, tc, expected_hash, is_moe = _load_any_config(config)
+    if is_moe and family != mc.family:
+        raise ValueError(f'export family {family} differs from configuration family {mc.family}')
+    registered = re.fullmatch(r'looped-T3-L([0-9]+)', run_id)
+    if registered:
+        baseline = REPO/'configs/scaling'/f't3_looped_l{registered[1]}.json'
+        if family != 'looped' or not baseline.is_file() or expected_hash != moe_config_hash(*load_moe_config(baseline)):
+            raise ValueError(f'{run_id} is reserved for its registered two-pass Looped configuration')
     provenance = json.loads((run/'provenance.json').read_text())
     status = json.loads((run/'run_status.json').read_text())
     rows = [json.loads(line) for line in (run/'metrics.jsonl').read_text().splitlines() if line.strip()]
     train, val, core = by_step(rows, 'train'), by_step(rows, 'validation'), by_step(rows, 'core')
     if status.get('phase') != 'training_complete' or status.get('step') != tc.steps or provenance.get('smoke'):
         raise ValueError('the run has not completed training')
-    if provenance['config_sha256'] != config_hash(mc, tc):
+    if provenance['config_sha256'] != expected_hash:
         raise ValueError(f'the run was not trained with {config}')
     missing = [s for s in tc.validation_steps() if s not in val]+[s for s in tc.core_steps() if s not in core]
     if missing:
@@ -49,18 +67,46 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
     final_core = json.loads((run/'core_final.json').read_text())
     if not math.isclose(final_core['core_metric'], core[tc.steps]['core_metric'], rel_tol=1e-12):
         raise ValueError('core_final.json differs from the event history')
-    last, head = train[max(train)], mc.width*mc.vocab_size
+    last = train[max(train)]
     mfu = [r['mfu'] for r in train.values() if r.get('mfu')]
+    if is_moe:
+        model_info = {
+            'layers': mc.layers, 'uniqueLayers': mc.unique_layers,
+            'preLayers': mc.pre_layers, 'coreLayers': mc.core_layers, 'postLayers': mc.post_layers,
+            'loops': mc.loops, 'coreResidualScale': mc.core_residual_scale,
+            'width': mc.width, 'heads': mc.heads, 'expertWidth': mc.expert_width,
+            'routedExperts': mc.routed_experts, 'topK': mc.top_k,
+            'sequenceLength': mc.sequence_len, 'vocabSize': mc.vocab_size,
+        }
+        if mc.core_input != 'embedding' or mc.decay_reference_parameters is not None:
+            model_info['coreInput'] = mc.core_input
+        if mc.decay_reference_parameters is not None:
+            model_info['muonDecayReferenceParameters'] = mc.decay_reference_parameters
+        param_info = {
+            'total': provenance['parameters'],
+            'blocks': provenance['block_total'],
+            'activeUniqueBlocks': provenance['block_active_unique'],
+            'activeExecutedBlocks': provenance['block_active_executed'],
+            'blocksAndHead': provenance['scaling_parameters'],
+        }
+    else:
+        head = mc.width*mc.vocab_size
+        model_info = {'layers': mc.dense_layers, 'width': mc.width, 'heads': mc.heads, 'mlpWidth': mc.mlp_width,
+                      'sequenceLength': mc.sequence_len, 'vocabSize': mc.vocab_size}
+        param_info = {'total': provenance['parameters'], 'blocks': provenance['scaling_parameters']-head,
+                      'blocksAndHead': provenance['scaling_parameters']}
     return {
         'id': run_id, 'name': name, 'family': family, 'protocol': tc.protocol,
         'config': config.resolve().relative_to(REPO).as_posix(), 'configSha256': provenance['config_sha256'],
-        'model': {'layers': mc.dense_layers, 'width': mc.width, 'heads': mc.heads, 'mlpWidth': mc.mlp_width,
-                  'sequenceLength': mc.sequence_len, 'vocabSize': mc.vocab_size},
-        'parameters': {'total': provenance['parameters'], 'blocks': provenance['scaling_parameters']-head,
-                       'blocksAndHead': provenance['scaling_parameters']},
+        'model': model_info,
+        'parameters': param_info,
         'training': {'steps': tc.steps, 'inputTokens': last['input_tokens'], 'globalBatchTokens': tc.global_batch_tokens,
                      'worldSize': provenance['world_size'], 'microBatch': provenance['micro_batch'],
                      'gradientAccumulation': provenance['gradient_accumulation'],
+                     **({'recomputePolicy': provenance['recompute_policy'],
+                         'recomputedPhysicalLayers': provenance['recompute_layers'],
+                         'cacheExpertWeights': provenance['cache_expert_weights']}
+                        if 'recompute_policy' in provenance else {}),
                      'theoreticalGflopsPerToken': provenance['theoretical_GFLOPs_per_token'],
                      'trainingFlopsEstimate': last['training_flops_estimate'], 'gpuHours': last['gpu_hours'],
                      'medianMfu': statistics.median(mfu) if mfu else None},

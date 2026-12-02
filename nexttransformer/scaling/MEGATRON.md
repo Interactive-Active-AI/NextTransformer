@@ -1,9 +1,10 @@
 # Megatron-Core adapter for the 2K scaling expert families
 
-Status: CPU mathematics and optimizer continuation verified. CUDA dispatch, full-size memory,
-throughput, distributed checkpoint recovery, and long-training stability have not been verified.
-This is an integration/pilot adapter, not a formal T3 training launcher. It does not change the
-49B leaderboard protocol or Vanilla Dense, the one family that keeps a dense FFN everywhere.
+The [2K trainer](train_moe.py) supports full-attention Vanilla MoE and Looped MoE. The registered
+T3 Looped references use two core passes. The [four-pass R4 sweep](../../configs/scaling/looped_r4/) adds
+four depth configurations and two controls with separate run IDs. Short CUDA runs exercise grouped
+experts, selective recomputation, eight-rank training and checkpoint recovery. Full-budget metrics
+and operator-level cost verification are tracked separately for each configuration.
 
 ## Architecture
 
@@ -16,15 +17,15 @@ a two-matrix ReLU-squared FFN of width d/4. All three omit value embeddings.
 
 The families differ in what sits above that FFN. Vanilla MoE and Looped use native full causal MHA
 including the native QK normalization and RoPE; Hybrid interleaves KDA and DSA mixers, which this
-adapter does not build — see `reference_blocks.py`. Looped stores its shared core once and executes
-it twice, so a recipe carries both its executed depth, which sets cost, and its unique depth, which
-holds the weights. Because the core is stored once, the experts placed there are one set of weights
+adapter does not build (see `reference_blocks.py`). Looped stores its shared core once and executes
+it for the configured number of passes. The recipe records both its executed depth, which sets
+the main training cost, and its unique depth, which holds the weights. Because the core is stored once, the experts placed there are one set of weights
 reused across depth, which is what the family's weight sharing means.
 
 Costs follow from that split. `estimate()` charges executed layers, so Looped and Vanilla MoE plan
-the same token count at a given depth. `counts()` describes a flat stack of MHA layers only, and
-raises for the other two rather than returning a number that looks authoritative and is not;
-Hybrid's budget stays pending in the manifest for the same reason.
+the same token count at a given executed depth. `weight_counts()` reports stored model parameters
+and distinguishes the active unique blocks from all active block executions. The legacy `counts()`
+view covers flat full-attention stacks. Hybrid needs its own cost model.
 
 `megatron_moe.py` replaces only FFNs after the first layer. The GPU path constructs the real
 MCore `MoELayer`, `TopKRouter`, `SequentialMLP`, `SharedExpertMLP` and all-to-all dispatcher.
@@ -33,10 +34,10 @@ its router subclass overrides only the CUDA-only gating allocation for explicit 
 The custom TP=1 linear spec keeps NextT's FP32 master weights and casts them to activation dtype
 for matmuls. Expert initialization is keyed by global expert ID, not local shard index.
 
-Initial limitations: TP=1, expert-TP=1, PP=1 and CP=1; sequential local expert execution;
-no Transformer Engine or grouped-GEMM speed claim; no activation checkpointing. These choices
-make the first adapter inspectable and preserve the registered two-matrix FFN. Kernel and
-optimizer-state sharding optimizations require subsequent parity and GPU validation.
+The trainer uses TP=1, expert-TP=1, PP=1 and CP=1. Its grouped BF16 local expert projections
+keep one FP32 master per individual matrix. R4 can reuse their BF16 packs through one optimizer
+update and recompute just the attention branch to avoid replaying the MoE exchanges in backward.
+Block recomputation and uncached projections are available for controlled comparisons.
 
 ## Pilot routing and optimizer
 
@@ -49,7 +50,8 @@ The coefficients and router initialization std (0.02) remain pilot choices, not 
 learning-rate scaling. Embedding/head/native scalar groups stay on AdamW; router matrices have
 a separate AdamW group without weight decay; attention, dense FFN and each 2D expert matrix use
 Muon. Expert matrices remain separate 2D parameters, rather than flattening a whole 3D expert bank
-into one Muon update. Weight-decay normalization uses the logical global parameter count.
+into one Muon update. Weight-decay normalization uses the logical global parameter count by default. R4 pins the
+reference parameter count to the two-pass configuration at the same depth.
 
 The adapter optimizer owns gradient averaging: dense/shared/router gradients average over dense
 sample owners; routed-expert gradients reduce only over replicas of the *same* expert, with an
@@ -60,8 +62,8 @@ Before backward with gradient accumulation, call `set_aux_loss_scale(1 / accumul
 and multiply the main loss by `1 / accumulation` as well. MCore attaches auxiliary gradients through its
 autoscaler; the native returned CE and BPB continue to exclude router regularizers. The CPU
 continuation experiment saves/restores model, optimizer and CPU RNG and verifies the next update.
-A future distributed trainer must additionally save every rank's RNG, data position and routing
-state; the singleton CPU experiment does not certify that path.
+The distributed trainer saves each rank's model shard, optimizer, RNG, routing RNG and data cursor.
+Resume validates configuration and source identity before continuing from a complete checkpoint.
 
 ## Reproduce CPU checks
 
@@ -99,22 +101,16 @@ covers experts receiving no tokens. The reduced full-model experiment uses 3 lay
 The four-process test checks gradient ownership/scaling with prescribed gradients, not CUDA
 all-to-all forward/backward communication.
 
-## GPU validation handoff
+## CUDA checks and full-budget evaluation
 
-When GPUs are available, initialize MCore's process groups for the requested EP topology and pass
-its collection to `build_model(recipe, pg_collection=..., cpu_math=False)`. Start with a reduced
-single-GPU model, then the same-node EP topology. GPU checks must establish:
+`tests/test_megatron_moe.py` compares grouped and sequential expert math and exercises a recurrent
+CUDA backbone with recomputation. `tests/test_scaling_looped_r4.py` checks cached expert gradients
+across multiple backward passes, including empty experts. The R4 launcher uses single-node EP=8.
+Use the same microbatch, global batch and data cursor when comparing recomputation or caching modes.
 
-1. Forward/backward and update agreement with the CPU/reference math, including BF16 casts,
-   auxiliary loss scaling, empty experts and nonzero residual output weights.
-2. Rank-consistent initialization, dense/expert gradient reductions, and saved/resumed updates
-   at the actual EP topology. Verify token order and RNG/data-cursor continuation.
-3. Full T3 sizes and global batch: peak memory, throughput, per-layer expert counts and router
-   statistics. Compare CE separately from balancing/Z losses. Check both small and large sizes.
-4. Operator-level cost accounting including router/auxiliary paths, then the same pinned token
-   stream, BPB/CORE-22 evaluation and checkpoint/export integration as the other scaling families.
-5. A bounded stability pilot with the new architecture and optimizer before freezing the recipe.
-
-Until these checks pass, manifests explicitly report `gpu_validated=false`,
-`formal_training_ready=false` and `cost_proof_complete=false`. The legacy 4K Dense launcher does
-not accept this MoE adapter; do not point it at a T3 manifest and treat it as a formal run.
+The trainer records source, data and configuration fingerprints, validates the pinned data stream
+and writes step-aligned BPB and CORE-22 records. Full-depth operator accounting and full-budget
+metrics are separate deliverables. The generic adapter manifest's `gpu_validated`,
+`formal_training_ready` and `cost_proof_complete` flags describe the scope of the generic pilot.
+See the [R4 configurations and comparisons](../../configs/scaling/looped_r4/) for the tested path
+and its experiment IDs.

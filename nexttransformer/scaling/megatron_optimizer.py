@@ -18,9 +18,16 @@ class MoEOptimizer(MuonAdamW):
     def __init__(self, groups, pg_collection=None):
         super().__init__(groups)
         self.pg_collection = pg_collection
+        self._gradients_synchronized = False
+
+    def zero_grad(self, set_to_none: bool = True):
+        super().zero_grad(set_to_none=set_to_none)
+        self._gradients_synchronized = False
 
     @torch.no_grad()
     def synchronize_gradients(self):
+        if self._gradients_synchronized:
+            return
         distributed = dist.is_initialized() and dist.get_world_size() > 1
         if distributed and self.pg_collection is None:
             raise RuntimeError("multi-rank MoE requires explicit dense/expert process groups")
@@ -35,6 +42,7 @@ class MoEOptimizer(MuonAdamW):
                     # EP dispatch backward sums contributions from all EP sample owners.
                     divisor = pg.size() * (self.pg_collection.ep.size() if group["expert"] else 1)
                     p.grad.div_(divisor)
+        self._gradients_synchronized = True
 
     @torch.no_grad()
     def step(self):
@@ -53,6 +61,33 @@ class MoEOptimizer(MuonAdamW):
                     info = self._reduce_muon(group, 1)
                     self._compute_muon(group, info, gathers, 0)
             self._finish_gathers(gathers)
+        self._gradients_synchronized = False
+
+
+@torch.no_grad()
+def clip_grad_norm_(optimizer, max_norm=0.0, *, device=None):
+    """Compute EP-aware global gradient L2 norm after synchronization and clip if max_norm > 0."""
+    optimizer.synchronize_gradients()
+    if device is None:
+        first = next((p for g in optimizer.param_groups for p in g["params"]), None)
+        device = first.device if first is not None else torch.device("cpu")
+    dense_sq = torch.zeros((), dtype=torch.float64, device=device)
+    expert_sq = torch.zeros((), dtype=torch.float64, device=device)
+    for group in optimizer.param_groups:
+        target = expert_sq if group["expert"] else dense_sq
+        for p in group["params"]:
+            if p.grad is not None:
+                target += p.grad.detach().double().square().sum()
+    if dist.is_initialized() and optimizer.pg_collection is not None and optimizer.pg_collection.ep.size() > 1:
+        dist.all_reduce(expert_sq, op=dist.ReduceOp.SUM, group=optimizer.pg_collection.ep)
+    total_norm = math.sqrt((dense_sq + expert_sq).item())
+    if max_norm > 0 and math.isfinite(max_norm) and total_norm > max_norm:
+        scale = max_norm / (total_norm + 1e-6)
+        for group in optimizer.param_groups:
+            for p in group["params"]:
+                if p.grad is not None:
+                    p.grad.mul_(scale)
+    return total_norm
 
 
 def build_optimizer(model, config, *, pg_collection=None):
@@ -60,9 +95,9 @@ def build_optimizer(model, config, *, pg_collection=None):
     recipe = model.moe_recipe
     bscale = math.sqrt(config.global_batch_tokens / 524288)
     dscale = (recipe.width / 768) ** -0.5
-    counts = recipe.counts()
+    counts = recipe.weight_counts()
     # Logical global count, not the local EP shard size.
-    denominator = counts["block_total"] + counts["embedding_and_head"] // 2
+    denominator = recipe.decay_reference_parameters or (counts["block_total"] + counts["embedding_and_head"] // 2)
     decay = config.weight_decay * bscale * D12_SCALING_PARAMS / denominator
     groups = []
 
@@ -95,10 +130,10 @@ def build_optimizer(model, config, *, pg_collection=None):
         groups.append(dict(kind="muon", expert=expert, params=params, lr=config.muon_lr * bscale,
                            initial_lr=config.muon_lr * bscale, momentum=.95, ns_steps=5, beta2=.9,
                            weight_decay=decay, initial_weight_decay=decay))
-    names = {id(p): n for n, p in model.named_parameters() if p.requires_grad}
     ids = [id(p) for g in groups for p in g["params"]]
-    if len(ids) != len(set(ids)) or set(ids) != set(names):
-        raise RuntimeError("optimizer must cover each trainable parameter exactly once")
-    for g in groups:
-        g["parameter_names"] = [names[id(p)] for p in g["params"]]
-    return MoEOptimizer(groups, pg_collection)
+    if len(ids) != len(set(ids)) or set(ids) != {id(p) for p in model.parameters() if p.requires_grad}:
+        raise RuntimeError("optimizer groups must partition trainable parameters")
+    names = {id(p): name for name, p in model.named_parameters()}
+    for group in groups:
+        group["parameter_names"] = [names[id(p)] for p in group["params"]]
+    return MoEOptimizer(groups, pg_collection=pg_collection)
