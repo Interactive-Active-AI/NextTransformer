@@ -150,10 +150,9 @@ The flow is the dense track's ([plugins](../docs/src/content/docs/guides/plugins
 - Baseline configurations are admitted on all four tracks. Four residual plugins (HC, mHC, SimpleHC and iHC) are admitted on both d768-240tpp and d1024-240tpp.
 - Measured baseline throughput, 8 devices: **d768 686k tokens/s (MFU 8.1%, 1.8 h)** and **d1024 536k tokens/s
   (MFU 11.5%, 4.4 h)**, both at micro-batch 8. Details in `references.json`.
-- **Published runs:** five `d768-240tpp` runs (Baseline, HC, mHC, SimpleHC, iHC) and two `d1024-240tpp` runs
-  (Baseline, iHC), exported in [`results/`](results/) with audits in [`evidence/audits/`](evidence/audits/) and live
-  on the [d768](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) and
-  [d1024](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) leaderboards.
-- **In progress:** remaining `d1024-240tpp` residual runs (mHC, HC, SimpleHC).
+- **Published runs.** MoE Baseline, HC, mHC, SimpleHC and iHC have formal results at both 240 TPP budgets.
+  Compare the [d768](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) and
+  [d1024](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) leaderboards, or
+  inspect the [exported results](results/) and [run audits](evidence/audits/).
 - **Scaling:** the 300B-token stream covers far larger tracks. A third size or longer budgets are added as new tracks;
   each track keeps its own fingerprint.
