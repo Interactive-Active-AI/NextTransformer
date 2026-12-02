@@ -12,6 +12,7 @@ launch/train.sh --config configs/baseline/dense_full.json --output runs/x --micr
 | `norm` | `F.rms_norm`, with several rows per program | every method |
 | `mlp` | `F.relu(h).square()`, one pass each way | every method with the shared FFN |
 | `residual` | `resid_lambdas[i]*x+x0_lambdas[i]*x0` | methods with the native residual scalars |
+| `depth_attention` | `residual.depth_attention` weighted sum, fused `dv`/`dw` and outer-product key gradients, plus shared block/key gradient accumulators in Block AttnRes | methods calling `depth_attention` (`attnres` and AttnRes-based plugins) |
 | `readout` | soft cap and cross entropy around ATen's `log_softmax` | every method |
 | `embedding` | dense embedding gradients, one sort per batch for all tables | every method |
 | `attention` | rotary + QK norm + scale, the value-embedding gate, and the input gradient of the projections | softmax attention layers |
@@ -29,7 +30,7 @@ comparable bit for bit:
 | Name | Replaces |
 |---|---|
 | `cudnn` | prefers cuDNN SDPA where FlashAttention-3 is unavailable; off with `--deterministic-attention` |
-| `merge` | removes intermediate roundings to save memory traffic: projection gradients add inside the GEMMs, the residual scalars' gradients sum inside the kernel, rotary embedding rounds once, weight gradients leave the GEMM in FP32, and the MLP residual is written over its input |
+| `merge` | removes intermediate roundings to save memory traffic: projection gradients add inside the GEMMs, the residual scalars' gradients sum inside the kernel, rotary embedding rounds once, weight gradients leave the GEMM in FP32, the MLP residual is written over its input, and shared `depth_attention` sources/keys accumulate gradients in place across calls in plugin methods |
 
 On a run of `dense_full`, the loss of `all` stays within what two runs of the default path differ by,
 since SDPA flash is not deterministic either. Use `exact` where a run must match the default path.
@@ -58,6 +59,19 @@ reference and optimized runs alternating:
 On one of these GPUs with micro batch 8, `all` gave 1.12× (`mhc`) to 1.46× (`ouro`) across eight methods and
 lowered peak memory by 6–17 GiB. On these GPUs cuDNN attention is slower than SDPA flash, so `exact` (or
 `exact,merge` in research) is the better choice; measure before relying on `cudnn` elsewhere.
+
+For methods using `depth_attention`, measured on one node of eight H200 GPUs (torch 2.9.1, SDPA flash, micro batch 16),
+alternating arms:
+
+| 8×H200, micro batch 16 | ms/update | vs default | vs `exact` without `depth_attention` | peak memory |
+|---|---|---|---|---|
+| `attnres` default | 2560 | 1.00× | 0.77× | 81.7 GiB |
+| `attnres` `exact` (without `depth_attention`) | 1970 | 1.30× | 1.00× | 69.7 GiB |
+| `attnres` `exact` (with `depth_attention`) | 1545 | 1.66× | 1.28× | 69.7 GiB |
+| `attnres` `all` (with `depth_attention`) | 1437 | 1.78× | 1.37× | 69.7 GiB |
+| `hydra` `exact` (without `depth_attention`) | 6513 | — | 1.00× | 99.6 GiB |
+| `hydra` `exact` (with `depth_attention`) | 5149 | — | 1.27× | 100.4 GiB |
+| `hydra` `all` (with `depth_attention`) | 4642 | — | 1.40× | 97.8 GiB |
 
 ## Reproduce
 
