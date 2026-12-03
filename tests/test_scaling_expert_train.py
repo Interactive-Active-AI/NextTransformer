@@ -174,7 +174,7 @@ def test_sharded_best_fit_stream_matches_unsharded_union_and_resumes(tmp_path):
 @pytest.mark.parametrize("family", ["kda_dsa"])
 @pytest.mark.parametrize("depth", [16, 20, 28, 32])
 def test_cell_configs_train_the_manifest_cell_on_its_proven_budget(family, depth):
-    from nexttransformer.scaling.expert_train import check_cell, load_expert_config
+    from nexttransformer.scaling.expert_train import check_cell, config_hash, load_expert_config
     root = Path(__file__).resolve().parents[1]
     arch, train, proof_path = load_expert_config(root / f"configs/scaling/t3_{family}_l{depth}.json")
     assert arch == load_architecture(arch.cell_id)
@@ -183,3 +183,9 @@ def test_cell_configs_train_the_manifest_cell_on_its_proven_budget(family, depth
         {k: v for k, v in dense.items() if k != "total_tokens"}
     proof, _ = check_cell(arch, train, proof_path)
     assert proof["plan"]["tokens"] == train.total_tokens and abs(proof["plan"]["relative_error"]) < 1e-4
+    published = json.loads((root / f"results/scaling/runs/{arch.cell_id}.json").read_text())
+    assert published["configSha256"] == config_hash(arch, train)
+    assert published["training"]["steps"] == train.steps
+    assert published["training"]["inputTokens"] == train.total_tokens
+    assert [p["step"] for p in published["val"]] == train.validation_steps()
+    assert [p["step"] for p in published["core"]] == train.core_steps()
