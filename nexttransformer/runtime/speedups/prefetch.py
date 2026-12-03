@@ -5,11 +5,12 @@ checkpointed cursor are exactly those of the synchronous stream. `state_dict` re
 after the last batch the trainer consumed, not the prefetch position: documents are never mutated,
 so a shallow copy of the buffer per batch is a complete snapshot.
 """
-import copy
 import queue
 import threading
 
 import torch
+
+from nexttransformer.runtime.data import pack_buffer
 
 
 class PrefetchedStream:
@@ -51,7 +52,9 @@ class PrefetchedStream:
         return x.to(device, non_blocking=True), y.to(device, non_blocking=True)
 
     def state_dict(self):
-        return copy.deepcopy(self.consumed)
+        state = self.consumed
+        return dict(identity=state['identity'], cursor=dict(state['cursor']),
+                    buffer=pack_buffer(state['buffer']), rows=state['rows'])
 
     def load_state_dict(self, state):
         if self.thread is not None: raise RuntimeError("load the stream state before training starts")

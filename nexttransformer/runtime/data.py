@@ -3,7 +3,6 @@
 The algorithm and tie order match nanochat.dataloader. Row generation never
 depends on microbatch size; each rank consumes the same rows per global update.
 """
-import copy
 import hashlib
 import json
 from pathlib import Path
@@ -26,6 +25,32 @@ def data_inventory(data_dir):
 
 def inventory_fingerprint(inventory):
     return hashlib.sha256(json.dumps(inventory, separators=(',', ':')).encode()).hexdigest()
+
+
+def pack_buffer(buffer):
+    """Lossless checkpoint form of pending documents: flattened token ids and document lengths.
+
+    Token ids fit in int32, so a tensor copies and pickles far faster than a list of lists.
+    """
+    lengths = torch.tensor([len(document) for document in buffer], dtype=torch.int64)
+    tokens = (torch.cat([torch.tensor(document, dtype=torch.int32) for document in buffer]) if buffer
+              else torch.empty(0, dtype=torch.int32))
+    return {'tokens': tokens, 'lengths': lengths}
+
+
+def unpack_buffer(buffer):
+    """Document lists from packed form; checkpoints written before the tensor format are lists."""
+    if isinstance(buffer, list):
+        return [list(document) for document in buffer]
+    tokens, lengths = buffer['tokens'], buffer['lengths']
+    lengths = lengths.tolist() if torch.is_tensor(lengths) else list(lengths)
+    if not torch.is_tensor(tokens) or tokens.dtype != torch.int32 or sum(lengths) != tokens.numel():
+        raise ValueError('checkpointed data buffer is not a valid token tensor')
+    documents, start = [], 0
+    for length in lengths:
+        documents.append(tokens[start:start+length].tolist())
+        start += length
+    return documents
 
 
 def verify_resources(resources, data_dir=None):
@@ -111,9 +136,9 @@ class BestFitStream:
         while True: yield self.batch(batch_size, device)
 
     def state_dict(self):
-        return copy.deepcopy(dict(identity=self.identity, cursor=self.cursor, buffer=self.buffer, rows=self.rows))
+        return dict(identity=self.identity, cursor=dict(self.cursor), buffer=pack_buffer(self.buffer), rows=self.rows)
 
     def load_state_dict(self, state):
         if state['identity'] != self.identity: raise ValueError('data stream configuration changed on resume')
-        self.cursor, self.buffer, self.rows = copy.deepcopy((state['cursor'], state['buffer'], state['rows']))
+        self.cursor, self.buffer, self.rows = dict(state['cursor']), unpack_buffer(state['buffer']), state['rows']
         self._loaded_key, self._texts = None, None
