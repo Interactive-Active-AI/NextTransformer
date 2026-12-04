@@ -11,7 +11,7 @@ import torch
 import torch.multiprocessing as mp
 
 from nexttransformer.scaling.expert_model import build_expert_model, load_architecture
-from tests.test_data_layout import Tokenizer, shards
+from tests.test_data_layout import Tokenizer, same_state, shards
 
 WORLD = 4
 # Both Hybrid stages within six updates; experts split two per rank.
@@ -90,7 +90,7 @@ def test_expert_parallel_run_resumes_bitwise_and_consolidates(tmp_path, monkeypa
     for ra, rb in zip(a[1], b[1]):
         for name in ra["experts"]:
             assert torch.equal(ra["experts"][name], rb["experts"][name]), name
-        assert ra["data"] == rb["data"]
+        same_state(ra["data"], rb["data"])
     # Each rank holds its own experts; together they form the one-rank model.
     banks = [s["experts"]["transformer.h.1.mlp.expert_fc"] for s in a[1]]
     assert all(bank.shape[0] == 2 for bank in banks) and not torch.equal(banks[0], banks[1])
