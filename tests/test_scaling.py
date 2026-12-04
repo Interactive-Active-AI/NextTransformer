@@ -3,7 +3,9 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
+import subprocess
 
 import pytest
 import torch
@@ -233,3 +235,20 @@ def test_two_nodes_without_shared_storage_resume_bitwise(tmp_path, monkeypatch):
     weights = lambda run: torch.load(tmp_path/run/'node1/checkpoint_00000006/node_001/model.pt', weights_only=False)['model']
     a, b = weights('continuous'), weights('segmented')
     for key in a: assert torch.equal(a[key], b[key]), key
+
+
+def test_watchdog_retries_failed_worker_even_with_terminal_status(tmp_path):
+    launch = tmp_path / "launch" / "scaling"
+    launch.mkdir(parents=True)
+    watchdog = launch / "watchdog.sh"
+    shutil.copy2(ROOT / "launch/scaling/watchdog.sh", watchdog)
+    worker = launch / "node.sh"
+    worker.write_text("""#!/usr/bin/env bash
+echo '{"phase":"training_complete"}' > "$OUTPUT_DIR/status.node000.json"
+echo launch >> "$OUTPUT_DIR/attempts"
+[[ $(wc -l < "$OUTPUT_DIR/attempts") -gt 1 ]]
+""")
+    worker.chmod(0o755)
+    env = dict(os.environ, OUTPUT_DIR=str(tmp_path), NODE_RANK="0", MAX_RESTARTS="1", RESTART_DELAY="0")
+    subprocess.run(["bash", str(watchdog), "config.json"], env=env, check=True, timeout=15)
+    assert (tmp_path / "attempts").read_text().splitlines() == ["launch", "launch"]
