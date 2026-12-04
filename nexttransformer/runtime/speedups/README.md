@@ -12,6 +12,7 @@ launch/train.sh --config configs/baseline/dense_full.json --output runs/x --micr
 | `norm` | `F.rms_norm`, with several rows per program | every method |
 | `mlp` | `F.relu(h).square()`, one pass each way | every method with the shared FFN |
 | `residual` | `resid_lambdas[i]*x+x0_lambdas[i]*x0` | methods with the native residual scalars |
+| `depth_attention` | `residual.depth_attention` weighted sum, fused `dv`/`dw` and outer-product key gradients | methods calling `depth_attention` (`attnres` and AttnRes-based plugins) |
 | `readout` | soft cap and cross entropy around ATen's `log_softmax` | every method |
 | `embedding` | dense embedding gradients, one sort per batch for all tables | every method |
 | `attention` | rotary + QK norm + scale, the value-embedding gate, and the input gradient of the projections | softmax attention layers |
@@ -58,6 +59,20 @@ reference and optimized runs alternating:
 On one of these GPUs with micro batch 8, `all` gave 1.12× (`mhc`) to 1.46× (`ouro`) across eight methods and
 lowered peak memory by 6–17 GiB. On these GPUs cuDNN attention is slower than SDPA flash, so `exact` (or
 `exact,merge` in research) is the better choice; measure before relying on `cudnn` elsewhere.
+
+The following eight-H200 measurements are from the original prototype at `ae88683` (torch 2.9.1, SDPA flash,
+micro batch 16). They include its cross-call gradient accumulation. The current kernels let autograd accumulate
+each backward pass separately and use independently owned host memory for asynchronous copies.
+
+| 8×H200, micro batch 16 | ms/update | vs default | vs `exact` without `depth_attention` | peak memory |
+|---|---|---|---|---|
+| `attnres` default | 2560 | 1.00× | 0.77× | 81.7 GiB |
+| `attnres` `exact` (without `depth_attention`) | 1970 | 1.30× | 1.00× | 69.7 GiB |
+| `attnres` `exact` (with `depth_attention`) | 1545 | 1.66× | 1.28× | 69.7 GiB |
+| `attnres` `all` (with `depth_attention`) | 1437 | 1.78× | 1.37× | 69.7 GiB |
+| `hydra` `exact` (without `depth_attention`) | 6513 | — | 1.00× | 99.6 GiB |
+| `hydra` `exact` (with `depth_attention`) | 5149 | — | 1.27× | 100.4 GiB |
+| `hydra` `all` (with `depth_attention`) | 4642 | — | 1.40× | 97.8 GiB |
 
 ## Reproduce
 

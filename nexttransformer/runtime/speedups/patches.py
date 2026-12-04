@@ -6,15 +6,17 @@ import torch.nn.functional as F
 
 from nanochat.common import COMPUTE_DTYPE
 from nanochat.flash_attention import flash_attn
-from nexttransformer.models import backbone, lm, sparse
+from nexttransformer.models import backbone, lm, residual, sparse
 from nexttransformer.models.config import HYBRID, LINEAR, MLA, SPARSE
 from nexttransformer.models.registry import PLUGIN_METHODS
 from nexttransformer.runtime.speedups import _count
 from nexttransformer.runtime.speedups.embed import Lookup
-from nexttransformer.runtime.speedups.kernels import (AddNorm, CappedCrossEntropy, GradSum, MixNorm, Projections, ReluSquare, ResidualLinear,
-                                                      ResidualMix, RMSNorm, RopeNormScale, ValueResidual, WeightCast, WideLinear)
+from nexttransformer.runtime.speedups.kernels import (AddNorm, CappedCrossEntropy, DepthMix, DepthWeights, GradSum,
+                                                      MixNorm, Projections, ReluSquare, ResidualLinear, ResidualMix, RMSNorm,
+                                                      RopeNormScale, ValueResidual, WeightCast, WideLinear)
 
 MAX_ROW = 8192
+MAX_DEPTH_ROW = 8160  # ATen's single-warp vectorized BF16 sum(-1) limit: div_up(D, 32) < 256
 
 
 def bf16(x):
@@ -187,6 +189,32 @@ def residual_mix(self, physical, x, x0):
     return a*x+b*x0
 
 
+def _depth_row(x):
+    """CUDA BF16 tensor meeting ATen's single-warp vec4 sum(-1) preconditions."""
+    if x.ndim < 2:
+        return False
+    n = x.shape[-1]
+    return (bf16(x) and n % 4 == 0 and 128 < n <= MAX_DEPTH_ROW
+            and x.is_contiguous() and x.data_ptr() % 16 == 0)
+
+
+def fast_depth_attention(query, sources, keys):
+    """Fused `depth_attention`, falling back cleanly on any unsupported dtype, layout, or no_grad call."""
+    s = len(sources)
+    if (s > 0 and len(keys) == s and torch.is_grad_enabled() and query.is_cuda and query.ndim == 1
+            and query.dtype in (torch.float32, torch.bfloat16) and query.is_contiguous()
+            and _depth_row(sources[0])):
+        first = sources[0]
+        shape = first.shape; d = shape[-1]; m = first.numel()//d
+        if (d == query.shape[0] and m >= 16 and m*d < (1 << 30) and first.device == query.device
+                and all(t.device == query.device and t.shape == shape and _depth_row(t) for t in sources[1:])
+                and all(t.device == query.device and t.shape == shape and _depth_row(t) for t in keys)
+                and len({id(t) for t in sources}) == s and len({id(t) for t in keys}) == s):
+            _count("depth_attention")
+            return DepthMix.apply(DepthWeights.apply(query, *keys), *sources)
+    return ORIGINAL["depth_attention"](query, sources, keys)
+
+
 def mixed_block(self, layer, physical, x, x0, ve, cos_sin, window):
     """layer(residual_mix(x, x0), ...) with the mix and the layer's first norm in one pass."""
     if (type(layer) is backbone.Block and "block" in ORIGINAL and wide_row(x) and x0.is_contiguous() and x.shape == x0.shape
@@ -312,6 +340,12 @@ def apply(names):
         lm.ReferenceLM._block = block
     else:
         globals()["residual_mix"] = lambda self, physical, x, x0: self.resid_lambdas[physical]*x+self.x0_lambdas[physical]*x0
+    if "depth_attention" in names:
+        ORIGINAL["depth_attention"] = residual.depth_attention
+        for name, module in list(sys.modules.items()):
+            if (name.startswith(("nexttransformer.", "nexttransformer_plugin_"))
+                    and getattr(module, "depth_attention", None) is ORIGINAL["depth_attention"]):
+                module.depth_attention = fast_depth_attention
     if "readout" in names:
         ORIGINAL["readout"] = lm.ReferenceLM._readout
         ORIGINAL["token_loss"] = lm.ReferenceLM._token_loss
