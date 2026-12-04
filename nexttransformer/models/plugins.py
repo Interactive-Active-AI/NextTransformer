@@ -14,6 +14,7 @@ Its package defines one or more hooks, imported when the method is first built:
     ffn(config, layer) -> module            the feed-forward network of a layer, called as (x)
     block(block, config, layer) -> module   wraps or replaces a block, called as (x, ve, cos_sin, window, kv_cache)
     model                                   a subclass of models.lm.ReferenceLM, for a different forward flow
+                                            that accepts the `embed_override` argument of the shell's forward
     frozen = ("backout_lambda", ...)        shared-shell parameters the method's own path leaves unused
     init(model)                             initializes parameters that the shared shell does not
     stages(config) -> [(name, steps), ...]  contiguous training stages in order; default one "joint" stage
@@ -24,6 +25,10 @@ layers, which the shared shell initializes (projections into the residual stream
 trainable parameter must receive a gradient at every update; list unused shell parameters in `frozen`. A
 module may expose a tensor `last_aux` (an auxiliary training loss) and `set_step(step)`. The model rules in
 config.py cover built-in methods only, so a plugin never changes a built-in method.
+
+Every model takes `embed_override=(mask, values)` to replace token and value embeddings at given positions
+(models/embed_override.py). A `model` hook that overrides `forward` accepts it and passes it on to
+`ReferenceLM.forward`; overriding other methods needs nothing.
 """
 from functools import lru_cache
 import importlib

@@ -11,6 +11,7 @@ import torch
 
 from nexttransformer import train
 from nexttransformer.models.config import LINEAR, LOOPED, ModelConfig, candidate_config, debug_config
+from nexttransformer.models.embed_override import embedding_override
 from nexttransformer.models.lm import build_model
 from nexttransformer.models.plugins import stage_at, stages
 from nexttransformer.models.registry import BUILTIN_METHODS, FAMILY, METHODS, PLUGIN_METHODS
@@ -69,6 +70,17 @@ def test_each_hook_builds_and_trains_through_the_shared_shell(method):
         assert not named["backout_lambda"].requires_grad  # the frozen hook
         model.set_training_stage(stage_at(config, 600)[1])
         assert model.passes == 2
+
+
+def test_a_model_hook_takes_the_embedding_override():
+    # The plugin overrides methods, not forward: the shell's argument reaches its embedding lookups.
+    config = debug_config("toy_two_pass")
+    model = build_model(config, "cpu", seed=1); model.eval()
+    x = torch.randint(config.vocab_size, (2, config.sequence_len))
+    mask = torch.zeros(x.shape, dtype=torch.bool); mask[:, 3:5] = True
+    values = torch.randn((4, config.width))
+    with embedding_override(model, x, (mask, values)): under = model(x)
+    assert torch.equal(model(x, embed_override=(mask, values)), under) and not torch.equal(under, model(x))
 
 
 def test_stages_drive_the_audit_and_the_trainer_cost():
