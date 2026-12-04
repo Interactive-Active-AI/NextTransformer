@@ -41,9 +41,10 @@ def stream(path, rank, world, split="train"):
 
 
 def same_state(left, right):
-    assert left["identity"] == right["identity"] and left["cursor"] == right["cursor"] and left["rows"] == right["rows"]
-    assert torch.equal(left["buffer"]["tokens"], right["buffer"]["tokens"])
-    assert torch.equal(left["buffer"]["lengths"], right["buffer"]["lengths"])
+    """Compare all stream metadata and every packed checkpoint tensor exactly."""
+    left, right = left.copy(), right.copy()
+    torch.testing.assert_close(left.pop("buffer"), right.pop("buffer"), rtol=0, atol=0)
+    assert left == right
 
 
 def test_layout_shares_streams_only_for_multiples_of_eight():
