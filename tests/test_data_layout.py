@@ -40,6 +40,13 @@ def stream(path, rank, world, split="train"):
     return BestFitStream(path, Tokenizer(), split, rank, world, 16, buffer_size=12, tokenizer_batch_size=5)
 
 
+def same_state(left, right):
+    """Compare all stream metadata and every packed checkpoint tensor exactly."""
+    left, right = left.copy(), right.copy()
+    torch.testing.assert_close(left.pop("buffer"), right.pop("buffer"), rtol=0, atol=0)
+    assert left == right
+
+
 def test_layout_shares_streams_only_for_multiples_of_eight():
     assert [data_layout(r, 8) for r in (0, 7)] == [(0, 8, 1), (7, 8, 1)]
     assert [data_layout(r, 16) for r in (0, 1, 2, 15)] == [(0, 8, 2), (0, 8, 2), (1, 8, 2), (7, 8, 2)]
@@ -62,7 +69,7 @@ def test_registered_training_rows_and_state_equal_eight_rank(tmp_path, world):
             pieces += [next(batches)[0] for _ in range(4//shares)]
             assert next(batches, None) is None
         assert torch.equal(torch.cat(pieces), expected), update
-        for r, s in enumerate(expanded): assert s.state_dict() == eight[r//shares].state_dict()
+        for r, s in enumerate(expanded): same_state(s.state_dict(), eight[r//shares].state_dict())
 
 
 def test_sixteen_rank_bpb_reads_the_eight_rank_rows(tmp_path, monkeypatch):
@@ -150,7 +157,7 @@ def test_trainer_with_sixteen_ranks_reads_the_eight_rank_batches(tmp_path):
     for x, y in zip(a, b): assert x["loss"] == pytest.approx(y["loss"], rel=1e-5)
     data = lambda world, r: torch.load(tmp_path/f"world{world}/checkpoint_00000003/rank_{r:04d}.pt",
                                        weights_only=False)["data"]
-    for r in range(16): assert data(16, r) == data(8, r//2)
+    for r in range(16): same_state(data(16, r), data(8, r//2))
 
 
 @pytest.mark.slow

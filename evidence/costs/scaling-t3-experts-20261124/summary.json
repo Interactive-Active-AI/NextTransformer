@@ -1,0 +1,260 @@
+{
+  "protocol": "nextt-scale-2k-v1",
+  "main_term_version": "scaling-main-term-v1",
+  "ledger_version": "reference-aten-math-v2",
+  "training_flops": 100000000000000000000,
+  "cells": {
+    "kda-dsa-T3-L16": {
+      "family": "kda-dsa",
+      "updates": 73619,
+      "tokens": 77195116544,
+      "stage_updates": {
+        "burnin": 512,
+        "sparse": 73107
+      },
+      "cumulative_training_flops": 100000395452745424896,
+      "relative_error": 3.954527454164136e-06,
+      "main_term_gflops_per_token": {
+        "burnin": 1.3828916639296875,
+        "sparse": 1.2948112799296876
+      },
+      "ledger_gflops_per_token": {
+        "burnin": 1.3299393644554682,
+        "sparse": 1.2911065704554683
+      },
+      "manifest_estimated_updates": null,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "09d04c749e44e57b3ecb557a825bb268f01fbbc28b8b1b91648500cba05ca783",
+      "proof": "kda-dsa-T3-L16.json"
+    },
+    "kda-dsa-T3-L20": {
+      "family": "kda-dsa",
+      "updates": 41133,
+      "tokens": 43131076608,
+      "stage_updates": {
+        "burnin": 512,
+        "sparse": 40621
+      },
+      "cumulative_training_flops": 100000413336867790848,
+      "relative_error": 4.133368677994298e-06,
+      "main_term_gflops_per_token": {
+        "burnin": 2.4544359839296876,
+        "sparse": 2.3168103839296874
+      },
+      "ledger_gflops_per_token": {
+        "burnin": 2.3711723263457336,
+        "sparse": 2.3104960857207337
+      },
+      "manifest_estimated_updates": null,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "09d04c749e44e57b3ecb557a825bb268f01fbbc28b8b1b91648500cba05ca783",
+      "proof": "kda-dsa-T3-L20.json"
+    },
+    "kda-dsa-T3-L28": {
+      "family": "kda-dsa",
+      "updates": 16390,
+      "tokens": 17186160640,
+      "stage_updates": {
+        "burnin": 512,
+        "sparse": 15878
+      },
+      "cumulative_training_flops": 100000002587900854272,
+      "relative_error": 2.5879008491713762e-08,
+      "main_term_gflops_per_token": {
+        "burnin": 6.0799550879296875,
+        "sparse": 5.810208911929688
+      },
+      "ledger_gflops_per_token": {
+        "burnin": 5.915746418635237,
+        "sparse": 5.7968209870102365
+      },
+      "manifest_estimated_updates": null,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "09d04c749e44e57b3ecb557a825bb268f01fbbc28b8b1b91648500cba05ca783",
+      "proof": "kda-dsa-T3-L28.json"
+    },
+    "kda-dsa-T3-L32": {
+      "family": "kda-dsa",
+      "updates": 11256,
+      "tokens": 11802771456,
+      "stage_updates": {
+        "burnin": 512,
+        "sparse": 10744
+      },
+      "cumulative_training_flops": 99997008083427065856,
+      "relative_error": -2.991916572936404e-05,
+      "main_term_gflops_per_token": {
+        "burnin": 8.808628367929687,
+        "sparse": 8.456306831929687
+      },
+      "ledger_gflops_per_token": {
+        "burnin": 8.593786045034474,
+        "sparse": 8.438454869034475
+      },
+      "manifest_estimated_updates": null,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "09d04c749e44e57b3ecb557a825bb268f01fbbc28b8b1b91648500cba05ca783",
+      "proof": "kda-dsa-T3-L32.json"
+    },
+    "looped-T3-L16": {
+      "family": "looped",
+      "updates": 63357,
+      "tokens": 66434629632,
+      "stage_updates": {
+        "joint": 63357
+      },
+      "cumulative_training_flops": 99999463459456770048,
+      "relative_error": -5.3654054322782585e-06,
+      "main_term_gflops_per_token": {
+        "joint": 1.5052309919296876
+      },
+      "ledger_gflops_per_token": {
+        "joint": 1.308011041932458
+      },
+      "manifest_estimated_updates": 63357,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "6411359d4a720a250bc390b1592fa040c7c839e815caeb25bdda8edb76407d91",
+      "proof": "looped-T3-L16.json"
+    },
+    "looped-T3-L20": {
+      "family": "looped",
+      "updates": 36348,
+      "tokens": 38113640448,
+      "stage_updates": {
+        "joint": 36348
+      },
+      "cumulative_training_flops": 100000050645603483648,
+      "relative_error": 5.064560348877478e-07,
+      "main_term_gflops_per_token": {
+        "joint": 2.6237339039296876
+      },
+      "ledger_gflops_per_token": {
+        "joint": 2.3152351252158576
+      },
+      "manifest_estimated_updates": 36348,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "6411359d4a720a250bc390b1592fa040c7c839e815caeb25bdda8edb76407d91",
+      "proof": "looped-T3-L20.json"
+    },
+    "looped-T3-L28": {
+      "family": "looped",
+      "updates": 15107,
+      "tokens": 15840837632,
+      "stage_updates": {
+        "joint": 15107
+      },
+      "cumulative_training_flops": 100001408704000598016,
+      "relative_error": 1.4087040006049989e-05,
+      "main_term_gflops_per_token": {
+        "joint": 6.312886415929688
+      },
+      "ledger_gflops_per_token": {
+        "joint": 5.707627768751492
+      },
+      "manifest_estimated_updates": 15107,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "6411359d4a720a250bc390b1592fa040c7c839e815caeb25bdda8edb76407d91",
+      "proof": "looped-T3-L28.json"
+    },
+    "looped-T3-L32": {
+      "family": "looped",
+      "updates": 10545,
+      "tokens": 11057233920,
+      "stage_updates": {
+        "joint": 10545
+      },
+      "cumulative_training_flops": 100001271332458782720,
+      "relative_error": 1.2713324587743102e-05,
+      "main_term_gflops_per_token": {
+        "joint": 9.043968143929687
+      },
+      "ledger_gflops_per_token": {
+        "joint": 8.253228804941212
+      },
+      "manifest_estimated_updates": 10545,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "6411359d4a720a250bc390b1592fa040c7c839e815caeb25bdda8edb76407d91",
+      "proof": "looped-T3-L32.json"
+    },
+    "moe-T3-L16": {
+      "family": "moe",
+      "updates": 63357,
+      "tokens": 66434629632,
+      "stage_updates": {
+        "joint": 63357
+      },
+      "cumulative_training_flops": 99999463459456770048,
+      "relative_error": -5.3654054322782585e-06,
+      "main_term_gflops_per_token": {
+        "joint": 1.5052309919296876
+      },
+      "ledger_gflops_per_token": {
+        "joint": 1.3080102454326297
+      },
+      "manifest_estimated_updates": 63357,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "6411359d4a720a250bc390b1592fa040c7c839e815caeb25bdda8edb76407d91",
+      "proof": "moe-T3-L16.json"
+    },
+    "moe-T3-L20": {
+      "family": "moe",
+      "updates": 36348,
+      "tokens": 38113640448,
+      "stage_updates": {
+        "joint": 36348
+      },
+      "cumulative_training_flops": 100000050645603483648,
+      "relative_error": 5.064560348877478e-07,
+      "main_term_gflops_per_token": {
+        "joint": 2.6237339039296876
+      },
+      "ledger_gflops_per_token": {
+        "joint": 2.3152336738098613
+      },
+      "manifest_estimated_updates": 36348,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "6411359d4a720a250bc390b1592fa040c7c839e815caeb25bdda8edb76407d91",
+      "proof": "moe-T3-L20.json"
+    },
+    "moe-T3-L28": {
+      "family": "moe",
+      "updates": 15107,
+      "tokens": 15840837632,
+      "stage_updates": {
+        "joint": 15107
+      },
+      "cumulative_training_flops": 100001408704000598016,
+      "relative_error": 1.4087040006049989e-05,
+      "main_term_gflops_per_token": {
+        "joint": 6.312886415929688
+      },
+      "ledger_gflops_per_token": {
+        "joint": 5.707623706564507
+      },
+      "manifest_estimated_updates": 15107,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "6411359d4a720a250bc390b1592fa040c7c839e815caeb25bdda8edb76407d91",
+      "proof": "moe-T3-L28.json"
+    },
+    "moe-T3-L32": {
+      "family": "moe",
+      "updates": 10545,
+      "tokens": 11057233920,
+      "stage_updates": {
+        "joint": 10545
+      },
+      "cumulative_training_flops": 100001271332458782720,
+      "relative_error": 1.2713324587743102e-05,
+      "main_term_gflops_per_token": {
+        "joint": 9.043968143929687
+      },
+      "ledger_gflops_per_token": {
+        "joint": 8.253222438941922
+      },
+      "manifest_estimated_updates": 10545,
+      "manifest_sha256": "270fd1f3e6ecc1fc97e0bb6396ed40c4cfe63bd6c54175a475e7074e2d6ee0ca",
+      "source_sha256": "6411359d4a720a250bc390b1592fa040c7c839e815caeb25bdda8edb76407d91",
+      "proof": "moe-T3-L32.json"
+    }
+  }
+}
