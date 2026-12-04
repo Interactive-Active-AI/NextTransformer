@@ -18,6 +18,7 @@ import re
 import statistics
 
 from nexttransformer.scaling.config import config_hash, load_config
+from nexttransformer.scaling.expert_train import config_hash as expert_config_hash, load_expert_config
 from nexttransformer.scaling.moe_recipe import load_moe_config, moe_config_hash
 
 REPO = Path(__file__).resolve().parents[2]
@@ -33,17 +34,22 @@ def by_step(rows, kind):
 
 def _load_any_config(config):
     raw = json.loads(Path(config).read_text())
+    if 'cost_proof' in raw:
+        mc, tc, _ = load_expert_config(config)
+        return mc, tc, expert_config_hash(mc, tc), 'expert'
     if 'family' in raw.get('model', {}):
         mc, tc = load_moe_config(config)
-        return mc, tc, moe_config_hash(mc, tc), True
+        return mc, tc, moe_config_hash(mc, tc), 'moe'
     mc, tc = load_config(config)
     return mc, tc, config_hash(mc, tc), False
 
 
 def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
     run, config = Path(run), Path(config)
-    mc, tc, expected_hash, is_moe = _load_any_config(config)
-    if is_moe and family != mc.family:
+    mc, tc, expected_hash, kind = _load_any_config(config)
+    if kind == 'moe' and family != mc.family:
+        raise ValueError(f'export family {family} differs from configuration family {mc.family}')
+    if kind == 'expert' and family != mc.family.replace('_', '-'):
         raise ValueError(f'export family {family} differs from configuration family {mc.family}')
     registered = re.fullmatch(r'looped-T3-L([0-9]+)', run_id)
     if registered:
@@ -69,7 +75,27 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
         raise ValueError('core_final.json differs from the event history')
     last = train[max(train)]
     mfu = [r['mfu'] for r in train.values() if r.get('mfu')]
-    if is_moe:
+    if kind == 'expert':
+        model_info = {
+            'layers': mc.n_layer, 'uniqueLayers': mc.layers,
+            'width': mc.width, 'heads': mc.heads, 'ffnWidth': 4 * mc.width,
+            'expertWidth': mc.expert_width, 'routedExperts': mc.routed_experts, 'topK': mc.top_k,
+            'sharedExperts': 1, 'sequenceLength': mc.sequence_len, 'vocabSize': mc.vocab_size,
+        }
+        if mc.pattern:
+            model_info['pattern'] = list(mc.pattern)
+            model_info['burninSteps'] = mc.burnin_steps
+            model_info['sparseTopK'] = mc.sparse_topk
+        counts = provenance['parameters']
+        param_info = {
+            'total': counts['total'],
+            'blocks': counts['blocks'],
+            'activeExecutedBlocks': counts['executed_block_active'],
+            'blocksAndHead': provenance['logical_scaling_parameters'],
+        }
+        gflops = provenance['main_term_GFLOPs_per_token']
+        theoretical_gflops = gflops.get('sparse', next(iter(gflops.values())))
+    elif kind == 'moe':
         model_info = {
             'layers': mc.layers, 'uniqueLayers': mc.unique_layers,
             'preLayers': mc.pre_layers, 'coreLayers': mc.core_layers, 'postLayers': mc.post_layers,
@@ -89,12 +115,14 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
             'activeExecutedBlocks': provenance['block_active_executed'],
             'blocksAndHead': provenance['scaling_parameters'],
         }
+        theoretical_gflops = provenance['theoretical_GFLOPs_per_token']
     else:
         head = mc.width*mc.vocab_size
         model_info = {'layers': mc.dense_layers, 'width': mc.width, 'heads': mc.heads, 'mlpWidth': mc.mlp_width,
                       'sequenceLength': mc.sequence_len, 'vocabSize': mc.vocab_size}
         param_info = {'total': provenance['parameters'], 'blocks': provenance['scaling_parameters']-head,
                       'blocksAndHead': provenance['scaling_parameters']}
+        theoretical_gflops = provenance['theoretical_GFLOPs_per_token']
     return {
         'id': run_id, 'name': name, 'family': family, 'protocol': tc.protocol,
         'config': config.resolve().relative_to(REPO).as_posix(), 'configSha256': provenance['config_sha256'],
@@ -103,11 +131,13 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
         'training': {'steps': tc.steps, 'inputTokens': last['input_tokens'], 'globalBatchTokens': tc.global_batch_tokens,
                      'worldSize': provenance['world_size'], 'microBatch': provenance['micro_batch'],
                      'gradientAccumulation': provenance['gradient_accumulation'],
+                     **({'expertParallelSize': provenance['expert_parallel_size']}
+                        if 'expert_parallel_size' in provenance else {}),
                      **({'recomputePolicy': provenance['recompute_policy'],
                          'recomputedPhysicalLayers': provenance['recompute_layers'],
                          'cacheExpertWeights': provenance['cache_expert_weights']}
                         if 'recompute_policy' in provenance else {}),
-                     'theoreticalGflopsPerToken': provenance['theoretical_GFLOPs_per_token'],
+                     'theoreticalGflopsPerToken': theoretical_gflops,
                      'trainingFlopsEstimate': last['training_flops_estimate'], 'gpuHours': last['gpu_hours'],
                      'medianMfu': statistics.median(mfu) if mfu else None},
         'source': {'sha256': provenance['source_sha256'], 'nativeManifestSha256': provenance['native_manifest_sha256'],

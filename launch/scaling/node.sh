@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start this node's ranks of a multi-node scaling run (or a single-node run with NNODES=1).
 # Required: NNODES, NODE_RANK, MASTER_ADDR, MASTER_PORT. Optional: GPUS (default 8), MICRO_BATCH (default 2),
-# OUTPUT_DIR, and SCALING_ENV, a file of site-specific exports (network settings, W&B key) kept outside the repository.
+# OUTPUT_DIR, TRAINER (default nexttransformer.scaling.train; nexttransformer.scaling.expert_train for the T3
+# expert families), and SCALING_ENV, a file of site-specific exports (network settings, W&B key) kept outside the repository.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if [[ " $* " == *" --help "* || $# == 0 ]]; then
@@ -17,4 +18,4 @@ cd "$ROOT"
 OUTPUT="${OUTPUT_DIR:-$NANOCHAT_RUNTIME/runs/${NEXTTRANSFORMER_RUN_NAME:-scaling_$(basename "$CONFIG" .json)}}"
 exec "$NANOCHAT_VENV/bin/python" -m torch.distributed.run --nnodes="$NNODES" --node_rank="$NODE_RANK" \
   --nproc_per_node="${GPUS:-8}" --master_addr="$MASTER_ADDR" --master_port="$MASTER_PORT" \
-  -m nexttransformer.scaling.train --config "$CONFIG" --output "$OUTPUT" --micro-batch "${MICRO_BATCH:-2}" "$@"
+  -m "${TRAINER:-nexttransformer.scaling.train}" --config "$CONFIG" --output "$OUTPUT" --micro-batch "${MICRO_BATCH:-2}" "$@"
