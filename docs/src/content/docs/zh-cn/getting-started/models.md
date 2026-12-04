@@ -55,6 +55,7 @@ logits = model(x, embed_override=(mask, values))                      # 加上 t
   smear 之前。`value_embeds` 中的每张表在该位置返回零，因为这个 id 不应选出任何学到的 value。其他位置不变。
 - 梯度会流回 `values`。没有 value 嵌入的方法只替换 token 嵌入。
 - 不传该参数时什么都不会改变：不会注册任何钩子，每个方法的计算与原来相同。
+- 每个为 True 的位置都要有对应的一行 `values`；行数是在主机上读取的，因此带替换的调用无法捕获成 CUDA graph。
 - 成本审计覆盖了替换所用的全部算子，因此替换不会增加前向计数；流向 `values` 的梯度是一次 `scatter_add`。
 - 每个由 `ModelConfig` 构建的方法都接受该参数，包括带 `model` 钩子的插件（[插件指南](../guides/plugins/)）。
   历史 native 轨道不接受它，可选的 `--speedups` 运行时也不转发它。

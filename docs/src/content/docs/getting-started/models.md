@@ -57,6 +57,8 @@ logits = model(x, embed_override=(mask, values))                      # with tar
   there, since the id selects no learned value. The other positions are unchanged.
 - Gradients flow to `values`. A method without value embeddings only replaces the token embedding.
 - Without the argument nothing changes: no hook is registered, and every method computes what it did.
+- A row of `values` is required for every True position; the count is read on the host, so a call with an override
+  cannot be captured in a CUDA graph.
 - The cost audit covers every operator the override uses, so an override adds nothing to the forward count;
   the gradient into `values` is one `scatter_add`.
 - Every method built from a `ModelConfig` takes the argument, plugins with a `model` hook included
