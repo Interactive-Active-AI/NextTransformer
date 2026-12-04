@@ -7,7 +7,8 @@ example an image patch, and `values` is an (N, width) tensor with one row per Tr
 (the order `masked_scatter` takes). For that call the token embedding `transformer.wte` returns the rows of
 `values` at the masked positions, and every table of `value_embeds` returns zeros there, since the id selects no
 learned value. The embedding is replaced where the methods read it, before the shell's normalization and smear.
-Without the argument no hook is registered and nothing changes.
+Without the argument no hook is registered and nothing changes. The check of the row count reads the mask on
+the host, so a call with an override cannot be captured in a CUDA graph.
 
 The replacement is applied with forward hooks on the embedding modules, because every method reads its embeddings
 only through them: the shared shell, the pinned backbone of `dense` and plugins that read the tables themselves.
@@ -16,6 +17,7 @@ Only operators the cost ledger covers are used; `masked_scatter` is not one of t
 from contextlib import ExitStack, contextmanager
 
 import torch
+from torch._subclasses.fake_tensor import FakeTensor
 
 
 def scatter_rows(lookup, mask, values):
@@ -48,10 +50,10 @@ def embedding_override(model,idx,override):
         raise ValueError(f"embed_override: values must have the embedding dtype {wte.weight.dtype}, got {values.dtype}")
     if mask.device!=idx.device or values.device!=idx.device:
         raise ValueError("embed_override: mask and values must be on the device of idx")
-    # No host read of the mask: the count is checked on the device, so this also holds in the shape-only cost audit.
-    try:torch._assert_async(mask.sum()==values.shape[0])
-    except RuntimeError as error:
-        raise ValueError("embed_override: values needs one row per True position of mask") from error
+    # One host read of the mask per call, so a wrong count is a ValueError on every device. The shape-only cost
+    # audit passes fake tensors, which carry no values to count.
+    if not (mask.is_meta or isinstance(mask,FakeTensor)) and int(mask.sum())!=values.shape[0]:
+        raise ValueError("embed_override: values needs one row per True position of mask")
     with ExitStack() as stack:
         stack.callback(wte.register_forward_hook(lambda module,args,out:scatter_rows(out,mask,values)).remove)
         for table in model.value_embeds.values():
