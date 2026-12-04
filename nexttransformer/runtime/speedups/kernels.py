@@ -875,32 +875,13 @@ class ValueResidual(torch.autograd.Function):
         return g, p.sum(-1), de
 
 
-class _PtrRing:
-    """Reusable pinned host ring buffer for non-blocking int64 device pointer tables."""
-    __slots__ = ("cap", "buf", "pos")
-
-    def __init__(self, cap=16384):
-        self.cap = cap
-        self.buf = torch.empty(cap, dtype=torch.int64, pin_memory=True)
-        self.pos = 0
-
-    def copy(self, ptrs, device):
-        n = len(ptrs)
-        if self.pos+n > self.cap: self.pos = 0
-        sl = self.buf[self.pos:self.pos+n]
-        self.pos += n
-        for i, ptr in enumerate(ptrs): sl[i] = ptr
-        return sl.to(device, non_blocking=True)
-
-
-_PTR_RING = {}
 _DKEY_CANON0 = {}
 
 
 def _ptr_tensor(tensors, device):
-    ring = _PTR_RING.get(device)
-    if ring is None: ring = _PTR_RING[device] = _PtrRing()
-    return ring.copy([t.data_ptr() for t in tensors], device)
+    # A distinct pinned allocation lets PyTorch retire each asynchronous copy on its own stream.
+    host = torch.tensor([t.data_ptr() for t in tensors], dtype=torch.int64, device="cpu", pin_memory=True)
+    return host.to(device, non_blocking=True)
 
 
 def _dkey_canon0(m, d, device):
@@ -949,7 +930,7 @@ def _depth_wsum_fwd(V_PTRS, W, OUT, M, S, D: tl.constexpr, ROWS: tl.constexpr, B
 
 
 @triton.jit
-def _depth_wsum_bwd(G, V_PTRS, W, DV_PTRS, DW, M, S, D: tl.constexpr, ROWS: tl.constexpr, IS_ACC: tl.constexpr):
+def _depth_wsum_bwd(G, V_PTRS, W, DV_PTRS, DW, M, S, D: tl.constexpr, ROWS: tl.constexpr):
     """Fused dv and dw backward over (row_block, s), swizzled so all S sources share G in L2.
 
     dw reproduces ATen's vectorized BF16 sum(-1) order (Reduce.cuh, 128 < D <= 8160, D % 4 == 0,
@@ -977,11 +958,7 @@ def _depth_wsum_bwd(G, V_PTRS, W, DV_PTRS, DW, M, S, D: tl.constexpr, ROWS: tl.c
         off = rows[:, None]*D+cols[None, :]
         g = tl.load(G+off, mask=mask, other=0., eviction_policy="evict_last").to(tl.float32)
         v = tl.load(vs_ptr+off, mask=mask, other=0., eviction_policy="evict_first").to(tl.float32)
-        if IS_ACC:
-            prev = tl.load(dvs_ptr+off, mask=mask, other=0., eviction_policy="evict_first").to(tl.float32)
-            tl.store(dvs_ptr+off, (prev+_bf(g*ws[:, None])).to(tl.bfloat16), mask=mask)
-        else:
-            tl.store(dvs_ptr+off, (g*ws[:, None]).to(tl.bfloat16), mask=mask)
+        tl.store(dvs_ptr+off, (g*ws[:, None]).to(tl.bfloat16), mask=mask)
         k0, k1, k2, k3 = _quad(_bf(g*v), 32)
         acc0 += k0; acc1 += k1; acc2 += k2; acc3 += k3
     t = ((acc0+acc1)+acc2)+acc3
@@ -1034,53 +1011,13 @@ def _depth_dkey_bwd(DL, Q, DK_PTRS, M, S, D: tl.constexpr, ROWS: tl.constexpr, B
         tl.store(dk_ptr+off, p.to(tl.bfloat16), mask=mask)
 
 
-@triton.jit
-def _depth_dkey_accum(DL_PTRS, Q_PTRS, DK_OUT, M, C, D: tl.constexpr, ROWS: tl.constexpr, BD: tl.constexpr,
-                      CANON0: tl.constexpr):
-    """Deferred exact accumulation of C outer-product key gradients in one write pass over DK_OUT."""
-    pid_m = tl.program_id(0).to(tl.int64)
-    pid_d = tl.program_id(1).to(tl.int64)
-    rows = pid_m*ROWS+tl.arange(0, ROWS)
-    cols = pid_d*BD+tl.arange(0, BD)
-    live = rows < M
-    mask = live[:, None] & (cols < D)[None, :]
-    off = rows[:, None]*D+cols[None, :]
-
-    dl0 = tl.load(tl.load(DL_PTRS).to(tl.pointer_type(tl.bfloat16))+rows, mask=live, other=0.).to(tl.float32)
-    q0 = tl.load(tl.load(Q_PTRS).to(tl.pointer_type(tl.bfloat16))+cols, mask=cols < D, other=0.).to(tl.float32)
-    if CANON0:
-        p0 = _mul_rz(tl.broadcast_to(dl0[:, None], (ROWS, BD)), tl.broadcast_to(q0[None, :], (ROWS, BD)))
-        p0 = tl.where(p0 == 0., 0., p0)
-    else:
-        p0 = dl0[:, None]*q0[None, :]
-    acc = _bf(p0)
-    for c in range(1, C):
-        dlc = tl.load(tl.load(DL_PTRS+c).to(tl.pointer_type(tl.bfloat16))+rows, mask=live, other=0.).to(tl.float32)
-        qc = tl.load(tl.load(Q_PTRS+c).to(tl.pointer_type(tl.bfloat16))+cols, mask=cols < D, other=0.).to(tl.float32)
-        if CANON0:
-            pc = _mul_rz(tl.broadcast_to(dlc[:, None], (ROWS, BD)), tl.broadcast_to(qc[None, :], (ROWS, BD)))
-            pc = tl.where(pc == 0., 0., pc)
-        else:
-            pc = dlc[:, None]*qc[None, :]
-        acc = _bf(acc+_bf(pc))
-    tl.store(DK_OUT+off, acc.to(tl.bfloat16), mask=mask)
-
-
-class KeyGradSum:
-    """Deferred exact dkey gradient terms across depth_attention calls sharing one key tensor."""
-    __slots__ = ("terms", "pending")
-
-    def __init__(self):
-        self.terms, self.pending = [], 0
-
-
 class DepthWeights(torch.autograd.Function):
     """Logits and softmax weights of `depth_attention`: `softmax(stack(key @ q).float(), 0).to(bf16)`.
 
     Separated from `DepthMix` so backward releases the S source gradients before allocating key gradients.
     """
     @staticmethod
-    def forward(ctx, query, k_gs, *keys):
+    def forward(ctx, query, *keys):
         s = len(keys); d = keys[0].shape[-1]; m = keys[0].numel()//d; device = keys[0].device
         q_bf = query.to(torch.bfloat16)
         q_col = q_bf[:, None]
@@ -1088,17 +1025,15 @@ class DepthWeights(torch.autograd.Function):
         for i, k in enumerate(keys): torch.mm(k.view(m, d), q_col, out=logits_bf[i].view(m, 1))
         w_fp32 = logits_bf.float().softmax(0)
         w_bf = w_fp32.to(torch.bfloat16)
-        if k_gs is not None:
-            for gs in k_gs:
-                if gs is not None: gs.pending += 1
         ctx.q_dtype = query.dtype
-        ctx.k_gs = k_gs
         ctx.save_for_backward(q_bf, w_fp32, *keys)
         return w_bf
 
     @staticmethod
     def backward(ctx, dw_bf):
         q_bf, w_fp32, *keys = ctx.saved_tensors
+        q_bf = q_bf.contiguous()
+        keys = [key.contiguous() for key in keys]
         s = len(keys); d = keys[0].shape[-1]; m = keys[0].numel()//d; device = q_bf.device
         dlogits_bf = torch._softmax_backward_data(dw_bf.contiguous().float(), w_fp32, 0, torch.float32).to(torch.bfloat16)
 
@@ -1111,128 +1046,52 @@ class DepthWeights(torch.autograd.Function):
         else:
             dq = None
 
-        k_gs = ctx.k_gs
-        dk_returns = [None]*s
-        immediate_idx, immediate_bufs = [], []
-        bd = 512 if d >= 512 else 256
-        rows_dk = 4
-        grid_dk = (triton.cdiv(m, rows_dk), triton.cdiv(d, bd))
-        canon0 = None
-
-        for i in range(s):
-            gs = k_gs[i] if k_gs is not None else None
-            if not ctx.needs_input_grad[2+i]:
-                if gs is not None: gs.pending -= 1
-                continue
-            if gs is not None:
-                gs.terms.append((dlogits_bf[i], q_bf))
-                gs.pending -= 1
-                if gs.pending == 0:
-                    if len(gs.terms) == 1:
-                        immediate_idx.append(i)
-                        buf = torch.empty_like(keys[i])
-                        immediate_bufs.append(buf)
-                        dk_returns[i] = buf
-                    else:
-                        if canon0 is None: canon0 = _dkey_canon0(m, d, device)
-                        dk_out = torch.empty_like(keys[i])
-                        dl_ptrs = _ptr_tensor([t[0] for t in gs.terms], device)
-                        q_ptrs = _ptr_tensor([t[1] for t in gs.terms], device)
-                        _depth_dkey_accum[grid_dk](dl_ptrs, q_ptrs, dk_out, m, len(gs.terms), D=d, ROWS=rows_dk,
-                                                   BD=bd, CANON0=canon0, num_warps=8)
-                        dk_returns[i] = dk_out
-                    gs.terms.clear()
+        # Autograd owns accumulation across uses, including partial and retained backward passes.
+        active = [i for i, needs_grad in enumerate(ctx.needs_input_grad[1:]) if needs_grad]
+        dk = [None] * s
+        if active:
+            buffers = [torch.empty_like(keys[i]) for i in active]
+            for i, buffer in zip(active, buffers):
+                dk[i] = buffer
+            bd = 512 if d >= 512 else 256
+            rows = 4
+            grid = (triton.cdiv(m, rows), triton.cdiv(d, bd))
+            canon0 = _dkey_canon0(m, d, device)
+            if len(active) == 1:
+                _depth_dkey_single[grid](dlogits_bf[active[0]], q_bf, buffers[0], m, D=d, ROWS=rows,
+                                         BD=bd, CANON0=canon0, num_warps=8)
             else:
-                immediate_idx.append(i)
-                buf = torch.empty_like(keys[i])
-                immediate_bufs.append(buf)
-                dk_returns[i] = buf
-
-        if immediate_idx:
-            if canon0 is None: canon0 = _dkey_canon0(m, d, device)
-            if len(immediate_idx) == 1:
-                _depth_dkey_single[grid_dk](dlogits_bf[immediate_idx[0]], q_bf, immediate_bufs[0], m, D=d,
-                                            ROWS=rows_dk, BD=bd, CANON0=canon0, num_warps=8)
-            else:
-                dl_imm = dlogits_bf if len(immediate_idx) == s else dlogits_bf[immediate_idx].contiguous()
-                dk_ptrs = _ptr_tensor(immediate_bufs, device)
-                _depth_dkey_bwd[grid_dk](dl_imm, q_bf, dk_ptrs, m, len(immediate_idx), D=d, ROWS=rows_dk, BD=bd,
-                                         CANON0=canon0, num_warps=8)
-
-        return (dq, None, *dk_returns)
+                dl = dlogits_bf if len(active) == s else dlogits_bf[active].contiguous()
+                _depth_dkey_bwd[grid](dl, q_bf, _ptr_tensor(buffers, device), m, len(active), D=d, ROWS=rows,
+                                      BD=bd, CANON0=canon0, num_warps=8)
+        return (dq, *dk)
 
 
 class DepthMix(torch.autograd.Function):
     """Weighted sum of BF16 depth sources, fusing forward sum and backward dv + exact ATen vec4 dw."""
     @staticmethod
-    def forward(ctx, w_bf, v_gs, *sources):
+    def forward(ctx, w_bf, *sources):
         s = len(sources); d = sources[0].shape[-1]; m = sources[0].numel()//d; device = sources[0].device
         out = torch.empty_like(sources[0])
         v_ptrs = _ptr_tensor(sources, device)
         bd = 512 if d >= 512 else 256
         _depth_wsum_fwd[(triton.cdiv(m, 4), triton.cdiv(d, bd))](v_ptrs, w_bf, out, m, s, D=d, ROWS=4, BD=bd,
                                                                  num_warps=4)
-        if v_gs is not None:
-            for gs in v_gs:
-                if gs is not None: gs.pending += 1
-        ctx.v_gs = v_gs
-        ctx.save_for_backward(w_bf, v_ptrs, *sources)
+        ctx.save_for_backward(w_bf, *sources)
         return out
 
     @staticmethod
     def backward(ctx, g):
-        w_bf, v_ptrs, *sources = ctx.saved_tensors
+        w_bf, *sources = ctx.saved_tensors
+        w_bf = w_bf.contiguous()
+        sources = [source.contiguous() for source in sources]
         s = len(sources); d = sources[0].shape[-1]; m = sources[0].numel()//d; device = g.device
         g = g.contiguous()
-        v_gs = ctx.v_gs
-        dv_bufs = [None]*s
-        acc_idx, wr_idx = [], []
-        for i in range(s):
-            gs = v_gs[i] if v_gs is not None else None
-            if gs is not None and gs.total is not None and ctx.needs_input_grad[2+i]:
-                dv_bufs[i] = gs.total; acc_idx.append(i)
-            else:
-                dv_bufs[i] = torch.empty_like(sources[i]); wr_idx.append(i)
-
-        dw_bf = torch.empty((s, m), device=device, dtype=torch.bfloat16)
-        grid_m = triton.cdiv(m, 4)
-        na, nw = len(acc_idx), len(wr_idx)
-        if nw == s:
-            dv_ptrs = _ptr_tensor(dv_bufs, device)
-            _depth_wsum_bwd[(grid_m*s,)](g, v_ptrs, w_bf, dv_ptrs, dw_bf, m, s, D=d, ROWS=4, IS_ACC=False, num_warps=2)
-        elif na == s:
-            dv_ptrs = _ptr_tensor(dv_bufs, device)
-            _depth_wsum_bwd[(grid_m*s,)](g, v_ptrs, w_bf, dv_ptrs, dw_bf, m, s, D=d, ROWS=4, IS_ACC=True, num_warps=2)
-        elif acc_idx == list(range(na)):
-            dv_ptrs = _ptr_tensor(dv_bufs, device)
-            _depth_wsum_bwd[(grid_m*na,)](g, v_ptrs, w_bf, dv_ptrs, dw_bf, m, na, D=d, ROWS=4, IS_ACC=True, num_warps=2)
-            _depth_wsum_bwd[(grid_m*nw,)](g, v_ptrs[na:], w_bf[na:], dv_ptrs[na:], dw_bf[na:], m, nw, D=d, ROWS=4,
-                                          IS_ACC=False, num_warps=2)
-        else:
-            dw_a = torch.empty((na, m), device=device, dtype=torch.bfloat16)
-            _depth_wsum_bwd[(grid_m*na,)](g, _ptr_tensor([sources[i] for i in acc_idx], device), w_bf[acc_idx].contiguous(),
-                                          _ptr_tensor([dv_bufs[i] for i in acc_idx], device), dw_a, m, na, D=d, ROWS=4,
-                                          IS_ACC=True, num_warps=2)
-            dw_bf[acc_idx] = dw_a
-            dw_w = torch.empty((nw, m), device=device, dtype=torch.bfloat16)
-            _depth_wsum_bwd[(grid_m*nw,)](g, _ptr_tensor([sources[i] for i in wr_idx], device), w_bf[wr_idx].contiguous(),
-                                          _ptr_tensor([dv_bufs[i] for i in wr_idx], device), dw_w, m, nw, D=d, ROWS=4,
-                                          IS_ACC=False, num_warps=2)
-            dw_bf[wr_idx] = dw_w
-
-        dv_returns = []
-        for i in range(s):
-            gs = v_gs[i] if v_gs is not None else None
-            if not ctx.needs_input_grad[2+i]:
-                if gs is not None: gs.pending -= 1
-                dv_returns.append(None)
-            elif gs is not None:
-                gs.total = dv_bufs[i]; gs.pending -= 1
-                if gs.pending > 0:
-                    dv_returns.append(None)
-                else:
-                    dv_returns.append(gs.total); gs.total = None
-            else:
-                dv_returns.append(dv_bufs[i])
-
-        return (dw_bf if ctx.needs_input_grad[0] else None, None, *dv_returns)
+        # Saved-tensor hooks can restore sources into different storage from forward.
+        v_ptrs = _ptr_tensor(sources, device)
+        dv = [torch.empty_like(source) for source in sources]
+        dw = torch.empty((s, m), device=device, dtype=torch.bfloat16)
+        _depth_wsum_bwd[(triton.cdiv(m, 4) * s,)](g, v_ptrs, w_bf, _ptr_tensor(dv, device), dw, m, s,
+                                                  D=d, ROWS=4, num_warps=2)
+        return (dw if ctx.needs_input_grad[0] else None,
+                *(value if needed else None for value, needed in zip(dv, ctx.needs_input_grad[1:])))
