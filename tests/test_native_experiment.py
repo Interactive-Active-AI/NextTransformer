@@ -192,7 +192,10 @@ def test_checkpoint_restores_router_budget_rng_optimizer_and_data(tmp_path,archi
     load_checkpoint(saved,n,other,data)
     update(n,other,data,1)
     for key,value in m.state_dict().items():torch.testing.assert_close(value,n.state_dict()[key],rtol=0,atol=0)
-    assert stream.state_dict()==data.state_dict()
+    left,right=stream.state_dict(),data.state_dict()
+    assert left['cursor']==right['cursor'] and left['rows']==right['rows']
+    assert left['buffer']['tokens'].tolist()==right['buffer']['tokens'].tolist()
+    assert left['buffer']['lengths'].tolist()==right['buffer']['lengths'].tolist()
 
 
 def test_bpb_is_upstream_on_identical_packed_rows(tmp_path,monkeypatch):
