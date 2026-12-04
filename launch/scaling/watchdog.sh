@@ -21,7 +21,9 @@ while true; do
 p, t = sys.argv[1], float(sys.argv[2])
 print(json.load(open(p))["phase"] if os.path.exists(p) and os.path.getmtime(p) >= t else "")' "$STATUS" "$started")"
   case "$phase" in
-    training_complete|smoke_complete|stopped) echo "watchdog: $phase"; exit 0 ;;
+    training_complete|smoke_complete|stopped)
+      if (( code == 0 )); then echo "watchdog: $phase"; exit 0; fi
+      ;;
     nonfinite) echo "watchdog: non-finite loss or gradient; not restarting" >&2; exit 3 ;;
   esac
   failures=$((failures+1))

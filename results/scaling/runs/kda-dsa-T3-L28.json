@@ -1,0 +1,171 @@
+{
+ "id": "kda-dsa-T3-L28",
+ "name": "Hybrid (KDA–DSA) · T3-L28 · 2K",
+ "family": "kda-dsa",
+ "protocol": "nextt-scale-2k-v1",
+ "config": "configs/scaling/t3_kda_dsa_l28.json",
+ "configSha256": "89da6abdac0494b1655a19c101059c593b04b4ca99a5bdc32517006e9101d9a6",
+ "model": {
+  "layers": 28,
+  "uniqueLayers": 28,
+  "width": 1792,
+  "heads": 14,
+  "ffnWidth": 7168,
+  "expertWidth": 448,
+  "routedExperts": 256,
+  "topK": 8,
+  "sharedExperts": 1,
+  "sequenceLength": 2048,
+  "vocabSize": 32768,
+  "pattern": [
+   "KDA",
+   "KDA",
+   "KDA",
+   "DSA"
+  ],
+  "burninSteps": 512,
+  "sparseTopK": 256
+ },
+ "parameters": {
+  "total": 11734436306,
+  "blocks": 11616995712,
+  "activeExecutedBlocks": 865683840,
+  "blocksAndHead": 11675715968
+ },
+ "training": {
+  "steps": 16390,
+  "inputTokens": 17186160640,
+  "globalBatchTokens": 1048576,
+  "worldSize": 64,
+  "microBatch": 4,
+  "gradientAccumulation": 2,
+  "expertParallelSize": 2,
+  "theoreticalGflopsPerToken": 5.810208911929688,
+  "trainingFlopsEstimate": 1.000000025879361e+20,
+  "gpuHours": 536.0745388414794,
+  "medianMfu": 0.056615381380486135
+ },
+ "source": {
+  "sha256": "c0615d85e950511e76dae9aa123643ffed88079151dcac98ddd0575c6c148254",
+  "nativeManifestSha256": "7f37aebc75cf8b451fd9c9a1b19d71a6012f7f94678bf5dfbcb23aa12f6c5474",
+  "dataSha256": "c694fefb96ebc78590c5b8d477ed8b8c64c5bbab56941e4eb4cc8ea24c24693a",
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "attention": "fa3"
+ },
+ "val": [
+  {
+   "step": 0,
+   "value": 3.168823442850814
+  },
+  {
+   "step": 1000,
+   "value": 0.8245933717142584
+  },
+  {
+   "step": 2000,
+   "value": 0.7786581600524961
+  },
+  {
+   "step": 3000,
+   "value": 0.7563196151076282
+  },
+  {
+   "step": 4000,
+   "value": 0.742439353040694
+  },
+  {
+   "step": 5000,
+   "value": 0.7324912672426902
+  },
+  {
+   "step": 6000,
+   "value": 0.7242093065249134
+  },
+  {
+   "step": 7000,
+   "value": 0.7131022910845982
+  },
+  {
+   "step": 8000,
+   "value": 0.703902046419488
+  },
+  {
+   "step": 9000,
+   "value": 0.6958554341644096
+  },
+  {
+   "step": 10000,
+   "value": 0.6890529147475192
+  },
+  {
+   "step": 11000,
+   "value": 0.6838618599590935
+  },
+  {
+   "step": 12000,
+   "value": 0.6779160368878707
+  },
+  {
+   "step": 13000,
+   "value": 0.6732537739458843
+  },
+  {
+   "step": 14000,
+   "value": 0.6692883589996842
+  },
+  {
+   "step": 15000,
+   "value": 0.6659647241181023
+  },
+  {
+   "step": 16000,
+   "value": 0.6633704191621078
+  },
+  {
+   "step": 16390,
+   "value": 0.6626550017476718
+  }
+ ],
+ "core": [
+  {
+   "step": 16390,
+   "value": 0.3251749538090983
+  }
+ ],
+ "finalBpb": {
+  "val": 0.6601658887465257,
+  "train": 0.6622395575917372
+ },
+ "finalCore": {
+  "value": 0.3251749538090983,
+  "tasks": {
+   "hellaswag_zeroshot": 0.5133771101633707,
+   "jeopardy": 0.1927255541086197,
+   "bigbench_qa_wikidata": 0.5453963875770569,
+   "arc_easy": 0.662177324295044,
+   "arc_challenge": 0.25255970160166424,
+   "copa": 0.3399999141693115,
+   "commonsense_qa": 0.2956592887639999,
+   "piqa": 0.5669205188751221,
+   "openbook_qa": 0.2533333698908488,
+   "lambada_openai": 0.48457208275794983,
+   "hellaswag": 0.5279824733734131,
+   "winograd": 0.4285714626312256,
+   "winogrande": 0.18547749519348145,
+   "bigbench_dyck_languages": 0.09300000220537186,
+   "agi_eval_lsat_ar": 0.05434781685471533,
+   "bigbench_cs_algorithms": 0.42878785729408264,
+   "bigbench_operators": 0.20476190745830536,
+   "bigbench_repeat_copy_logic": 0.03125,
+   "squad": 0.4683065116405487,
+   "coqa": 0.3313290774822235,
+   "boolq": 0.11234504298159952,
+   "bigbench_language_identification": 0.1809680844822077
+  }
+ },
+ "links": {
+  "wandb": null,
+  "checkpoint": "https://huggingface.co/Enderfga/nextt-scaling-kda-dsa-t3-l28-2k"
+ }
+}
