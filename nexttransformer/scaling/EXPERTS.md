@@ -15,7 +15,8 @@ of a formal configuration). Routing coefficients are pilot settings, not frozen.
 | `expert_optimizer.py` | Optimizer groups, gradient ownership under expert parallelism, Muon on expert banks |
 | `expert_checkpoint.py` | Node-local checkpoints with one expert shard per rank; `consolidated_state` |
 | `expert_train.py` | The trainer: Dense T3 run contract, expert parallelism inside one node |
-| `configs/scaling/t3_{kda_dsa,looped}_l{16,20,28,32}.json` | The eight Hybrid and Looped cells with their proven budgets |
+| `configs/scaling/t3_kda_dsa_l{16,20,28,32}.json` | The four Hybrid configurations for this trainer |
+| `configs/scaling/t3_looped_l{16,20,28,32}.json` | The registered Looped configurations for [the Megatron trainer](MEGATRON.md) |
 | `evidence/costs/scaling-t3-experts-20261124/` | Cost proofs of all twelve expert-family cells |
 
 ## Model

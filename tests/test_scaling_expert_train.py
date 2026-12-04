@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -145,6 +146,86 @@ def test_multinode_sharded_streams_resume_and_consolidate(tmp_path, monkeypatch)
         assert torch.equal(s0[name], s1[name]), name
     _run(tmp_path, "mn-cont", "--expert-parallel", "2", "--stream-world", "2", "--core-only", local_world=2)
     assert (tmp_path / "mn-cont/core_00000004.json").exists()
+
+
+def _recover_core_rank(rank, port, root):
+    from nexttransformer.scaling import expert_train as trainer
+    from nexttransformer.scaling.config import ScalingTrainConfig
+    import torch.distributed as dist
+
+    os.environ.update(RANK=str(rank), WORLD_SIZE="2", LOCAL_RANK="0", LOCAL_WORLD_SIZE="1",
+                      MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
+    dist.init_process_group("gloo", rank=rank, world_size=2)
+    tc, device = ScalingTrainConfig(**TRAIN), torch.device("cpu")
+    output = root / f"host{rank}"
+    final_marker = output / f"checkpoint_{tc.steps:08d}" / f"node_{rank:03d}" / "complete.json"
+    for step in tc.core_steps():
+        checkpoint = output / f"checkpoint_{step:08d}" / f"node_{rank:03d}"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "complete.json").write_text("{}")
+    node_status = output / f"status.node{rank:03d}.json"
+    trainer.write_run_status(output, {"phase": "training_complete", "step": tc.steps}, rank)
+    if rank == 0:
+        done = {"event": "core", "step": 4, "core_metric": .25}
+        (output / "core_00000004.json").write_text(json.dumps(done))
+        (output / "metrics.jsonl").write_text(json.dumps(done) + "\n")
+        # The last result was written, but its event was interrupted.
+        (output / "core_final.json").write_text("{}")
+
+    evaluated = []
+    def load_model(arch, config, directory, device):
+        step = int(directory.parent.name.removeprefix("checkpoint_"))
+        return SimpleNamespace(step=step), {"step": step, "core_max_tokens": 2048}
+
+    def score(model, tokenizer, resources, device, max_per_task, *, core_max_tokens):
+        assert trainer.gather(model.step) == [8, 8]
+        assert core_max_tokens == 2048
+        assert json.loads(node_status.read_text())["phase"] == "evaluating_core"
+        evaluated.append(model.step)
+        if len(evaluated) == 1:
+            raise RuntimeError("interrupted CORE")
+        return {"core_metric": .5}
+
+    args = SimpleNamespace(core_max_tokens=None, resources=root)
+    def run(through=tc.steps):
+        trainer.evaluate_pending_core(args, ARCH, output, rank, device, None, through, tc, rank)
+
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(trainer, "evaluation_model", load_model)
+            patch.setattr(trainer, "evaluate_core", score)
+            if rank == 1:
+                final_marker.unlink()
+            with pytest.raises(ValueError, match="missing on one or more nodes"):
+                run(4)  # Only the earlier checkpoint exists on both nodes.
+            assert json.loads(node_status.read_text())["phase"] == "evaluating_core"
+            if rank == 1:
+                final_marker.write_text("{}")
+            with pytest.raises(RuntimeError, match="interrupted CORE"):
+                run()
+            assert json.loads(node_status.read_text())["phase"] == "evaluating_core"
+            args.core_max_tokens = 1024
+            with pytest.raises(ValueError, match="CORE length policy differs"):
+                run()
+            args.core_max_tokens = None
+            run()
+            run()
+            assert evaluated == [8, 8]
+            assert json.loads(node_status.read_text())["phase"] == "training_complete"
+            if rank == 0:
+                assert json.loads((output / "run_status.json").read_text())["phase"] == "training_complete"
+                history = (output / "metrics.jsonl").read_text().splitlines()
+                assert [e["step"] for e in map(json.loads, history)] == [4, 8]
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.slow
+def test_partial_core_recovery_on_separate_node_disks(tmp_path):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    mp.spawn(_recover_core_rank, args=(port, tmp_path), nprocs=2)
 
 
 def test_sharded_best_fit_stream_matches_unsharded_union_and_resumes(tmp_path):

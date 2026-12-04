@@ -77,7 +77,7 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
     mfu = [r['mfu'] for r in train.values() if r.get('mfu')]
     if kind == 'expert':
         model_info = {
-            'layers': mc.n_layer, 'uniqueLayers': mc.layers,
+            'layers': mc.layers, 'uniqueLayers': mc.n_layer,
             'width': mc.width, 'heads': mc.heads, 'ffnWidth': 4 * mc.width,
             'expertWidth': mc.expert_width, 'routedExperts': mc.routed_experts, 'topK': mc.top_k,
             'sharedExperts': 1, 'sequenceLength': mc.sequence_len, 'vocabSize': mc.vocab_size,

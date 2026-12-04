@@ -55,7 +55,7 @@ from nexttransformer.runtime.process import (initialize, synchronize, source_man
                                              rewind_events)
 from nexttransformer.runtime.tracking import start_tracker
 from nexttransformer.runtime.tracking_auth import preflight
-from nexttransformer.scaling.checkpoint import (topology, agree, common_step, complete_steps, node_directory,
+from nexttransformer.scaling.checkpoint import (topology, agree, common_step, complete_steps, gather, node_directory,
                                                 set_aside_after, prune)
 from nexttransformer.scaling.config import ScalingTrainConfig
 from nexttransformer.scaling.expert_checkpoint import consolidated_state, load_expert_checkpoint, save_expert_checkpoint
@@ -225,16 +225,18 @@ def max_violation(loads):
     return ((loads.max(1).values - mean) / mean.clamp_min(1)).tolist()
 
 
-def evaluation_model(arch, directory, device):
+def evaluation_model(arch, tc, directory, device):
     """The consolidated one-rank model of a checkpoint, for CORE."""
     state, saved = consolidated_state(directory)
+    if saved['architecture'] != asdict(arch) or saved['train_config'] != asdict(tc):
+        raise ValueError('CORE configuration differs from the checkpoint')
     model = build_expert_model(arch, device)
     model.load_state_dict(state, strict=True)
     model.set_step(saved['state']['step'])
     # As in the 49B trainer: CORE inputs have any length, and DSA's kernel needs multiples of 128 tokens.
     # The reference path computes the same function.
     model.set_sparse_backend('reference')
-    return model, saved['state']['step']
+    return model, saved['state']
 
 
 def main(argv=None):
@@ -337,16 +339,10 @@ def main(argv=None):
     hosts = check_nodes(identity)
     data_dir = args.data_dir or (args.resources/'base_data_climbmix' if args.resources else None)
 
-    def core_pending(state):
-        done = {int(p.stem.removeprefix('core_')) for p in output.glob('core_[0-9]*.json')}
-        if (output/'core_final.json').exists(): done.add(tc.steps)
-        available = set(complete_steps(output, node))
-        return [s for s in tc.core_steps() if s <= state['step'] and s not in done and s in available]
-
     if args.core_only:
         resumed = common_step(output)
         if resumed is None: raise ValueError('no complete checkpoint to evaluate')
-        run_core(args, arch, output, node, device, tokenizer, core_pending({'step': resumed}), tc, rank)
+        evaluate_pending_core(args, arch, output, node, device, tokenizer, resumed, tc, rank)
         if world > 1: dist.destroy_process_group()
         return
     resumed = None
@@ -437,7 +433,8 @@ def main(argv=None):
             if rank == 0: atomic_json(output/f'val_{step:08d}.json', {'event': 'validation', 'step': step, **result})
 
         if state['step'] == 0: validation(0)
-        phase, launched, timings, last_checkpoint = None, state['step'], [], None
+        phase, launched, timings = None, state['step'], []
+        last_checkpoint = node_directory(output, resumed, node) if resumed is not None else None
         for step in range(state['step'], stop_step):
             synchronize(device); start = time.perf_counter(); data_seconds = 0.
             if device.type == 'cuda': torch.cuda.reset_peak_memory_stats(device)
@@ -512,7 +509,7 @@ def main(argv=None):
             if rank == 0: atomic_json(output/'bpb_final.json', final_bpb)
             record({'event': 'final_bpb', 'step': state['step'],
                     **{split+'_bpb': result[split+'_bpb'] for split, result in final_bpb.items()}})
-        phase = phase or ('smoke_complete' if smoke else 'training_complete' if complete else 'stopped')
+        phase = phase or ('smoke_complete' if smoke else 'evaluating_core' if complete else 'stopped')
         if benchmark and timings:
             measured = timings[min(3, len(timings)-1):]
             memory = torch.tensor(float(max(t[3] for t in measured)), device=device)
@@ -535,34 +532,82 @@ def main(argv=None):
                 if args.output:
                     args.output.mkdir(parents=True, exist_ok=True)
                     atomic_json(args.output/'benchmark.json', summary)
-        elif not benchmark and rank == 0:
-            atomic_json(output/'run_status.json', {'phase': phase, **state,
-                'checkpoint': str(last_checkpoint) if last_checkpoint else None})
-        if not benchmark and local_rank == 0:
-            atomic_json(output/f'status.node{node:03d}.json', {'phase': phase, 'step': state['step'], 'time': time.time()})
+        elif not benchmark:
+            write_run_status(output, {'phase': phase, **state,
+                             'checkpoint': str(last_checkpoint) if last_checkpoint else None}, rank)
     if complete:
         del model, optimizer
         if device.type == 'cuda': torch.cuda.empty_cache()
-        run_core(args, arch, output, node, device, tokenizer, core_pending(state), tc, rank)
+        evaluate_pending_core(args, arch, output, node, device, tokenizer, state['step'], tc, rank)
     if world > 1: dist.destroy_process_group()
     if phase == 'nonfinite': sys.exit(NONFINITE_EXIT)
+
+
+def write_run_status(output, status, rank):
+    node, local_rank, _ = topology()
+    if rank == 0:
+        atomic_json(output/'run_status.json', status)
+    if local_rank == 0:
+        atomic_json(output/f'status.node{node:03d}.json',
+                    {'phase': status['phase'], 'step': status['step'], 'time': time.time()})
+
+
+def core_result_path(output, step, final_step):
+    return output/('core_final.json' if step == final_step else f'core_{step:08d}.json')
+
+
+def evaluate_pending_core(args, arch, output, node, device, tokenizer, step, tc, rank):
+    """Agree on one checkpoint per collective and publish completion after every required result."""
+    done, status = set(), None
+    if rank == 0:
+        # A result file is written before its event. An interrupted write or a rewind can leave
+        # a file without an active event, in which case that checkpoint still needs evaluation.
+        history = output/'metrics.jsonl'
+        if history.is_file():
+            with history.open() as lines:
+                for event in map(json.loads, filter(str.strip, lines)):
+                    if event.get('event') == 'core' and core_result_path(output, event['step'], tc.steps).is_file():
+                        done.add(event['step'])
+        if (output/'run_status.json').is_file():
+            saved = json.loads((output/'run_status.json').read_text())
+            if saved['step'] == tc.steps and saved['phase'] in ('evaluating_core', 'training_complete'):
+                status = saved
+
+    # Training records live on rank zero. Every node has its own checkpoint files.
+    reports = gather((complete_steps(output, node), done, status))
+    available = set.intersection(*(set(steps) for steps, _, _ in reports))
+    _, done, status = reports[0]
+    through = tc.steps if status is not None else step
+    pending = [s for s in tc.core_steps() if s <= through and s not in done]
+    if status is not None:
+        if status['phase'] == 'training_complete' and pending:
+            write_run_status(output, {**status, 'phase': 'evaluating_core'}, rank)
+        missing = sorted(set(pending) - available)
+        if missing:
+            raise ValueError(f'scheduled CORE checkpoints missing on one or more nodes: {missing}')
+    run_core(args, arch, output, node, device, tokenizer, [s for s in pending if s in available], tc, rank)
+    if status is not None:
+        if dist.is_initialized():
+            dist.barrier()  # Rank zero must finish writing the last result before any watchdog exits.
+        write_run_status(output, {**status, 'phase': 'training_complete'}, rank)
 
 
 def run_core(args, arch, output, node, device, tokenizer, steps, tc, rank):
     """Full CORE of each listed checkpoint, every rank holding the consolidated model."""
     for step in steps:
-        model, loaded = evaluation_model(arch, node_directory(output, step, node), device)
-        if loaded != step: raise RuntimeError('checkpoint step differs from its directory')
+        model, state = evaluation_model(arch, tc, node_directory(output, step, node), device)
+        if state['step'] != step: raise RuntimeError('checkpoint step differs from its directory')
+        core_limit = resume_core_limit(state, args.core_max_tokens, arch.sequence_len)
         rows = tc.global_batch_tokens//arch.sequence_len
         model.forward_flops_per_token = main_term_formula(arch, stages(arch)[-1], rows=rows)/tc.global_batch_tokens/3
         # CORE inputs vary in length; compiled kernels specialized to one length (KDA's gated output) run
         # eagerly, with the same arithmetic.
         with torch.compiler.set_stance('force_eager'):
             result = evaluate_core(model, tokenizer, args.resources, device,
-                                   tc.core_max_per_task if step < tc.steps else -1, core_max_tokens=args.core_max_tokens)
+                                   tc.core_max_per_task if step < tc.steps else -1, core_max_tokens=core_limit)
         event = {'event': 'core', 'step': step, **result}
         if rank == 0:
-            atomic_json(output/('core_final.json' if step == tc.steps else f'core_{step:08d}.json'), event)
+            atomic_json(core_result_path(output, step, tc.steps), event)
             append_event(output, event)
             print(json.dumps(event), flush=True)
         del model
