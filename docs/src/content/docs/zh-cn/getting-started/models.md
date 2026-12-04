@@ -32,11 +32,33 @@ optimizer = build_optimizer(model)
 - `model(x, y)` 返回标量训练目标（交叉熵加上已登记的辅助损失）。
 - `model(x)` 返回 float32 logits。
 - `model(x, y, loss_reduction="none")` 返回不含辅助项的逐 token 交叉熵；BPB 使用它。
+- `model(x, embed_override=(mask, values))` 在掩码标记的位置替换 token 嵌入；见下文。
 - `model.eval()` 选择已登记的评测深度或退出策略。
 - `last_lm_loss`、`last_aux_loss`、`last_stats` 和 `last_trace` 提供最近一次调用的诊断信息。
 
 用 `set_step(step)` 设置优化器步数，用 `set_row_offset(row_id)` 设置每个 microbatch 的首个全局行号；带有键控随机性的方法（例如
 Huginn 的采样深度）依赖它们。
+
+## 替换嵌入
+
+对于含有非 token 内容的行，例如图像 patch，可以用一个可选参数在指定位置替换嵌入：
+
+```python
+mask = torch.zeros(x.shape, dtype=torch.bool); mask[:, 1:5] = True   # 表示“不是 token”的 id 所在的位置
+values = torch.randn(int(mask.sum()), config.width, dtype=model.transformer.wte.weight.dtype, device=x.device)
+logits = model(x, embed_override=(mask, values))                      # 加上 targets 时：同上的训练目标
+```
+
+- `mask` 是与 `x` 同形状的 `bool` 张量。`values` 形状为 `(N, width)`，每个为 True 的位置对应一行，按行优先顺序
+  （即 `masked_scatter` 的顺序）排列，与 `x` 在同一设备上，并使用嵌入的数据类型。
+- 在为 True 的位置，token 嵌入 `transformer.wte` 返回 `values` 的对应行：这是每个方法读取嵌入的地方，位于外壳的归一化和
+  smear 之前。`value_embeds` 中的每张表在该位置返回零，因为这个 id 不应选出任何学到的 value。其他位置不变。
+- 梯度会流回 `values`。没有 value 嵌入的方法只替换 token 嵌入。
+- 不传该参数时什么都不会改变：不会注册任何钩子，每个方法的计算与原来相同。
+- 每个为 True 的位置都要有对应的一行 `values`；行数是在主机上读取的，因此带替换的调用无法捕获成 CUDA graph。
+- 成本审计覆盖了替换所用的全部算子，因此替换不会增加前向计数；流向 `values` 的梯度是一次 `scatter_add`。
+- 每个由 `ModelConfig` 构建的方法都接受该参数，包括带 `model` 钩子的插件（[插件指南](../guides/plugins/)）。
+  历史 native 轨道不接受它，可选的 `--speedups` 运行时也不转发它。
 
 ## 评测与采样
 

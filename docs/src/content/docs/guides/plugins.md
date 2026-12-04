@@ -70,6 +70,10 @@ A plugin keeps to the shell's contract:
 A plugin cannot change a built-in or another plugin, the cost ledger, the trainer, the optimizer, the data or the
 evaluation, and it cannot add a display family.
 
+Every model takes `embed_override=(mask, values)`, which replaces token and value embeddings at given positions
+([Models API](../getting-started/models/)). A `model` hook that overrides `forward` accepts the argument and passes
+it on to `ReferenceLM.forward`; overriding other methods needs nothing.
+
 ## Example
 
 ```python

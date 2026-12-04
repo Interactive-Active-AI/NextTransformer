@@ -67,6 +67,10 @@ tests/test_<name>.py                                测试
 
 插件不能修改内置方法或其他插件、成本账本、训练器、优化器、数据或评测，也不能新增展示用的模型族。
 
+每个模型都接受 `embed_override=(mask, values)`，它会在指定位置替换 token 嵌入和 value 嵌入
+（[模型 API](../getting-started/models/)）。覆盖了 `forward` 的 `model` 钩子要接受该参数并传给
+`ReferenceLM.forward`；只覆盖其他方法则无需任何改动。
+
 ## 示例
 
 ```python

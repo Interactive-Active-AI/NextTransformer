@@ -73,10 +73,10 @@ class SConvLM(ReferenceLM):
             if isinstance(module, nn.Embedding):
                 module.reset_parameters = _initialized_by_shell
 
-    def forward(self, idx, targets=None, kv_cache=None, loss_reduction="mean"):
+    def forward(self, idx, targets=None, kv_cache=None, loss_reduction="mean", embed_override=None):
         if kv_cache is not None:
             raise NotImplementedError("sconv_out requires full-sequence evaluation")
-        return super().forward(idx, targets, kv_cache, loss_reduction)
+        return super().forward(idx, targets, kv_cache, loss_reduction, embed_override)
 
 
 model = SConvLM

@@ -32,11 +32,38 @@ optimizer = build_optimizer(model)
 - `model(x, y)` returns the scalar training objective (cross-entropy plus any registered auxiliary loss).
 - `model(x)` returns float32 logits.
 - `model(x, y, loss_reduction="none")` returns plain per-token cross-entropy without auxiliary terms; BPB uses this.
+- `model(x, embed_override=(mask, values))` replaces the token embedding at the masked positions; see below.
 - `model.eval()` selects the registered evaluation depth or exit policy.
 - `last_lm_loss`, `last_aux_loss`, `last_stats` and `last_trace` expose diagnostics of the last call.
 
 Set the optimizer step with `set_step(step)` and each microbatch's first global row with `set_row_offset(row_id)`;
 methods with keyed randomness, such as Huginn's sampled depth, depend on them.
+
+## Replacing embeddings
+
+For rows that carry something other than tokens, such as image patches, an optional argument replaces the
+embedding at given positions:
+
+```python
+mask = torch.zeros(x.shape, dtype=torch.bool); mask[:, 1:5] = True   # an id that stands for something other than a token
+values = torch.randn(int(mask.sum()), config.width, dtype=model.transformer.wte.weight.dtype, device=x.device)
+logits = model(x, embed_override=(mask, values))                      # with targets: the training objective, as above
+```
+
+- `mask` is a `bool` tensor shaped like `x`. `values` is `(N, width)` with one row per True position, in
+  row-major order (the order `masked_scatter` takes), on the device of `x` and in the embedding dtype.
+- At a True position the token embedding `transformer.wte` returns that row of `values`, where every method
+  reads the embedding, before the shell's normalization and smear. Every table of `value_embeds` returns zeros
+  there, since the id selects no learned value. The other positions are unchanged.
+- Gradients flow to `values`. A method without value embeddings only replaces the token embedding.
+- Without the argument nothing changes: no hook is registered, and every method computes what it did.
+- A row of `values` is required for every True position; the count is read on the host, so a call with an override
+  cannot be captured in a CUDA graph.
+- The cost audit covers every operator the override uses, so an override adds nothing to the forward count;
+  the gradient into `values` is one `scatter_add`.
+- Every method built from a `ModelConfig` takes the argument, plugins with a `model` hook included
+  ([plugin guide](../guides/plugins/)). The historical native track does not, and the opt-in `--speedups`
+  runtime does not forward it.
 
 ## Evaluate and sample
 

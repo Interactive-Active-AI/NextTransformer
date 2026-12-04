@@ -9,6 +9,7 @@ from torch.nn import functional as F
 from nanochat.common import COMPUTE_DTYPE
 from nexttransformer.models.backbone import GPT, GPTConfig, Linear, norm
 from nexttransformer.models.config import HYBRID, LINEAR, LOOPED, MLA, RESIDUAL, SPARSE, ModelConfig
+from nexttransformer.models.embed_override import embedding_override
 from nexttransformer.models.plugins import check_shell, load as load_plugin, reset as reset_plugin
 from nexttransformer.models.registry import PLUGIN_METHODS
 from nexttransformer.protocol.spec import Protocol
@@ -364,12 +365,17 @@ class ReferenceLM(GPT):
             x=self._block(x,x0,idx,c.pre_layers+c.core_layers+j,c.pre_layers+n*c.core_layers+j,total)
         return self._readout(x,prelude),auxiliary,None
 
-    def forward(self,idx,targets=None,kv_cache=None,loss_reduction="mean"):
+    def forward(self,idx,targets=None,kv_cache=None,loss_reduction="mean",embed_override=None):
         c=self.config
         if idx.ndim!=2 or not 0<idx.shape[1]<=c.sequence_len:
             raise ValueError("reference requires packed rows with 0 < T <= context")
         if kv_cache is not None:
             raise NotImplementedError("reference focuses on full-sequence train/eval")
+        if embed_override is not None:
+            # Hooks live for the inner call only. A subclass that overrides forward passes the argument on
+            # (see plugins.py); this call runs its hooks under the override.
+            with embedding_override(self,idx,embed_override):
+                return self.forward(idx,targets,kv_cache,loss_reduction)
         self.last_trace=[];self.last_stats={};special=None
         if c.method=="dense":
             result=super().forward(idx,targets,kv_cache,loss_reduction)
