@@ -103,7 +103,13 @@ state is a per-head N×N matrix kept in FP32 for BF16/FP16 input. The recurrence
 block-parallel (chunked) DPLR form — pairwise decay, the Woodbury inverse of the rank-1 removal terms, and one
 state read/update per chunk, built from operators the cost ledger counts (cumsum, exp, matmul, triangular solve) —
 with the exact per-token scan kept as the equivalence reference (`chunk_size` 64 by default; 0 selects the reference).
-Adaptations to the shell: the
+The chunked ledger accounting is a few percent cheaper per token than the per-token scan: the chunked forward is
+slightly more expensive (the C×C / N×C matmuls and the triangular solve), but the chunked backward is ~10% cheaper,
+because the per-token scan's backward re-runs the full N×N elementwise outer-product update at every one of the 2,048
+positions, whereas the chunked backward differentiates a fixed set of batched matmuls and one triangular solve per
+chunk. The ledger charges each path the arithmetic it actually runs, so this is the block-parallel algebra's real
+FLOP reduction, not a miscount; it is why calibration admitted 23 layers (up from 21) at a slightly smaller FFN (6144
+vs 6272) within the same budget. Adaptations to the shell: the
 parameter-free RMSNorm replaces the paper's LayerNorm pre-norms and `ln_out`, the learned residual/x0 coefficients,
 smear, backout and logit softcap are retained, and the shell's value embeddings are dropped (RWKV-7 has no Value
 Embedding interface). The official initialization (layer-dependent token-shift profiles, orthonormal low-rank
