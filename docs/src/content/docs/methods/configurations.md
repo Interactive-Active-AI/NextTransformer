@@ -16,6 +16,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | looped | `ouro` | 9 | 6,144 | 607,127,805 | 4.658210 | -0.304% | joint, gate_only |
 | looped | `ut_act` | 12 | 6,144 | 742,394,259 | 4.660085 | -0.264% | joint |
 | sparse | `dsa` | 22 | 6,400 | 1,316,236,406 | 4.650934 | -0.459% | burnin, joint |
+| sparse | `infllm_v2` | 23 | 6,144 | 1,355,810,568 | 4.629758 | -0.913% | joint |
 | sparse | `moba` | 25 | 6,144 | 1,462,765,468 | 4.673521 | +0.024% | joint |
 | sparse | `nsa` | 23 | 6,144 | 1,381,293,832 | 4.638686 | -0.722% | joint |
 | sparse | `qsa` | 23 | 6,144 | 1,378,420,488 | 4.628037 | -0.949% | burnin, joint |
@@ -26,6 +27,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | linear | `gdn` | 23 | 6,144 | 1,411,349,680 | 4.687197 | +0.317% | joint |
 | linear | `gla` | 23 | 6,144 | 1,411,207,816 | 4.642048 | -0.650% | joint |
 | linear | `kda` | 23 | 6,144 | 1,412,126,344 | 4.692443 | +0.429% | joint |
+| linear | `lightning` | 23 | 6,144 | 1,410,074,376 | 4.647452 | -0.534% | joint |
 | linear | `retnet` | 23 | 6,144 | 1,410,077,320 | 4.630060 | -0.906% | joint |
 | residual | `attnres` | 23 | 6,144 | 1,355,882,760 | 4.679857 | +0.160% | joint |
 | residual | `attnres_full_canon_abcd` | 23 | 6,144 | 1,357,154,568 | 4.695110 | +0.486% | joint |
@@ -41,6 +43,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | hybrid | `kda_hybrid` | 24 | 6,016 | 793,542,986 | 4.692309 | +0.426% | joint |
 | hybrid | `moba_hybrid` | 25 | 6,016 | 1,452,935,068 | 4.659989 | -0.266% | joint |
 | hybrid | `qsa_hybrid` | 24 | 5,760 | 1,405,174,202 | 4.691637 | +0.412% | burnin, joint |
+| hybrid | `sala` | 24 | 5,632 | 1,402,996,490 | 4.689025 | +0.356% | joint |
 | others | `canon_depth_lab` | 23 | 6,144 | 1,357,578,504 | 4.697832 | +0.544% | joint |
 | others | `dense` (SSSL) | 24 | 6,144 | 1,384,122,122 | 4.672398 | +0.000% | joint |
 | others | `gated_attention` | 21 | 6,272 | 1,306,658,420 | 4.641914 | -0.652% | joint |

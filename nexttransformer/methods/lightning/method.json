@@ -1,0 +1,12 @@
+{
+  "name": "lightning",
+  "family": "linear",
+  "title": "Lightning Attention",
+  "paper": {
+    "title": "MiniMax-01: Scaling Foundation Models with Lightning Attention",
+    "url": "https://arxiv.org/abs/2501.08313"
+  },
+  "options": {"block_size": 64},
+  "debug_options": {"block_size": 4},
+  "shell": {"layers": 24, "mlp_width": 6144, "window_pattern": "L"}
+}

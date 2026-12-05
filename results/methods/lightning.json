@@ -1,0 +1,26 @@
+{
+ "id": "lightning",
+ "name": "Lightning Attention · Lightning",
+ "family": "linear",
+ "tagline": "Softmax-free linear attention tiled into a within-block and a between-block part.",
+ "description": "The softmax-free linear attention of MiniMax-01 (NormAttention linearized to O = Norm(Q (K^T V))), divided exactly as the paper does: a within-block left product [(Q_t K_t^T) ⊙ M] V_t and a between-block right product Q_t (KV) over a running KV state (Algorithm 1). Q and K are RMS-normalized per head with RoPE and a 1/√d Q scale; a SiLU output gate is the paper's gating. The MiniMax hybrid ratio and MoE FFN are not reproduced.",
+ "paperTitle": "MiniMax-01: Scaling Foundation Models with Lightning Attention",
+ "paperUrl": "https://arxiv.org/abs/2501.08313",
+ "mechanism": [
+  "O = Norm((QK^T)V) linearized to O = Norm(Q(K^T V)); within-block left product plus between-block right product",
+  "Running KV state: KV ← KV + K_t^T V_t, O_inter = Q_t (KV), O_intra = [(Q_t K_t^T) ⊙ M] V_t",
+  "RMS-normalized Q/K with RoPE, 1/√d Q scale, and a SiLU output gate"
+ ],
+ "limitations": "The pure Lightning Attention channel mixer, not the MiniMax-01 hybrid ratio (one softmax block every eight) or its MoE FFN. RoPE is applied to the full head dimension (the paper uses half). No formal run: the cost proof passes the theoretical preflight, but the 49B-token protocol run has not been performed. Single-seed 2K-context results do not establish statistical superiority.",
+ "diagram": "state",
+ "blocks": 23,
+ "ffn": 6144,
+ "params": 1410074376,
+ "flops": 4.647451716,
+ "error": -0.5339144,
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/lightning/__init__.py",
+ "cohort": "reference-v1",
+ "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#linear-attention",
+ "costModel": "reference-aten-math-v2",
+ "order": 56
+}

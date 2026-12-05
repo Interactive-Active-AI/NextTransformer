@@ -1,0 +1,13 @@
+{
+  "name": "sala",
+  "family": "hybrid",
+  "title": "SALA (Sparse Attention and Linear Attention)",
+  "paper": {
+    "title": "MiniCPM-SALA: Hybridizing Sparse and Linear Attention for Efficient Long-Context Modeling",
+    "url": "https://arxiv.org/abs/2602.11761"
+  },
+  "options": {"block_size": 64, "n_init": 1, "n_local": 4, "n_topk": 4},
+  "debug_options": {"block_size": 4, "n_init": 1, "n_local": 1, "n_topk": 1},
+  "shell": {"layers": 24, "mlp_width": 6144, "window_pattern": "L"},
+  "layer_multiple": 4
+}
