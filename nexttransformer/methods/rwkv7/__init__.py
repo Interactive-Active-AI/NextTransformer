@@ -123,22 +123,25 @@ def chunked_wkv7(r, k_tilde, v, kappa_hat, a, gk, chunk_size):
     q, k, vc, al, be, g = (chunks(x) for x in (q, k, vc, al, be, g))
     g_cum = g.cumsum(-2)
 
-    causal = torch.tril(torch.ones(chunk_size, chunk_size, dtype=torch.bool, device=r.device))[None, None, None, :, :, None]
-    pair = (g_cum.unsqueeze(-2) - g_cum.unsqueeze(-3)).masked_fill(~causal, -math.inf).exp()
-    A_qk = (q.unsqueeze(-2) * k.unsqueeze(-3) * pair).sum(-1)      # [B,H,Nc,C,C]
-    A_qb = (q.unsqueeze(-2) * be.unsqueeze(-3) * pair).sum(-1)
+    # Intra-chunk pairwise decay as plain matmuls over the head channels (no [C,C,N] tensor).
+    # A_qk[i,j] = Σ_n q_i[n] k_j[n] exp(g_cum_i[n] − g_cum_j[n]) for j <= i, and the strict forms for
+    # the removal terms use exp(g_cum_i[n] − g_i[n] − g_cum_j[n]) for j < i.
+    q_hat = q * g_cum.exp()
+    k_hat = k * (-g_cum).exp()
+    b_hat = be * (-g_cum).exp()
+    a_hat = al * (g_cum - g).exp()
 
-    strict = torch.tril(torch.ones(chunk_size, chunk_size, dtype=torch.bool, device=r.device), diagonal=-1)[None, None, None, :, :, None]
-    pair2 = (g_cum.unsqueeze(-2) - g.unsqueeze(-2) - g_cum.unsqueeze(-3)).masked_fill(~strict, -math.inf).exp()
-    A_ak = (al.unsqueeze(-2) * k.unsqueeze(-3) * pair2).sum(-1)
-    A_ab = (al.unsqueeze(-2) * be.unsqueeze(-3) * pair2).sum(-1)
+    A_qk = torch.tril(q_hat @ k_hat.transpose(-1, -2))
+    A_qb = torch.tril(q_hat @ b_hat.transpose(-1, -2))
+    A_ak = torch.tril(a_hat @ k_hat.transpose(-1, -2), diagonal=-1)
+    A_ab = torch.tril(a_hat @ b_hat.transpose(-1, -2), diagonal=-1)
 
     eye = torch.eye(chunk_size, device=r.device, dtype=r.dtype)
-    M = eye - torch.tril(A_ab, diagonal=-1)   # unit lower-triangular
+    M = eye - A_ab                            # unit lower-triangular (diagonal is 0 on A_ab)
     A_ab_inv = torch.linalg.solve_triangular(M, eye.expand(*M.shape), upper=False, unitriangular=True)
 
     u = A_ab_inv @ (A_ak @ vc)                # [B,H,Nc,C,N]
-    w = A_ab_inv @ ((g_cum - g).exp() * al)
+    w = A_ab_inv @ a_hat
 
     S = r.new_zeros(b, h, n, n)
     out = r.new_zeros(b, h, nc, chunk_size, n)
