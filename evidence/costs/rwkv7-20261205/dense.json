@@ -21,7 +21,7 @@
   },
   "protocol_hash": "f8cd1b56fe75a6cf1fcc76aaa9ddd15c0ed054268071b67739a677476fd291dc",
   "formula_version": "reference-aten-math-v2",
-  "torch": "2.9.1",
+  "torch": "2.9.1+cu128",
   "parameters": 1384122122,
   "total_training_flops": 229657722492412734375,
   "flops_per_token": 4672398325.44785,
@@ -373,10 +373,10 @@
           "batch": 512,
           "optimizer": true,
           "formula": "reference-aten-math-v2",
-          "torch": "2.9.1",
+          "torch": "2.9.1+cu128",
           "fingerprint": "method-source-v1"
         },
-        "audit_seconds": 1.15409866720438,
+        "audit_seconds": 4.381353508999837,
         "source_files": [
           "nanochat/optim.py",
           "nexttransformer/models/backbone.py",
