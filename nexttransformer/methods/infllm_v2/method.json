@@ -1,0 +1,12 @@
+{
+  "name": "infllm_v2",
+  "family": "sparse",
+  "title": "InfLLM-v2",
+  "paper": {
+    "title": "InfLLM-V2: Dense-Sparse Switchable Attention for Seamless Short-to-Long Adaptation",
+    "url": "https://arxiv.org/abs/2509.24663"
+  },
+  "options": {"block_size": 64, "n_init": 1, "n_local": 4, "n_topk": 4},
+  "debug_options": {"block_size": 4, "n_init": 1, "n_local": 1, "n_topk": 1},
+  "shell": {"layers": 24, "mlp_width": 6144, "window_pattern": "L"}
+}
