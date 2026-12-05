@@ -99,8 +99,11 @@ gain. `elu_qknorm` additionally applies a parameter-free FP32 RMSNorm to q and k
 per-head-normalized removal key κ̂ = k⊙ξ, the replacement key k̃ = k⊙(1 + (a−1)⊙α), the value residual against the
 shared first-layer value precursor, the bonus `(r·(ρ⊙k̃))v` and the per-head readout norm (the paper's GroupNorm, eps =
 head size × 1e-5, the official 64e-5 at head size 64). The gate uses the paper's order `sigmoid(x^g W_g1) W_g2`. The
-state is a per-head N×N matrix kept in FP32 for BF16/FP16 input. There is no fused or chunked kernel: the recurrence is
-the exact per-token pure-PyTorch scan that the cost audit counts operator by operator. Adaptations to the shell: the
+state is a per-head N×N matrix kept in FP32 for BF16/FP16 input. The recurrence runs in the official
+block-parallel (chunked) DPLR form — pairwise decay, the Woodbury inverse of the rank-1 removal terms, and one
+state read/update per chunk, built from operators the cost ledger counts (cumsum, exp, matmul, triangular solve) —
+with the exact per-token scan kept as the equivalence reference (`chunk_size` 64 by default; 0 selects the reference).
+Adaptations to the shell: the
 parameter-free RMSNorm replaces the paper's LayerNorm pre-norms and `ln_out`, the learned residual/x0 coefficients,
 smear, backout and logit softcap are retained, and the shell's value embeddings are dropped (RWKV-7 has no Value
 Embedding interface). The official initialization (layer-dependent token-shift profiles, orthonormal low-rank

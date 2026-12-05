@@ -51,9 +51,11 @@ booster α, bonus multiplier ρ and per-head readout norm are the plugin's own p
 shell's parameter-free RMSNorm replaces the paper's per-layer LayerNorm pre-norms and final
 `ln_out`; the learned residual/x0 coefficients, smear, backout and logit softcap are retained as
 shared-shell features. RWKV-7 has no Value Embedding interface, so the shell's value embeddings
-are dropped and the value residual uses the first-layer value precursor instead. There is no
-fused, chunked or CUDA kernel: the recurrence is the exact per-token pure-PyTorch scan, counted
-operator by operator by the cost audit.
+are dropped and the value residual uses the first-layer value precursor instead. The recurrence runs
+in the official block-parallel (chunked) DPLR form — pairwise decay, the Woodbury inverse of the
+rank-1 removal terms, and one state read/update per chunk, built only from operators the cost ledger
+counts (cumsum, exp, matmul, triangular solve) — with the exact per-token scan kept as the equivalence
+reference. The `chunk_size` option selects the chunk length (64 by default; 0 selects the reference).
 
 ## Initialization
 

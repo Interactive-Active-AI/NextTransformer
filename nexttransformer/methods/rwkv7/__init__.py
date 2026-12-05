@@ -60,6 +60,98 @@ def head_norm(y, weight, bias, n, eps):
     return y * weight + bias
 
 
+def recurrent_wkv7(r, k_tilde, v, kappa_hat, a, gk):
+    """Per-token WKV7 recurrence (the reference). Inputs are FP32 ``[B, T, H, N]``; ``gk = log(w_t)``.
+
+    Returns the readouts ``[B, T, H, N]`` before the per-head norm, bonus and gate.
+    """
+    b, t, h, n = r.shape
+    decay = gk.exp()
+    state = r.new_zeros(b, h, n, n)
+    readouts = []
+    for i in range(t):
+        wt = decay[:, i]                # [b, h, n]
+        kkt = kappa_hat[:, i]
+        at = a[:, i]
+        kt = k_tilde[:, i]
+        vt = v[:, i]
+        rt = r[:, i]
+        state = (state * wt.unsqueeze(-2)
+                 - (state @ kkt.unsqueeze(-1)) * (at * kkt).unsqueeze(-2)
+                 + vt.unsqueeze(-1) * kt.unsqueeze(-2))
+        readouts.append(state @ rt.unsqueeze(-1))  # [b, h, n, 1]
+    return torch.stack(readouts, dim=1).squeeze(-1)   # [b, t, h, n]
+
+
+def chunked_wkv7(r, k_tilde, v, kappa_hat, a, gk, chunk_size):
+    """Chunked (block-parallel) form of the WKV7 recurrence, equivalent to the per-token scan.
+
+    Inputs are FP32 per-head tensors ``[B, T, H, N]``; ``gk = log(w_t)``. Returns the readouts
+    ``[B, T, H, N]`` (before the per-head norm, bonus and gate). The state update is
+
+        S_t = S_{t-1} exp(gk_t) - (S_{t-1} κ̂_t)(a_t ⊙ κ̂_t)^T + k̃_t v_t^T
+
+    which is a diagonal-plus-rank-1 (DPLR) recurrence. The chunked form (the official RWKV-7 /
+    FLA ``chunk_dplr_delta_rule``) computes, per chunk of ``chunk_size`` tokens, the intra-chunk
+    pairwise decay, the Woodbury (WY) inverse of the rank-1 removal terms, and one state read/update
+    per chunk. Every operator (cumsum, exp, matmul, triangular solve) is counted by the cost ledger.
+    """
+    b, t, h, n = r.shape
+    pad = -t % chunk_size
+    if pad:
+        pad6 = (0, 0, 0, 0, 0, pad)
+        r = F.pad(r, pad6)
+        k_tilde = F.pad(k_tilde, pad6)
+        v = F.pad(v, pad6)
+        kappa_hat = F.pad(kappa_hat, pad6)
+        a = F.pad(a, pad6)
+        gk = F.pad(gk, pad6)
+    tp = t + pad
+    nc = tp // chunk_size
+
+    # Head-major for the chunk algebra.
+    q = r.movedim(1, 2)                       # [B,H,T,N]
+    k = k_tilde.movedim(1, 2)
+    vc = v.movedim(1, 2)
+    al = (-kappa_hat).movedim(1, 2)           # removal "activation" = -κ̂
+    be = (a * kappa_hat).movedim(1, 2)        # removal "beta" = a ⊙ κ̂
+    g = gk.movedim(1, 2)
+
+    def chunks(x):
+        return x.unflatten(2, (nc, chunk_size))   # [B,H,Nc,C,N]
+
+    q, k, vc, al, be, g = (chunks(x) for x in (q, k, vc, al, be, g))
+    g_cum = g.cumsum(-2)
+
+    causal = torch.tril(torch.ones(chunk_size, chunk_size, dtype=torch.bool, device=r.device))[None, None, None, :, :, None]
+    pair = (g_cum.unsqueeze(-2) - g_cum.unsqueeze(-3)).masked_fill(~causal, -math.inf).exp()
+    A_qk = (q.unsqueeze(-2) * k.unsqueeze(-3) * pair).sum(-1)      # [B,H,Nc,C,C]
+    A_qb = (q.unsqueeze(-2) * be.unsqueeze(-3) * pair).sum(-1)
+
+    strict = torch.tril(torch.ones(chunk_size, chunk_size, dtype=torch.bool, device=r.device), diagonal=-1)[None, None, None, :, :, None]
+    pair2 = (g_cum.unsqueeze(-2) - g.unsqueeze(-2) - g_cum.unsqueeze(-3)).masked_fill(~strict, -math.inf).exp()
+    A_ak = (al.unsqueeze(-2) * k.unsqueeze(-3) * pair2).sum(-1)
+    A_ab = (al.unsqueeze(-2) * be.unsqueeze(-3) * pair2).sum(-1)
+
+    eye = torch.eye(chunk_size, device=r.device, dtype=r.dtype)
+    M = eye - torch.tril(A_ab, diagonal=-1)   # unit lower-triangular
+    A_ab_inv = torch.linalg.solve_triangular(M, eye.expand(*M.shape), upper=False, unitriangular=True)
+
+    u = A_ab_inv @ (A_ak @ vc)                # [B,H,Nc,C,N]
+    w = A_ab_inv @ ((g_cum - g).exp() * al)
+
+    S = r.new_zeros(b, h, n, n)
+    out = r.new_zeros(b, h, nc, chunk_size, n)
+    for ci in range(nc):
+        qi, ki, vi, ui, wi, bi = q[:, :, ci], k[:, :, ci], vc[:, :, ci], u[:, :, ci], w[:, :, ci], be[:, :, ci]
+        v2 = ui + wi @ S                       # [B,H,C,N]
+        out[:, :, ci] = (A_qk[:, :, ci] @ vi + A_qb[:, :, ci] @ v2 + (qi * g_cum[:, :, ci].exp()) @ S)
+        decay = (g_cum[:, :, ci, -1:, :] - g_cum[:, :, ci]).exp()
+        S = S * g_cum[:, :, ci, -1:, :].exp().transpose(-1, -2) + \
+            (ki * decay).transpose(-1, -2) @ vi + (bi * decay).transpose(-1, -2) @ v2
+    return out.reshape(b, h, tp, n)[:, :, :t].movedim(1, 2)   # [B,T,H,N]
+
+
 class RWKV7TimeMix(CausalSelfAttention):
     """One RWKV-7 time-mixing head group. Keeps the shell's linear layers.
 
@@ -140,32 +232,23 @@ class RWKV7TimeMix(CausalSelfAttention):
             nu = torch.sigmoid(self.v2(self.v1(xv)) + self.v0)
             v = vp + (v_first - vp) * nu
 
-        decay = torch.exp(-math.exp(-0.5) * torch.sigmoid(d_t.to(acc)))
+        gk = -math.exp(-0.5) * torch.sigmoid(d_t.to(acc))       # log(w_t)
         kappa = F.normalize((k * self.k_k).view(b, t, h, n), dim=-1, p=2.0).view(b, t, d)
         k_tilde = k * (1 + (a - 1) * self.k_a)
 
-        r, decay, kappa, k_tilde, a, v = (z.to(acc) for z in (r, decay, kappa, k_tilde, a, v))
+        r, gk, kappa, k_tilde, a, v = (z.to(acc) for z in (r, gk, kappa, k_tilde, a, v))
         r = r.view(b, t, h, n)
-        decay = decay.view(b, t, h, n)
+        gk = gk.view(b, t, h, n)
         kappa = kappa.view(b, t, h, n)
         k_tilde = k_tilde.view(b, t, h, n)
         a = a.view(b, t, h, n)
         v = v.view(b, t, h, n)
 
-        state = r.new_zeros(b, h, n, n)
-        readouts = []
-        for i in range(t):
-            wt = decay[:, i]                 # [b, h, n]
-            kkt = kappa[:, i]
-            at = a[:, i]
-            kt = k_tilde[:, i]
-            vt = v[:, i]
-            rt = r[:, i]
-            state = (state * wt.unsqueeze(-2)
-                     - (state @ kkt.unsqueeze(-1)) * (at * kkt).unsqueeze(-2)
-                     + vt.unsqueeze(-1) * kt.unsqueeze(-2))
-            readouts.append(state @ rt.unsqueeze(-1))  # [b, h, n, 1]
-        y = torch.stack(readouts, dim=1).squeeze(-1)   # [b, t, h, n]
+        chunk_size = c.option("chunk_size")
+        if chunk_size > 0:
+            y = chunked_wkv7(r, k_tilde, v, kappa, a, gk, chunk_size)
+        else:
+            y = recurrent_wkv7(r, k_tilde, v, kappa, a, gk)
 
         # Per-head readout LayerNorm (the paper's GroupNorm with eps = head size · 1e-5).
         y = head_norm(y.reshape(b * t, h, n), self.ln_x_w.view(h, n), self.ln_x_b.view(h, n),
@@ -174,7 +257,9 @@ class RWKV7TimeMix(CausalSelfAttention):
         y = (y + bonus) * g.to(acc).view(b, t, h, n)
         y = y.reshape(b, t, d).to(x.dtype)
         self.last_aux = x.new_zeros(())
-        self.last_stats = {"state_precision": str(acc), "sequence_length": t}
+        self.last_stats = {"state_precision": str(acc), "sequence_length": t,
+                           "recurrence": "chunked" if chunk_size > 0 else "per-token",
+                           "chunk_size": chunk_size}
         return self.c_proj(y)
 
 
@@ -286,5 +371,8 @@ def check(config):
         value = config.option(name)
         if type(value) is not int or value < 1:
             raise ValueError(f"{name} must be a positive integer")
+    chunk = config.option("chunk_size")
+    if type(chunk) is not int or chunk < 0 or chunk == 1:
+        raise ValueError("chunk_size must be 0 (per-token reference) or an integer >= 2 (chunked)")
     if config.head_dim < 2:
         raise ValueError("RWKV-7 needs a head dimension of at least 2 for its per-head normalization")

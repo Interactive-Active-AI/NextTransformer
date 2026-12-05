@@ -182,6 +182,56 @@ def test_official_recurrence_equivalence():
     torch.testing.assert_close(mine, official, atol=1e-12, rtol=1e-12)
 
 
+@pytest.mark.parametrize("length,chunk", [(1, 4), (2, 4), (5, 4), (7, 4), (12, 4), (13, 8), (20, 16), (24, 5)])
+def test_chunked_matches_per_token_outputs(length, chunk):
+    """The chunked (block-parallel) path equals the per-token reference, including non-multiple lengths."""
+    b, h, n = 2, 3, 8
+    torch.manual_seed(0)
+    r = torch.randn(b, length, h, n, dtype=torch.float64)
+    k_tilde = torch.randn(b, length, h, n, dtype=torch.float64)
+    v = torch.randn(b, length, h, n, dtype=torch.float64)
+    kappa = F.normalize(torch.randn(b, length, h, n, dtype=torch.float64), dim=-1)
+    a = torch.rand(b, length, h, n, dtype=torch.float64)
+    gk = (torch.rand(b, length, h, n, dtype=torch.float64) * 0.4 + 0.6).log()
+    expected = rwkv7.recurrent_wkv7(r, k_tilde, v, kappa, a, gk)
+    actual = rwkv7.chunked_wkv7(r, k_tilde, v, kappa, a, gk, chunk)
+    torch.testing.assert_close(actual, expected, atol=1e-10, rtol=1e-10)
+
+
+@pytest.mark.parametrize("length,chunk", [(9, 4), (10, 8)])
+def test_chunked_matches_per_token_gradients(length, chunk):
+    """Gradients of the chunked path match the per-token reference w.r.t. inputs and parameters."""
+    b, h, n = 2, 2, 8
+    torch.manual_seed(1)
+    r = torch.randn(b, length, h, n, dtype=torch.float64, requires_grad=True)
+    k_tilde = torch.randn(b, length, h, n, dtype=torch.float64, requires_grad=True)
+    v = torch.randn(b, length, h, n, dtype=torch.float64, requires_grad=True)
+    kappa = F.normalize(torch.randn(b, length, h, n, dtype=torch.float64), dim=-1).requires_grad_(True)
+    a = torch.rand(b, length, h, n, dtype=torch.float64, requires_grad=True)
+    gk = (torch.rand(b, length, h, n, dtype=torch.float64) * 0.4 + 0.6).log().requires_grad_(True)
+
+    probe = torch.randn(b, length, h, n, dtype=torch.float64)
+    for fn in (rwkv7.recurrent_wkv7, lambda *x: rwkv7.chunked_wkv7(*x, chunk)):
+        out = fn(r, k_tilde, v, kappa, a, gk)
+        g = torch.autograd.grad((out * probe).sum(), (r, k_tilde, v, kappa, a, gk))
+        if fn is rwkv7.recurrent_wkv7:
+            g_ref = g
+        else:
+            g_chunk = g
+    for got, want in zip(g_chunk, g_ref):
+        torch.testing.assert_close(got, want, atol=1e-8, rtol=1e-8)
+
+
+def test_chunked_and_per_token_paths_agree_through_the_mixer():
+    """The mixer's forward is identical for chunk_size=0 (reference) and a chunked config."""
+    config = debug_config("rwkv7")
+    ref = build_model(replace(config, options=dict(config.options, chunk_size=0)))
+    chunked = build_model(config)  # debug chunk_size=4
+    chunked.load_state_dict(ref.state_dict())
+    tokens = torch.randint(config.vocab_size, (2, config.sequence_len))
+    torch.testing.assert_close(ref(tokens), chunked(tokens), atol=1e-4, rtol=1e-4)
+
+
 def test_shell_contract_parameter_names_and_no_value_embeddings():
     config = debug_config("rwkv7")
     model = build_model(config)

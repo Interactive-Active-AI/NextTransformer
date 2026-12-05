@@ -10,13 +10,15 @@
     "w_rank": 96,
     "a_rank": 96,
     "v_rank": 64,
-    "g_rank": 192
+    "g_rank": 192,
+    "chunk_size": 64
   },
   "debug_options": {
     "w_rank": 8,
     "a_rank": 8,
     "v_rank": 8,
-    "g_rank": 8
+    "g_rank": 8,
+    "chunk_size": 4
   },
   "shell": {"layers": 24, "mlp_width": 6144, "window_pattern": "L"},
   "layer_multiple": 1
