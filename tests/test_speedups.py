@@ -836,3 +836,83 @@ def test_hyper_connection_install_covers_mhc_and_hc(tmp_path):
                              cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
                              env={**os.environ, "CUBLAS_WORKSPACE_CONFIG": ":4096:8"})
         assert run.returncode == 0, run.stderr[-3000:]
+
+
+def test_hyper_connection_probes_prewarm_and_oom_fallback(monkeypatch):
+    """Forward pre-warms backward probes before activation peaks, and probe OOM falls back bitwise."""
+    from nexttransformer.runtime.speedups import hyper as H
+
+    caches = (H._PRE_FWD_SEQ, H._K1_CANON0, H._RES_TRANS_OK,
+              H._HC_FWD_SIMT, H._HC_BWD_SIMT, H._HC_BWD_TRANS_OK)
+    saved = [dict(c) for c in caches]
+    b, t, n, d = 2, 16, 4, 256
+    m = b * t
+    dev = torch.device("cuda", torch.cuda.current_device())
+    key = (m, n, d, dev)
+
+    torch.manual_seed(91)
+    streams = torch.randn(b, t, n, d, device=dev, dtype=torch.bfloat16, requires_grad=True)
+    pre = torch.randn(b, t, n, device=dev, dtype=torch.float32, requires_grad=True)
+    res = torch.randn(b, t, n, n, device=dev, dtype=torch.float32, requires_grad=True)
+    alpha = torch.randn(b, t, n, n + 1, device=dev, dtype=torch.float32, requires_grad=True)
+    gh = torch.randn(b, t, d, device=dev, dtype=torch.bfloat16)
+    gm = torch.randn(b, t, n, d, device=dev, dtype=torch.bfloat16)
+
+    def mhc_eager(s, p, r):
+        return (torch.einsum("btj,btjd->btd", p.to(s.dtype), s),
+                torch.einsum("btij,btjd->btid", r.to(s.dtype), s))
+
+    def hc_eager(s, a):
+        mixed = torch.einsum("btjk,btjd->btkd", a.to(s.dtype), s)
+        return mixed[:, :, 0], mixed[:, :, 1:]
+
+    try:
+        # 1. Pre-warm check: backward probe caches are populated during forward, before backward runs.
+        for c in caches:
+            c.clear()
+        H.MhcReadMix.apply(streams, pre, res)
+        assert key in H._PRE_FWD_SEQ and key in H._RES_TRANS_OK and key in H._K1_CANON0
+        H.HcReadMix.apply(streams, alpha)
+        assert key in H._HC_FWD_SIMT and key in H._HC_BWD_SIMT
+        if not H._HC_BWD_SIMT[key]:
+            assert key in H._HC_BWD_TRANS_OK
+
+        # 2. OOM fallback check: probe OOM caches safe fallback values without crashing and stays bit-exact.
+        for c in caches:
+            c.clear()
+        orig_wide = H._wide_bf16
+        orig_zeros = torch.zeros
+        def oom_wide(*args, **kwargs):
+            raise torch.cuda.OutOfMemoryError("simulated probe OOM")
+        def oom_zeros(shape, *args, **kwargs):
+            if shape == (m, n, 1):
+                raise torch.cuda.OutOfMemoryError("simulated k1 probe OOM")
+            return orig_zeros(shape, *args, **kwargs)
+
+        monkeypatch.setattr(H, "_wide_bf16", oom_wide)
+        monkeypatch.setattr(torch, "zeros", oom_zeros)
+        h_mhc, mix_mhc = H.MhcReadMix.apply(streams, pre, res)
+        h_hc, mix_hc = H.HcReadMix.apply(streams, alpha)
+        monkeypatch.setattr(H, "_wide_bf16", orig_wide)
+        monkeypatch.setattr(torch, "zeros", orig_zeros)
+
+        assert H._PRE_FWD_SEQ[key] is False
+        assert H._K1_CANON0[key] is None
+        assert H._HC_FWD_SIMT[key] is False
+        assert H._HC_BWD_SIMT[key] is False
+
+        g_mhc_fused = torch.autograd.grad((h_mhc, mix_mhc), (streams, pre, res), (gh, gm))
+        e_h, e_mix = mhc_eager(streams, pre, res)
+        g_mhc_eager = torch.autograd.grad((e_h, e_mix), (streams, pre, res), (gh, gm))
+        for a, b_ in zip((e_h, e_mix, *g_mhc_eager), (h_mhc, mix_mhc, *g_mhc_fused)):
+            identical(a, b_)
+
+        g_hc_fused = torch.autograd.grad((h_hc, mix_hc), (streams, alpha), (gh, gm))
+        e_h2, e_mix2 = hc_eager(streams, alpha)
+        g_hc_eager = torch.autograd.grad((e_h2, e_mix2), (streams, alpha), (gh, gm))
+        for a, b_ in zip((e_h2, e_mix2, *g_hc_eager), (h_hc, mix_hc, *g_hc_fused)):
+            identical(a, b_)
+    finally:
+        for c, s in zip(caches, saved):
+            c.clear()
+            c.update(s)
