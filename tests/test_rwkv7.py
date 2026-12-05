@@ -1,0 +1,255 @@
+"""RWKV-7 WKV7 time mixing: equation oracle, gradients, official equivalence, shell contract, cost."""
+import math
+from dataclasses import replace
+
+import pytest
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+import nexttransformer.methods.rwkv7 as rwkv7
+from nexttransformer.models.config import candidate_config, debug_config
+from nexttransformer.models.lm import build_model
+from nexttransformer.models.registry import FAMILY, METHODS, PLUGIN_METHODS
+from nexttransformer.protocol.compute import audit_graph
+from nexttransformer.training.optimizer import parameter_groups
+
+
+@pytest.fixture(autouse=True)
+def reproducible():
+    torch.manual_seed(42)
+    torch.set_num_threads(1)
+
+
+# --------------------------------------------------------------------------- #
+# Independent reference, written straight from the paper's equations (Eqs 3-22).
+# --------------------------------------------------------------------------- #
+def _shift(x, mu):
+    x_prev = F.pad(x[:, :-1], (0, 0, 1, 0))
+    return x + mu.to(x.dtype) * (x_prev - x)
+
+
+def reference_time_mix(x, attn, v_first=None):
+    """Loop-per-token RWKV-7 time mixing, independent of the plugin's forward.
+
+    Recomputes token shift, projections, decay, keys, the value residual, the matrix
+    recurrence (via einsum, directly from Eq. 17), the per-head readout norm, the bonus
+    and the output, using only the raw parameter tensors of ``attn``.
+    """
+    b, t, d = x.shape
+    h, n = attn.n_head, attn.head_dim
+    acc = x.dtype if x.dtype in (torch.float64, torch.float32) else torch.float32
+
+    xr = _shift(x, attn.mu_r)
+    xw = _shift(x, attn.mu_w)
+    xk = _shift(x, attn.mu_k)
+    xv = _shift(x, attn.mu_v)
+    xa = _shift(x, attn.mu_a)
+    xg = _shift(x, attn.mu_g)
+
+    r = F.linear(xr, attn.c_q.weight.to(xr.dtype))
+    d_t = F.linear(torch.tanh(F.linear(xw, attn.w1.weight.to(xw.dtype))),
+                   attn.w2.weight.to(xw.dtype)) + attn.w0
+    k = F.linear(xk, attn.c_k.weight.to(xk.dtype))
+    vp = F.linear(xv, attn.c_v.weight.to(xv.dtype))
+    a = torch.sigmoid(F.linear(F.linear(xa, attn.a1.weight.to(xa.dtype)),
+                               attn.a2.weight.to(xa.dtype)) + attn.a0)
+    g = F.linear(torch.sigmoid(F.linear(xg, attn.g1.weight.to(xg.dtype))),
+                 attn.g2.weight.to(xg.dtype))
+
+    if attn.layer == 0:
+        v = vp
+    else:
+        nu = torch.sigmoid(F.linear(F.linear(xv, attn.v1.weight.to(xv.dtype)),
+                                    attn.v2.weight.to(xv.dtype)) + attn.v0)
+        v = vp + (v_first - vp) * nu
+
+    decay = torch.exp(-math.exp(-0.5) * torch.sigmoid(d_t.to(acc)))
+    kk = F.normalize((k * attn.k_k).view(b, t, h, n), dim=-1, p=2.0).view(b, t, d)
+    k_tilde = k * (1 + (a - 1) * attn.k_a)
+
+    r = r.view(b, t, h, n).to(acc)
+    decay = decay.view(b, t, h, n)
+    kk = kk.view(b, t, h, n)
+    k_tilde = k_tilde.view(b, t, h, n)
+    a = a.view(b, t, h, n)
+    v = v.view(b, t, h, n)
+
+    # Eq. 17: S_t = S_{t-1} diag(w_t) - (S_{t-1} κ̂_t) ⊗ (a_t ⊙ κ̂_t) + v_t ⊗ k̃_t.
+    S = torch.zeros(b, h, n, n, dtype=acc, device=x.device)
+    ys = []
+    for i in range(t):
+        S = (S * decay[:, i].unsqueeze(-2)
+             - torch.einsum('bhn,bhm->bhnm', torch.einsum('bhnm,bhm->bhn', S, kk[:, i]),
+                            a[:, i] * kk[:, i])
+             + torch.einsum('bhn,bhm->bhnm', v[:, i], k_tilde[:, i]))
+        ys.append(torch.einsum('bhnm,bhm->bhn', S, r[:, i]))
+    y = torch.stack(ys, dim=1)  # [b, t, h, n]
+
+    yh = y.reshape(b * t, h, n)
+    centered = yh - yh.mean(dim=-1, keepdim=True)
+    yh = centered * torch.rsqrt(centered.square().mean(dim=-1, keepdim=True) + n * rwkv7.LN_EPS)
+    yh = yh * attn.ln_x_w.view(h, n) + attn.ln_x_b.view(h, n)
+    y = yh.view(b, t, h, n)
+    bonus = (r * k_tilde * attn.r_k.to(acc)).sum(dim=-1, keepdim=True) * v
+    y = (y + bonus) * g.to(acc).view(b, t, h, n)
+    return F.linear(y.reshape(b, t, d).to(x.dtype), attn.c_proj.weight.to(x.dtype))
+
+
+def _attn(model, layer, double=True):
+    attn = model.transformer.h[layer].attn
+    if double:
+        attn = attn.double()
+        for p in attn.parameters():
+            with torch.no_grad():
+                p.normal_(std=0.1)
+    return attn
+
+
+@pytest.mark.parametrize("length", [1, 2, 5, 12])
+@pytest.mark.parametrize("layer", [0, 1])
+def test_mixer_matches_equation_oracle_forward_and_gradients(length, layer):
+    config = debug_config("rwkv7")
+    model = build_model(config)
+    attn = _attn(model, layer)
+    b, d = 3, config.width
+    x = torch.randn(b, length, d, dtype=torch.float64, requires_grad=True)
+    v_first = None
+    if layer > 0:
+        v_first = torch.randn(b, length, d, dtype=torch.float64, requires_grad=True)
+
+    actual = attn(x, None, None, None, None, v_first=v_first)
+    expected = reference_time_mix(x, attn, v_first=v_first)
+    torch.testing.assert_close(actual, expected, atol=1e-10, rtol=1e-10)
+
+    probe = torch.randn_like(actual)
+    inputs = [x] + ([] if v_first is None else [v_first])
+    params = list(attn.parameters())
+    ga = torch.autograd.grad((actual * probe).sum(), inputs + params, allow_unused=True)
+    ge = torch.autograd.grad((expected * probe).sum(), inputs + params, allow_unused=True)
+    for got, want in zip(ga, ge):
+        if got is None or want is None:
+            assert got is None and want is None
+        else:
+            torch.testing.assert_close(got, want, atol=1e-9, rtol=1e-9)
+
+
+def test_mixer_is_causal_and_rows_are_isolated():
+    config = debug_config("rwkv7")
+    model = build_model(config)
+    attn = _attn(model, 0)
+    b, d, t = 2, config.width, 8
+    x = torch.randn(b, t, d, dtype=torch.float64)
+    cut = 4
+    changed = x.clone()
+    changed[0, cut:] += 1.0
+    changed[1] += 1.0
+    out = attn(x, None, None, None, None, v_first=None)
+    out_changed = attn(changed, None, None, None, None, v_first=None)
+    torch.testing.assert_close(out[0, :cut], out_changed[0, :cut], atol=1e-10, rtol=1e-10)
+
+
+def test_official_recurrence_equivalence():
+    """The official state update (RWKV-v7/rwkv_v7_numpy.py) copied in, versus the plugin's form."""
+    b, t, h, n = 2, 7, 3, 24
+    torch.manual_seed(0)
+    r = torch.randn(b, t, h, n, dtype=torch.float64)
+    decay = torch.rand(b, t, h, n, dtype=torch.float64) * 0.4 + 0.6  # in (0.6, 1)
+    kk = F.normalize(torch.randn(b, t, h, n, dtype=torch.float64), dim=-1)
+    a = torch.rand(b, t, h, n, dtype=torch.float64)
+    k_tilde = torch.randn(b, t, h, n, dtype=torch.float64)
+    v = torch.randn(b, t, h, n, dtype=torch.float64)
+
+    # Official recurrence, verbatim structure (`.mT` on [..., N, 1] per-head vectors).
+    S = torch.zeros(b, h, n, n, dtype=torch.float64)
+    official = []
+    for i in range(t):
+        S = (S * decay[:, i].view(b, h, n, 1).mT
+             - (S @ kk[:, i].view(b, h, n, 1)) * (kk[:, i] * a[:, i]).view(b, h, n, 1).mT
+             + v[:, i].view(b, h, n, 1) * k_tilde[:, i].view(b, h, n, 1).mT)
+        official.append((S @ r[:, i].view(b, h, n, 1)).squeeze(-1))
+    official = torch.stack(official, 1)
+
+    # The plugin's recurrence (nexttransformer/methods/rwkv7), unsqueeze form.
+    S2 = torch.zeros(b, h, n, n, dtype=torch.float64)
+    mine = []
+    for i in range(t):
+        S2 = (S2 * decay[:, i].unsqueeze(-2)
+              - (S2 @ kk[:, i].unsqueeze(-1)) * (a[:, i] * kk[:, i]).unsqueeze(-2)
+              + v[:, i].unsqueeze(-1) * k_tilde[:, i].unsqueeze(-2))
+        mine.append((S2 @ r[:, i].unsqueeze(-1)).squeeze(-1))
+    mine = torch.stack(mine, 1)
+    torch.testing.assert_close(mine, official, atol=1e-12, rtol=1e-12)
+
+
+def test_shell_contract_parameter_names_and_no_value_embeddings():
+    config = debug_config("rwkv7")
+    model = build_model(config)
+    assert isinstance(model, rwkv7.RWKV7LM)
+    assert len(model.value_embeds) == 0
+    block = model.transformer.h[0]
+    for part, names in (("attn", ("c_q", "c_k", "c_v", "c_proj")), ("mlp", ("c_fc", "c_proj"))):
+        module = getattr(block, part)
+        for name in names:
+            assert isinstance(getattr(module, name), nn.Linear), name
+    assert block.attn.ve_gate is None
+    assert {"mu_r", "mu_w", "mu_k", "mu_v", "mu_a", "mu_g", "w0", "a0", "k_k", "k_a", "r_k",
+            "ln_x_w", "ln_x_b"} <= set(dict(block.attn.named_parameters()))
+    assert {"mu_k"} <= set(dict(block.mlp.named_parameters()))
+    # The value residual exists only from the second layer onward (paper, Eq. 10).
+    assert "v0" not in dict(block.attn.named_parameters())
+    assert {"v0", "v1.weight", "v2.weight"} <= set(dict(model.transformer.h[1].attn.named_parameters()))
+
+
+def test_every_trainable_parameter_receives_a_gradient():
+    config = debug_config("rwkv7")
+    model = build_model(config)
+    model.train()
+    model.set_training_stage(0)
+    # Break the zero-initialized output projections and low-rank down projections so that
+    # every branch is live (the official init zeroes them, which defers their first gradient).
+    with torch.no_grad():
+        for p in model.parameters():
+            if p.requires_grad and p.dim() >= 1:
+                p.normal_(std=0.05)
+    tokens = torch.randint(config.vocab_size, (2, config.sequence_len))
+    loss = model(tokens, tokens)
+    assert torch.isfinite(loss)
+    loss.backward()
+    trainable = [name for name, p in model.named_parameters() if p.requires_grad]
+    assert trainable  # the method has trainable parameters
+    assert "transformer.h.0.attn.v0" not in trainable  # first layer has no value residual
+    for name, parameter in model.named_parameters():
+        if not parameter.requires_grad:
+            continue
+        assert parameter.grad is not None, name
+        assert torch.isfinite(parameter.grad).all(), name
+        assert parameter.grad.abs().sum() > 0, name
+    # The optimizer assigns exactly one owner to every trainable parameter.
+    groups = parameter_groups(model)
+    names = [name for group in groups for name in group["parameter_names"]]
+    assert len(names) == len(set(names))
+
+
+def test_check_rejects_invalid_options():
+    for name in ("w_rank", "a_rank", "v_rank", "g_rank"):
+        for value in (0, -1, True, 1.5):
+            with pytest.raises(ValueError, match=name):
+                replace(candidate_config("rwkv7"), options={name: value})
+
+
+def test_registered_with_linear_family_and_options():
+    assert "rwkv7" in METHODS and "rwkv7" in PLUGIN_METHODS
+    assert FAMILY["rwkv7"] == "linear"
+    config = candidate_config("rwkv7")
+    assert config.option("w_rank") == 96 and config.option("g_rank") == 192
+    assert config.option("v_rank") == 64
+
+
+def test_cost_audit_counts_every_operator_and_no_unknown():
+    config = debug_config("rwkv7")
+    actual = audit_graph(config)
+    assert not actual["unknown"], actual["unknown"]
+    # The recurrence is linear in time: an audited forward/backward is strictly positive.
+    for phase in ("forward", "backward", "optimizer"):
+        assert actual["phases"][phase] > 0
