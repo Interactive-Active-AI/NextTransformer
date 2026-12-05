@@ -1,0 +1,26 @@
+{
+ "id": "infllm_v2",
+ "name": "InfLLM-v2 · Dense-Sparse Switchable Attention",
+ "family": "sparse",
+ "tagline": "Reuse the dense Q/K/V projections; attend to init, local and top-k blocks.",
+ "description": "The dense-sparse switchable attention of InfLLM-v2: it reuses the Dense baseline's Q/K/V projections with no added parameters and, for long inputs, restricts each query token to init memory blocks + recent local blocks + top-k blocks scored by a parameter-free mean-pooled-key compression, followed by ordinary causal softmax over the gathered tokens. When the selection covers the whole context it equals the shell's dense attention exactly.",
+ "paperTitle": "InfLLM-V2: Dense-Sparse Switchable Attention for Seamless Short-to-Long Adaptation",
+ "paperUrl": "https://arxiv.org/abs/2509.24663",
+ "mechanism": [
+  "I(i) = I_init ∪ I_local(i) ∪ I_topk(i) block selection from a mean-pooled-key causal softmax score",
+  "Zero added parameters: the sparse path reuses the dense Q/K/V projections and value-embedding gate",
+  "Gathered causal softmax over the selected tokens; dense attention is the limit when all blocks are selected"
+ ],
+ "limitations": "Research-mode cost accounting: the ledger's exact attention-edge rule is hardcoded to the built-in sparse methods, so this top-k block selection is billed by the generic matrix operators at their actual gathered sizes, not the edge-exact rule; the method is not admitted for a formal run. MHA (group size 1) instead of GQA-16, and a single-stage non-overlapping compression instead of the paper's three-stage coarse-to-fine compression. The block budget is scaled to the 2,048-token context.",
+ "diagram": "sparse",
+ "blocks": 23,
+ "ffn": 6144,
+ "params": 1355810568,
+ "flops": 4.629758287,
+ "error": -0.9125942,
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/infllm_v2/__init__.py",
+ "cohort": "reference-v1",
+ "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#sparse-attention",
+ "costModel": "reference-aten-math-v2",
+ "order": 58
+}
