@@ -87,11 +87,33 @@ accompany the code.
 | `retnet` | [RetNet](https://arxiv.org/abs/2307.08621) | Fixed head-specific decay, rotary positions, retention update, output gate. The published GroupNorm is replaced with the native per-head RMSNorm. |
 | `elu_qknorm` (ELU-Norm) | [Linear Transformer](https://arxiv.org/abs/2006.16236) | Per-head RMSNorm and a fixed scale of 8 precede the positive feature map. The output uses per-head RMSNorm on the accumulated state readout. |
 | `gdn` | [Gated DeltaNet](https://arxiv.org/abs/2412.06464) | `S ← α(I − βkkᵀ)S + βkvᵀ`; scalar per-head decay before the delta update; output RMSNorm × gain × SiLU gate. K/V dimension 128. |
+| `rwkv7` | [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456) | `S ← S diag(w) − (S κ̂) ⊗ (a ⊙ κ̂) + v ⊗ k̃`; token shift, vector-valued in-context learning rate, decoupled removal/replacement keys, shared first-layer value residual, bonus and per-head readout norm. Plugin `nexttransformer/methods/rwkv7`. |
 
 `elu_norm` follows the NormAttention idea: remove the denominator and apply a per-head output RMSNorm with a learned
 gain. `elu_qknorm` additionally applies a parameter-free FP32 RMSNorm to q and k **before** φ and multiplies by a fixed
 τ = 8, chosen from an earlier pilot's stable scales, related to pre-kernel normalization in
 [ReBased](https://arxiv.org/abs/2402.10644) without its learned affine map or quadratic kernel.
+
+`rwkv7` implements the RWKV-7 time mixing with the paper's exact token shift, channel-wise decay
+`w_t = exp(−exp(−0.5)·sigmoid(tanh(x^w W_w1) W_w2 + λ_w))`, the sigmoid-gated in-context learning rate `a_t`, the
+per-head-normalized removal key κ̂ = k⊙ξ, the replacement key k̃ = k⊙(1 + (a−1)⊙α), the value residual against the
+shared first-layer value precursor, the bonus `(r·(ρ⊙k̃))v` and the per-head readout norm (the paper's GroupNorm, eps =
+head size × 1e-5, the official 64e-5 at head size 64). The gate uses the paper's order `sigmoid(x^g W_g1) W_g2`. The
+state is a per-head N×N matrix kept in FP32 for BF16/FP16 input. The recurrence runs in the official
+block-parallel (chunked) DPLR form — pairwise decay, the Woodbury inverse of the rank-1 removal terms, and one
+state read/update per chunk, built from operators the cost ledger counts (cumsum, exp, matmul, triangular solve) —
+with the exact per-token scan kept as the equivalence reference (`chunk_size` 64 by default; 0 selects the reference).
+The chunked ledger accounting is a few percent cheaper per token than the per-token scan: the chunked forward is
+slightly more expensive (the C×C / N×C matmuls and the triangular solve), but the chunked backward is ~10% cheaper,
+because the per-token scan's backward re-runs the full N×N elementwise outer-product update at every one of the 2,048
+positions, whereas the chunked backward differentiates a fixed set of batched matmuls and one triangular solve per
+chunk. The ledger charges each path the arithmetic it actually runs, so this is the block-parallel algebra's real
+FLOP reduction, not a miscount; it is why calibration admitted 23 layers (up from 21) at a slightly smaller FFN (6144
+vs 6272) within the same budget. Adaptations to the shell: the
+parameter-free RMSNorm replaces the paper's LayerNorm pre-norms and `ln_out`, the learned residual/x0 coefficients,
+smear, backout and logit softcap are retained, and the shell's value embeddings are dropped (RWKV-7 has no Value
+Embedding interface). The official initialization (layer-dependent token-shift profiles, orthonormal low-rank
+up-projections with zero down-projections, ξ/α/ρ biases) is reproduced in the plugin's `init` hook.
 
 ## Full-attention Dense and Residual family
 
