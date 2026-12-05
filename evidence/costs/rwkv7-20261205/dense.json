@@ -376,7 +376,7 @@
           "torch": "2.9.1",
           "fingerprint": "method-source-v1"
         },
-        "audit_seconds": 1.13639000011608,
+        "audit_seconds": 1.1491520418785512,
         "source_files": [
           "nanochat/optim.py",
           "nexttransformer/models/backbone.py",
