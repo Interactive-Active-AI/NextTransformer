@@ -561,3 +561,358 @@ def test_depth_attention_install_covers_builtin_and_plugins(tmp_path):
                              cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
                              env={**os.environ, "CUBLAS_WORKSPACE_CONFIG": ":4096:8"})
         assert run.returncode == 0, run.stderr[-3000:]
+
+
+@pytest.mark.parametrize("n", [2, 4, 8])
+@pytest.mark.parametrize("iterations", [1, 5, 20])
+@pytest.mark.parametrize("scale", [1e-3, 1., 10., 30.])
+def test_sinkhorn_knopp(n, iterations, scale):
+    from nexttransformer.models.residual import sinkhorn_knopp
+    from nexttransformer.runtime.speedups import hyper as H
+    torch.manual_seed(n * 100 + iterations * 7)
+    x = (torch.randn(2, 64, n, n, device="cuda", dtype=torch.float32) * scale).requires_grad_()
+    g = torch.randn_like(x)
+    eager = grads(lambda t: sinkhorn_knopp(t, iterations), x, upstream=g)
+    fused = grads(lambda t: H.SinkhornKnopp.apply(t, iterations), x, upstream=g)
+    for a, b in zip(eager, fused): identical(a, b)
+
+
+@pytest.mark.parametrize("n", [2, 4, 8])
+def test_sinkhorn_knopp_extreme_logit_spread(n):
+    """Column/row logit spreads > 104 must match log-domain eager bit for bit without NaN or underflow."""
+    from nexttransformer.models.residual import sinkhorn_knopp
+    from nexttransformer.runtime.speedups import hyper as H
+    torch.manual_seed(77 + n)
+    x = torch.randn(4, 32, n, n, device="cuda", dtype=torch.float32) * 140.
+    x[:, :, 0, :] += 200.
+    x = x.requires_grad_()
+    g = torch.randn_like(x)
+    eager = grads(lambda t: sinkhorn_knopp(t, 20), x, upstream=g)
+    fused = grads(lambda t: H.SinkhornKnopp.apply(t, 20), x, upstream=g)
+    for a, b in zip(eager, fused):
+        assert torch.isfinite(a).all()
+        identical(a, b)
+
+
+@pytest.mark.parametrize("n", [2, 4, 8])
+@pytest.mark.parametrize("d", [256, 768, 1024, 1536])
+@pytest.mark.parametrize("transposed", [False, True])
+def test_hyper_write(n, d, transposed):
+    from nexttransformer.models.residual import HyperConnection
+    from nexttransformer.runtime.speedups import hyper as H
+    torch.manual_seed(n * 13 + d)
+    b, t = 2, 64
+    scale = torch.exp2(torch.randint(-10, 11, (b, t, n, d), device="cuda").float())
+    res_base = (torch.randn(b, t, n, d, device="cuda") * scale).bfloat16()
+    if transposed:
+        res = res_base.view(b * t, n, d).transpose(1, 2).contiguous().transpose(1, 2).view(b, t, n, d).detach().requires_grad_()
+    else:
+        res = res_base.detach().requires_grad_()
+    out = (torch.randn(b, t, d, device="cuda") * scale[:, :, 0, :]).bfloat16().requires_grad_()
+    w = (torch.randn(b, t, n, device="cuda") * torch.exp2(torch.randint(-6, 7, (b, t, n), device="cuda").float())).float().requires_grad_()
+    g = (torch.randn(b, t, n, d, device="cuda") * scale).bfloat16()
+    eager = grads(HyperConnection.write, res, out, w, upstream=g)
+    fused = grads(H.HyperWrite.apply, res, out, w, upstream=g)
+    for a, b_ in zip(eager, fused): identical(a, b_)
+
+
+@pytest.mark.parametrize("n,d,iterations,scale", [
+    (2, 256, 5, 1.), (4, 256, 20, 1e-3), (4, 768, 20, 1.), (4, 1024, 5, 10.),
+    (4, 1536, 20, 1.), (4, 1536, 20, 30.), (8, 256, 5, 1.), (8, 768, 20, 1.),
+])
+def test_manifold_hyper_connection_read_write(n, d, iterations, scale):
+    from nexttransformer.models.residual import ManifoldHyperConnection
+    from nexttransformer.runtime.speedups import patches
+    torch.manual_seed(n * 31 + d + iterations)
+    b, t = 2, 64
+    mod = ManifoldHyperConnection(d, n, 0, 0.01, iterations).cuda().train()
+    mod.reset_parameters()
+    with torch.no_grad():
+        mod.projection.normal_(0, 0.05)
+        mod.bias.normal_(0, 0.5)
+        mod.gates.fill_(0.25)
+    streams = (torch.randn(b, t, n, d, device="cuda") * scale).bfloat16().requires_grad_()
+    branch_w = (torch.randn(d, d, device="cuda") * 0.02).bfloat16()
+    up = torch.randn_like(streams)
+
+    def run(read_fn, write_fn):
+        mod.zero_grad(set_to_none=True); streams.grad = None
+        h, mixed, post = read_fn(mod, streams)
+        out = h @ branch_w
+        y = write_fn(mixed, out, post)
+        y.backward(up)
+        return [y.detach().clone(), streams.grad.clone(), *(p.grad.clone() for p in mod.parameters())]
+
+    eager = run(ManifoldHyperConnection.read, ManifoldHyperConnection.write)
+    saved_maps = ManifoldHyperConnection.maps
+    try:
+        ManifoldHyperConnection.maps = patches.fast_mhc_maps
+        fused = run(patches.fast_mhc_read, patches.fast_hc_write)
+    finally:
+        ManifoldHyperConnection.maps = saved_maps
+    for a, b_ in zip(eager, fused): identical(a, b_)
+
+
+@pytest.mark.parametrize("n,d,scale", [(2, 256, 1.), (4, 768, 1.), (4, 1536, 1.), (4, 1536, 10.), (8, 256, 1.)])
+def test_hyper_connection_read_write(n, d, scale):
+    from nexttransformer.models.residual import HyperConnection
+    from nexttransformer.runtime.speedups import patches
+    torch.manual_seed(n * 19 + d)
+    b, t = 2, 64
+    mod = HyperConnection(d, n, 0, 0.01).cuda().train()
+    mod.reset_parameters()
+    with torch.no_grad():
+        mod.dynamic_alpha.normal_(0, 0.05)
+        mod.dynamic_beta.normal_(0, 0.05)
+        mod.alpha_scale.fill_(0.2)
+        mod.beta_scale.fill_(0.2)
+    streams = (torch.randn(b, t, n, d, device="cuda") * scale).bfloat16().requires_grad_()
+    branch_w = (torch.randn(d, d, device="cuda") * 0.02).bfloat16()
+    up = torch.randn_like(streams)
+
+    def run(read_fn, write_fn):
+        mod.zero_grad(set_to_none=True); streams.grad = None
+        h, mixed, beta = read_fn(mod, streams)
+        out = h @ branch_w
+        y = write_fn(mixed, out, beta)
+        y.backward(up)
+        return [y.detach().clone(), streams.grad.clone(), *(p.grad.clone() for p in mod.parameters())]
+
+    eager = run(HyperConnection.read, HyperConnection.write)
+    fused = run(patches.fast_hc_read, patches.fast_hc_write)
+    for a, b_ in zip(eager, fused): identical(a, b_)
+
+
+def test_hyper_connection_restored_saved_tensors_and_partial_backward():
+    """Backward uses saved-tensor hooks' restored layout and handles retain_graph / partial outputs."""
+    from nexttransformer.models.residual import ManifoldHyperConnection
+    from nexttransformer.runtime.speedups import patches
+
+    def restore(packed):
+        value = packed.cuda()
+        if value.ndim < 2:
+            return value
+        return value.transpose(-2, -1).contiguous().transpose(-2, -1)
+
+    torch.manual_seed(41)
+    mod = ManifoldHyperConnection(256, 4, 0, 0.01, 5).cuda().train()
+    mod.reset_parameters()
+    with torch.no_grad():
+        mod.projection.normal_(0, 0.05)
+        mod.bias.normal_(0, 0.2)
+    streams = torch.randn(2, 16, 4, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    up_h = torch.randn(2, 16, 256, device="cuda", dtype=torch.bfloat16)
+    up_m = torch.randn_like(streams)
+
+    def run(use_fast):
+        saved_maps = ManifoldHyperConnection.maps
+        try:
+            if use_fast:
+                ManifoldHyperConnection.maps = patches.fast_mhc_maps
+            read_fn = patches.fast_mhc_read if use_fast else ManifoldHyperConnection.read
+            with torch.autograd.graph.saved_tensors_hooks(lambda t: t.detach().cpu(), restore):
+                h, mixed, _ = read_fn(mod, streams)
+            g1 = torch.autograd.grad(h, (streams, *mod.parameters()), up_h, retain_graph=True, allow_unused=True)
+            g2 = torch.autograd.grad(mixed, (streams, *mod.parameters()), up_m, allow_unused=True)
+            return [t for t in (*g1, *g2) if t is not None]
+        finally:
+            ManifoldHyperConnection.maps = saved_maps
+
+    for a, b_ in zip(run(False), run(True)): identical(a, b_)
+
+
+def test_hyper_connection_fallbacks():
+    """Unsupported dtypes, devices, layouts, stream counts, eval and no_grad fall back cleanly."""
+    from nexttransformer.models.residual import HyperConnection, ManifoldHyperConnection, sinkhorn_knopp
+    from nexttransformer.runtime import speedups
+    from nexttransformer.runtime.speedups import patches
+
+    saved = {k: patches.ORIGINAL.get(k) for k in ("sinkhorn_knopp", "hc_read", "hc_write", "mhc_maps", "mhc_read")}
+    patches.ORIGINAL.update(sinkhorn_knopp=sinkhorn_knopp, hc_read=HyperConnection.read,
+                            hc_write=HyperConnection.write, mhc_maps=ManifoldHyperConnection.maps,
+                            mhc_read=ManifoldHyperConnection.read)
+    try:
+        before = speedups.COUNTS.get("hyper_connection", 0)
+        # CPU & FP64 & n=3 & non-contiguous & no_grad for sinkhorn_knopp
+        x_cpu = torch.randn(2, 16, 4, 4, requires_grad=True)
+        assert torch.equal(patches.fast_sinkhorn_knopp(x_cpu, 5), sinkhorn_knopp(x_cpu, 5))
+        x_f64 = torch.randn(2, 16, 4, 4, device="cuda", dtype=torch.float64, requires_grad=True)
+        assert torch.equal(patches.fast_sinkhorn_knopp(x_f64, 5), sinkhorn_knopp(x_f64, 5))
+        x_n3 = torch.randn(2, 16, 3, 3, device="cuda", dtype=torch.float32, requires_grad=True)
+        identical(patches.fast_sinkhorn_knopp(x_n3, 5), sinkhorn_knopp(x_n3, 5))
+        x_nc = torch.randn(2, 16, 4, 4, device="cuda", dtype=torch.float32).transpose(-1, -2).requires_grad_()
+        identical(patches.fast_sinkhorn_knopp(x_nc, 5), sinkhorn_knopp(x_nc, 5))
+        x_ok = torch.randn(2, 16, 4, 4, device="cuda", dtype=torch.float32)
+        with torch.no_grad():
+            identical(patches.fast_sinkhorn_knopp(x_ok, 5), sinkhorn_knopp(x_ok, 5))
+        # Fallbacks for HyperConnection.write (narrow D=128, tiny M=8, unaligned, FP64, no_grad)
+        r128 = torch.randn(2, 16, 4, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        o128 = torch.randn(2, 16, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        w128 = torch.randn(2, 16, 4, device="cuda", dtype=torch.float32, requires_grad=True)
+        identical(patches.fast_hc_write(r128, o128, w128), HyperConnection.write(r128, o128, w128))
+        rtiny = torch.randn(1, 8, 4, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        otiny = torch.randn(1, 8, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        wtiny = torch.randn(1, 8, 4, device="cuda", dtype=torch.float32, requires_grad=True)
+        identical(patches.fast_hc_write(rtiny, otiny, wtiny), HyperConnection.write(rtiny, otiny, wtiny))
+        base = torch.randn(2 * 16 * 256 + 1, device="cuda", dtype=torch.bfloat16)
+        o_un = base[1:].view(2, 16, 256).requires_grad_()
+        r_ok = torch.randn(2, 16, 4, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        w_ok = torch.randn(2, 16, 4, device="cuda", dtype=torch.float32, requires_grad=True)
+        identical(patches.fast_hc_write(r_ok, o_un, w_ok), HyperConnection.write(r_ok, o_un, w_ok))
+        with torch.no_grad():
+            identical(patches.fast_hc_write(r_ok, r_ok[:, :, 0], w_ok), HyperConnection.write(r_ok, r_ok[:, :, 0], w_ok))
+        # Eval mode fallback for mhc / hc
+        mhc_ev = ManifoldHyperConnection(256, 4, 0, 0.01, 5).cuda().eval()
+        mhc_ev.reset_parameters()
+        s_ev = torch.randn(2, 16, 4, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        for a, b_ in zip(patches.fast_mhc_maps(mhc_ev, s_ev), ManifoldHyperConnection.maps(mhc_ev, s_ev)): identical(a, b_)
+        hc_ev = HyperConnection(256, 4, 0, 0.01).cuda().eval()
+        hc_ev.reset_parameters()
+        for a, b_ in zip(patches.fast_hc_read(hc_ev, s_ev), HyperConnection.read(hc_ev, s_ev)): identical(a, b_)
+        assert speedups.COUNTS.get("hyper_connection", 0) == before
+    finally:
+        for k, v in saved.items():
+            if v is None: patches.ORIGINAL.pop(k, None)
+            else: patches.ORIGINAL[k] = v
+
+
+def _check_hyper_model_gradients(directory, optimized):
+    from dataclasses import replace
+    from nexttransformer.models.config import debug_config
+    from nexttransformer.models.lm import build_model
+    from nexttransformer.runtime import speedups
+
+    torch.backends.cuda.enable_flash_sdp(False)
+    torch.backends.cuda.enable_mem_efficient_sdp(False)
+    torch.backends.cuda.enable_cudnn_sdp(False)
+    torch.use_deterministic_algorithms(True)
+    if optimized:
+        speedups.install("exact")
+
+    def bits(tensor):
+        view = {torch.bfloat16: torch.int16, torch.float32: torch.int32}[tensor.dtype]
+        return tensor.detach().cpu().contiguous().view(view)
+
+    def check(expected, actual, method):
+        assert actual.keys() == expected.keys(), method
+        for name, value in actual.items():
+            assert expected[name].dtype == value.dtype and torch.equal(expected[name], value), (method, name)
+
+    for method in ("mhc", "hc"):
+        config = replace(debug_config(method, sequence_len=64), width=256, mlp_width=1024, heads=2, layers=4)
+        model = build_model(config, "cuda", seed=0).train()
+        torch.manual_seed(29)
+        with torch.no_grad():
+            for name, p in model.named_parameters():
+                if "residual_maps" in name and p.ndim >= 2:
+                    p.normal_(0, 0.025)
+        idx = torch.randint(0, config.vocab_size, (2, config.sequence_len), device="cuda")
+        speedups.COUNTS.clear()
+        loss = model(idx, torch.roll(idx, -1, 1))
+        if optimized:
+            assert speedups.COUNTS.get("hyper_connection", 0) > 0, method
+        for retain in (True, False):
+            model.zero_grad(set_to_none=True)
+            loss.backward(retain_graph=retain)
+            gradients = {name: bits(p.grad) for name, p in model.named_parameters() if p.grad is not None}
+            if retain:
+                first = gradients
+            else:
+                check(first, gradients, method)
+        result = {"loss": bits(loss), **first}
+        path = Path(directory) / f"{method}.pt"
+        if optimized:
+            check(torch.load(path, weights_only=True), result, method)
+        else:
+            torch.save(result, path)
+
+
+def test_hyper_connection_install_covers_mhc_and_hc(tmp_path):
+    """Compare loss and both backward passes bitwise for mhc and hc."""
+    script = ("import sys\nfrom tests.test_speedups import _check_hyper_model_gradients\n"
+              "_check_hyper_model_gradients(sys.argv[1], sys.argv[2] == 'exact')")
+    for mode in ("eager", "exact"):
+        run = subprocess.run([sys.executable, "-c", script, str(tmp_path), mode],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
+                             env={**os.environ, "CUBLAS_WORKSPACE_CONFIG": ":4096:8"})
+        assert run.returncode == 0, run.stderr[-3000:]
+
+
+def test_hyper_connection_probes_prewarm_and_oom_fallback(monkeypatch):
+    """Forward pre-warms backward probes before activation peaks, and probe OOM falls back bitwise."""
+    from nexttransformer.runtime.speedups import hyper as H
+
+    caches = (H._PRE_FWD_SEQ, H._K1_CANON0, H._RES_TRANS_OK,
+              H._HC_FWD_SIMT, H._HC_BWD_SIMT, H._HC_BWD_TRANS_OK)
+    saved = [dict(c) for c in caches]
+    b, t, n, d = 2, 16, 4, 256
+    m = b * t
+    dev = torch.device("cuda", torch.cuda.current_device())
+    key = (m, n, d, dev)
+
+    torch.manual_seed(91)
+    streams = torch.randn(b, t, n, d, device=dev, dtype=torch.bfloat16, requires_grad=True)
+    pre = torch.randn(b, t, n, device=dev, dtype=torch.float32, requires_grad=True)
+    res = torch.randn(b, t, n, n, device=dev, dtype=torch.float32, requires_grad=True)
+    alpha = torch.randn(b, t, n, n + 1, device=dev, dtype=torch.float32, requires_grad=True)
+    gh = torch.randn(b, t, d, device=dev, dtype=torch.bfloat16)
+    gm = torch.randn(b, t, n, d, device=dev, dtype=torch.bfloat16)
+
+    def mhc_eager(s, p, r):
+        return (torch.einsum("btj,btjd->btd", p.to(s.dtype), s),
+                torch.einsum("btij,btjd->btid", r.to(s.dtype), s))
+
+    def hc_eager(s, a):
+        mixed = torch.einsum("btjk,btjd->btkd", a.to(s.dtype), s)
+        return mixed[:, :, 0], mixed[:, :, 1:]
+
+    try:
+        # 1. Pre-warm check: backward probe caches are populated during forward, before backward runs.
+        for c in caches:
+            c.clear()
+        H.MhcReadMix.apply(streams, pre, res)
+        assert key in H._PRE_FWD_SEQ and key in H._RES_TRANS_OK and key in H._K1_CANON0
+        H.HcReadMix.apply(streams, alpha)
+        assert key in H._HC_FWD_SIMT and key in H._HC_BWD_SIMT
+        if not H._HC_BWD_SIMT[key]:
+            assert key in H._HC_BWD_TRANS_OK
+
+        # 2. OOM fallback check: probe OOM caches safe fallback values without crashing and stays bit-exact.
+        for c in caches:
+            c.clear()
+        orig_wide = H._wide_bf16
+        orig_zeros = torch.zeros
+        def oom_wide(*args, **kwargs):
+            raise torch.cuda.OutOfMemoryError("simulated probe OOM")
+        def oom_zeros(shape, *args, **kwargs):
+            if shape == (m, n, 1):
+                raise torch.cuda.OutOfMemoryError("simulated k1 probe OOM")
+            return orig_zeros(shape, *args, **kwargs)
+
+        monkeypatch.setattr(H, "_wide_bf16", oom_wide)
+        monkeypatch.setattr(torch, "zeros", oom_zeros)
+        h_mhc, mix_mhc = H.MhcReadMix.apply(streams, pre, res)
+        h_hc, mix_hc = H.HcReadMix.apply(streams, alpha)
+        monkeypatch.setattr(H, "_wide_bf16", orig_wide)
+        monkeypatch.setattr(torch, "zeros", orig_zeros)
+
+        assert H._PRE_FWD_SEQ[key] is False
+        assert H._K1_CANON0[key] is None
+        assert H._HC_FWD_SIMT[key] is False
+        assert H._HC_BWD_SIMT[key] is False
+
+        g_mhc_fused = torch.autograd.grad((h_mhc, mix_mhc), (streams, pre, res), (gh, gm))
+        e_h, e_mix = mhc_eager(streams, pre, res)
+        g_mhc_eager = torch.autograd.grad((e_h, e_mix), (streams, pre, res), (gh, gm))
+        for a, b_ in zip((e_h, e_mix, *g_mhc_eager), (h_mhc, mix_mhc, *g_mhc_fused)):
+            identical(a, b_)
+
+        g_hc_fused = torch.autograd.grad((h_hc, mix_hc), (streams, alpha), (gh, gm))
+        e_h2, e_mix2 = hc_eager(streams, alpha)
+        g_hc_eager = torch.autograd.grad((e_h2, e_mix2), (streams, alpha), (gh, gm))
+        for a, b_ in zip((e_h2, e_mix2, *g_hc_eager), (h_hc, mix_hc, *g_hc_fused)):
+            identical(a, b_)
+    finally:
+        for c, s in zip(caches, saved):
+            c.clear()
+            c.update(s)
