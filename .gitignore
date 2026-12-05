@@ -35,3 +35,4 @@ htmlcov/
 # Training outputs and agent scratch space
 /runs/
 /.agent-work/
+/agent_space/

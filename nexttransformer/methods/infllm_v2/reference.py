@@ -73,12 +73,21 @@ def select_blocks(q, k_comp, block_size, n_init, n_local, n_topk, scale):
     local_mask = (blocks[None, :] >= local_start) & (blocks[None, :] <= block_of[:, None])  # [T, N]
     eligible = causal & ~init_mask & ~local_mask                         # [T, N]
     topk_scores = p.masked_fill(~eligible[None, None], float("-inf"))
-    topk_blocks = topk_scores.topk(n_topk, dim=-1).indices               # [B, H, T, n_topk]
-    topk_valid = topk_scores.gather(-1, topk_blocks) != float("-inf")    # [B, H, T, n_topk]
+    # top-k may request more blocks than exist (short probe sequences, block_size > T): clamp and pad.
+    k_top = min(n_topk, n)
+    topk_blocks = topk_scores.topk(k_top, dim=-1).indices               # [B, H, T, k_top]
+    topk_valid = topk_scores.gather(-1, topk_blocks) != float("-inf")   # [B, H, T, k_top]
+    if k_top < n_topk:
+        topk_blocks = F.pad(topk_blocks, (0, n_topk - k_top), value=0)
+        topk_valid = F.pad(topk_valid, (0, n_topk - k_top), value=False)
 
-    # init: fixed block ids 0..n_init-1, valid when causal (id <= block_of(i)).
-    init_ids = blocks[:n_init].expand(b, h, t, n_init).clone()
-    init_valid = init_ids <= block_of[None, None, :, None]               # [B, H, T, n_init]
+    # init: fixed block ids 0..n_init-1, valid when causal (id <= block_of(i)); clamp n_init to n.
+    ni = min(n_init, n)
+    init_ids = blocks[:ni].expand(b, h, t, ni).clone()
+    init_valid = init_ids <= block_of[None, None, :, None]               # [B, H, T, ni]
+    if ni < n_init:
+        init_ids = F.pad(init_ids, (0, n_init - ni), value=0)
+        init_valid = F.pad(init_valid, (0, n_init - ni), value=False)
 
     # local: the n_local blocks ending at block_of(i), excluding init blocks; valid when raw id >= n_init.
     j = torch.arange(n_local, device=q.device)

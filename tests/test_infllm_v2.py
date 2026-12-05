@@ -31,6 +31,7 @@ def rotary_tables(length, head_dim, dtype=torch.float64):
 
 @pytest.mark.parametrize("seq_len,block_size,n_init,n_local,n_topk", [
     (6, 2, 1, 1, 1), (9, 2, 1, 2, 1), (12, 4, 1, 1, 1), (15, 4, 1, 2, 2), (17, 4, 1, 3, 2),
+    (6, 64, 1, 2, 4), (16, 64, 1, 2, 4), (32, 64, 1, 2, 4),   # block_size > seq_len: fewer blocks than budget
 ])
 @pytest.mark.parametrize("heads,head_dim", [(1, 5), (2, 4)])
 def test_naive_and_vectorized_agree_forward_and_gradients(seq_len, block_size, n_init, n_local, n_topk, heads, head_dim):

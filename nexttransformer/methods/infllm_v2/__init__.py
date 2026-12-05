@@ -92,5 +92,3 @@ def check(config):
         value = config.option(name)
         if type(value) is not int or value <= 0:
             raise ValueError(f"{name} must be a positive integer")
-    if config.option("n_init") > 0 and config.option("block_size") < 1:
-        raise ValueError("block_size must be at least 1")
