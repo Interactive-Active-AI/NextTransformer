@@ -12,7 +12,7 @@
   "HyPE: RoPE on linear layers, NoPE on sparse layers; QK-normalization on every layer",
   "An output gate after every attention block (Lightning's SiLU gate, plus one added to the sparse layers)"
  ],
- "limitations": "A from-scratch architecture in the shared shell, not the paper's continual-training conversion (HALO distillation, multi-stage LR) or its HyPE frequency schedule. The paper's HALO layer selection (first and last layers kept sparse) is simplified to a repeating unit whose final layer is sparse. No formal run: the cost proof passes the theoretical preflight, but the 49B-token protocol run has not been performed.",
+ "limitations": "A from-scratch architecture in the shared shell, not the paper's continual-training conversion (HALO distillation, multi-stage LR) or its HyPE frequency schedule. The paper's HALO layer selection (first and last layers kept sparse) is simplified to a repeating unit whose final layer is sparse. Research-mode cost accounting: the sparse (InfLLM-v2) layers inherit the gathered top-k attention that the ledger's exact attention-edge rule does not cover, so they are billed by the generic matrix operators at their actual gathered sizes; the method is not admitted for a formal run until an accounting rule is agreed. No formal run: the cost proof passes the theoretical preflight, but the 49B-token protocol run has not been performed.",
  "diagram": "custom",
  "architecture": {
   "kind": "custom",

@@ -74,6 +74,40 @@ DSA, QSA and Seer train from random initialization with 512 dense burn-in update
 all within 46,875 updates. The auxiliary KL weight is 1 per layer, summed. Teacher and indexer inputs are detached, so
 auxiliary gradients update only the indexer.
 
+### InfLLM-v2 and SALA cost accounting (research only)
+
+The ledger's edge-exact attention rule is `selected_edges` (`nexttransformer/protocol/compute.py`), keyed to the built-in
+sparse kinds (`dsa`, `qsa`, `nsa`, `seer`, `moba`) and installed by `attention_rules` only on `sparse.SparseMixer`
+modules. InfLLM-v2's mixer is a plugin, not a `SparseMixer`, so the rule never sees it: its attention runs as plain
+PyTorch operators that the generic `Ledger` bills at their actual tensor sizes.
+
+How the proof bills the gathered operations, from the code:
+
+- `compress_keys` mean-pools the keys into `N` non-overlapping blocks (`window == stride == block_size`); billed as a mean reduction.
+- `block_scores` computes `q @ k_compᵀ · scale` as a full `[B, H, T, N]` matrix product over all `N` compressed blocks
+  and all `T` tokens. The causal mask and the top-k selection are applied afterwards with zero-cost masking/indexing, so
+  the full `T × N` score is charged, including future blocks and blocks never selected.
+- `gathered_attention` computes the QK score, softmax and weighted value sum over the flattened slots
+  `[B, H, T, K]` with `K = (n_init + n_local + n_topk) × block_size`. Slots that are invalid (causal, partial-boundary,
+  or unused) are masked after the multiply/sum/softmax work, so all `K` slots are charged.
+
+The work an edge-exact rule would count, which this generic billing does not represent separately, is:
+
+- **Selected causal edges** — only the init + local + top-k blocks, and only causal tokens within them, are attended;
+  the proof charges the full compressed score matrix and the full gathered window uniformly.
+- **Boundary blocks** — the final block may be partial (`t` not a multiple of `block_size`); the flattened slots are
+  padded to the full block size and the padded tail is billed even though masked.
+- **Overlapping blocks** — the paper's selection is the union `I_init ∪ I_local ∪ I_topk`; the code partitions the three
+  sets to be disjoint (local starts at `n_init`, top-k is drawn from the complement), so no block is double-charged, but
+  a rule must state this dedup so the union is charged once.
+
+An accounting rule would have to specify, per query token: the selected block set (with the union's dedup), the causal
+token range within each selected block (the query's own block contributes only tokens up to its position), how the
+partial final block is counted, and whether the full `T × N` compressed score is charged or only the eligible/selected
+blocks' scoring. SALA's sparse layers are exactly InfLLM-v2, so they inherit this accounting; its linear (Lightning
+Attention) layers have no sparse selection and are billed by the operators the tiled algorithm runs. Until such a rule
+is agreed, both methods are research-only and the formal entry point refuses them.
+
 ## Linear attention
 
 State resets at each packed row, not at internal BOS. Q/K/V and output projections and native VE are preserved. Let S be

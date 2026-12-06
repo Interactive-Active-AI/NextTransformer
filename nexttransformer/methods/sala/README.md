@@ -17,6 +17,17 @@ repeating unit reproduces the 3:1 ratio and the final-sparse property, an adapta
 source notes. The paper's continual-training conversion (HALO distillation, multi-stage LR) and its
 HyPE frequency schedule are out of scope; this is a from-scratch architecture in the shared shell.
 
+## Cost accounting (research mode)
+
+SALA composes Lightning Attention (linear) layers with InfLLM-v2 sparse layers. The linear layers
+have no sparse selection and are billed by the operators the tiled algorithm runs. The sparse layers
+are exactly InfLLM-v2, whose gathered top-k attention is billed by the cost ledger's generic matrix
+operators at their actual gathered sizes rather than the edge-exact rule (which is hardcoded to the
+built-in sparse methods), so the selected causal edges, the partial boundary block and the dedup of
+the init/local/top-k union are not billed edge-exactly. The method is therefore implemented for
+research; it is not admitted for a formal 49B-token run, and the formal entry point refuses it until
+an accounting rule is agreed. See the source notes.
+
 ## Verification
 
 `tests/test_sala.py` checks the per-layer mixer layout, that the composed model equals the two plugins

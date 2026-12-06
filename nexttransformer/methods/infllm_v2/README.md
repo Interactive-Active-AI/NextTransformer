@@ -30,12 +30,15 @@ the whole context it equals the shell's dense attention exactly.
 
 ## Cost accounting (research mode)
 
-The repository's cost ledger bills softmax attention edges exactly through a dedicated rule that is
-hardcoded to the built-in sparse methods (`dsa`, `qsa`, `nsa`, `seer`, `moba`). InfLLM-v2's top-k
-block selection is a different access pattern, so its gathered attention is billed by the ledger's
-generic matrix operators at their actual gathered sizes rather than the edge-exact rule. The method is
-therefore implemented for research; it is not admitted for a formal 49B-token run. See the source
-notes.
+The repository's cost ledger bills softmax attention edges exactly through a dedicated rule
+(`selected_edges`) that is hardcoded to the built-in sparse methods (`dsa`, `qsa`, `nsa`, `seer`,
+`moba`). InfLLM-v2's mixer is a plugin, so that rule never sees it; its attention runs as plain
+PyTorch operators billed by the generic ledger at their actual tensor sizes: the compressed-key score
+`q @ k_compᵀ` over all `N` blocks, the softmax over those blocks, and the gathered score/softmax/value
+sum over `K = (n_init + n_local + n_topk) × block_size` slots. The selected causal edges, the partial
+boundary block and the dedup of the init/local/top-k union are not billed edge-exactly. The method is
+therefore implemented for research; it is not admitted for a formal 49B-token run, and the formal
+entry point refuses it until an accounting rule is agreed. See the source notes.
 
 ## Verification
 
