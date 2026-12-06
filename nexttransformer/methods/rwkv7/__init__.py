@@ -178,8 +178,11 @@ def fla_wkv7(r, k_tilde, v, kappa_hat, a, gk, chunk_size):
         raise RuntimeError("set FLA_DISABLE_BACKEND_DISPATCH=1 before importing FLA (registered Triton path)")
     from fla.ops.rwkv7 import chunk_rwkv7
     r, k_tilde, v, kappa_hat, a = (x.contiguous() for x in (r, k_tilde, v, kappa_hat, a))
+    # disable_recompute keeps the chunk intermediates for the backward instead of recomputing
+    # them, the registered FLA policy of the shared linear methods (bitwise-identical gradients).
     y, _ = chunk_rwkv7(r, gk.float().contiguous(), k_tilde, v, (-kappa_hat).contiguous(),
-                       (a * kappa_hat).contiguous(), scale=1.0, chunk_size=chunk_size)
+                       (a * kappa_hat).contiguous(), scale=1.0, chunk_size=chunk_size,
+                       disable_recompute=True)
     return y
 
 
