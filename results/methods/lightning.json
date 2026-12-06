@@ -2,6 +2,7 @@
  "id": "lightning",
  "name": "Lightning Attention · Lightning",
  "family": "linear",
+ "status": "pending",
  "tagline": "Softmax-free linear attention tiled into a within-block and a between-block part.",
  "description": "The softmax-free linear attention of MiniMax-01 (NormAttention linearized to O = Norm(Q (K^T V))), divided exactly as the paper does: a within-block left product [(Q_t K_t^T) ⊙ M] V_t and a between-block right product Q_t (KV) over a running KV state (Algorithm 1). Q and K are RMS-normalized per head with RoPE and a 1/√d Q scale; a SiLU output gate is the paper's gating. The MiniMax hybrid ratio and MoE FFN are not reproduced.",
  "paperTitle": "MiniMax-01: Scaling Foundation Models with Lightning Attention",

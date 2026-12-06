@@ -2,6 +2,7 @@
  "id": "sala",
  "name": "SALA · Sparse-Linear Hybrid",
  "family": "hybrid",
+ "status": "pending",
  "tagline": "Three Lightning Attention layers, then one InfLLM-v2 sparse layer.",
  "description": "The sparse-linear hybrid of MiniCPM-SALA in the report's 1:3 ratio: three Lightning Attention layers for every one InfLLM-v2 sparse layer, composed from the two plugins through the mixer hook (no code copied). QK-normalization on every layer; HyPE keeps RoPE on the linear layers and removes it from the sparse layers; an output gate follows every block. The repeating unit places the sparse layer last, so the final layer is sparse.",
  "paperTitle": "MiniCPM-SALA: Hybridizing Sparse and Linear Attention for Efficient Long-Context Modeling",

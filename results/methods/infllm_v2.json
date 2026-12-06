@@ -2,6 +2,7 @@
  "id": "infllm_v2",
  "name": "InfLLM-v2 · Dense-Sparse Switchable Attention",
  "family": "sparse",
+ "status": "pending",
  "tagline": "Reuse the dense Q/K/V projections; attend to init, local and top-k blocks.",
  "description": "The dense-sparse switchable attention of InfLLM-v2: it reuses the Dense baseline's Q/K/V projections with no added parameters and, for long inputs, restricts each query token to init memory blocks + recent local blocks + top-k blocks scored by a parameter-free mean-pooled-key compression, followed by ordinary causal softmax over the gathered tokens. When the selection covers the whole context it equals the shell's dense attention exactly.",
  "paperTitle": "InfLLM-V2: Dense-Sparse Switchable Attention for Seamless Short-to-Long Adaptation",
