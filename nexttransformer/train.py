@@ -85,8 +85,8 @@ from nexttransformer.models.lm import SPARSE_BACKENDS, build_model
 from nexttransformer.models.plugins import stage_at
 from nexttransformer.models.registry import PLUGIN_METHODS
 from nexttransformer.training.optimizer import build_optimizer, transition_stage
-from nexttransformer.protocol.admission import (BudgetState, admit_config, data_layout, events_at, review_config,
-                                                share_batches)
+from nexttransformer.protocol.admission import (BudgetState, admit_config, data_layout, events_at, formal_admission,
+                                                review_config, share_batches)
 from nexttransformer.evaluation.formal import evaluate_bpb, evaluate_core
 from nexttransformer.checks.validate import source_hash as reference_source_hash
 
@@ -286,7 +286,7 @@ def main(argv=None):
         # Efficient SDPA also needs its deterministic backward path for MLA.
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         torch.use_deterministic_algorithms(True)
-    if args.formal: (config, proof), findings = admit_config(args.config), []
+    if args.formal: (config, proof), findings = formal_admission(args.config), []
     else: config, proof, findings = review_config(args.config)
     mode = "formal" if args.formal else "research"
     source = proof.get("method_source")

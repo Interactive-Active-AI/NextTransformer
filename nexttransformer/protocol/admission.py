@@ -14,7 +14,13 @@ import time
 import torch
 
 from nexttransformer.runtime.data import BestFitStream,verify_resources
-from nexttransformer.protocol.spec import Protocol
+from nexttransformer.protocol.spec import Protocol, load_config
+
+# Methods whose gathered sparse attention the cost ledger bills through its generic matrix operators
+# at their actual gathered sizes, rather than the edge-exact `selected_edges` rule it applies to the
+# built-in sparse kinds. Until an accounting rule is agreed with the maintainers (issue #107), these
+# methods are research-only and the formal entry point refuses them. See docs/src/content/docs/methods/sources.md.
+RESEARCH_ONLY_METHODS = frozenset(("infllm_v2", "sala"))
 
 
 def review_config(path):
@@ -69,6 +75,24 @@ def admit_config(path):
     config,proof,findings=review_config(path)
     if findings:raise ValueError(findings[0])
     return config,proof
+
+
+def formal_admission(path):
+    """Admit a configuration for a formal run (``--formal``).
+
+    Refuses, before any cost-evidence check, methods whose gathered sparse attention the cost
+    ledger bills by generic matrix operators rather than an edge-exact rule: those methods are
+    research-only until an accounting rule is agreed with the maintainers. Research admission
+    (`admit_config`) and research-mode training keep working for them; only the formal entry
+    point refuses. Otherwise identical to `admit_config`."""
+    config = load_config(path)
+    if config.method in RESEARCH_ONLY_METHODS:
+        raise ValueError(
+            f"{config.method} is research-only: its gathered sparse attention is billed by the "
+            "cost ledger's generic matrix operators, not the edge-exact rule, so a formal run "
+            "cannot start until an accounting rule is agreed with the maintainers "
+            "(see docs/src/content/docs/methods/sources.md)")
+    return admit_config(path)
 
 
 def events_at(step):

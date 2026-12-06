@@ -66,6 +66,7 @@ def runner(method, tmp_path, monkeypatch, findings=()):
         config = replace(config, burnin_steps=3)
         proof["stages"].append(dict(stage="burnin", depth=None, cost=dict(total=6e15, phases=dict(forward=3e15))))
     monkeypatch.setattr(train, "admit_config", lambda path: (config, proof))
+    monkeypatch.setattr(train, "formal_admission", lambda path: (config, proof))
     monkeypatch.setattr(train, "review_config", lambda path: (config, proof, list(findings)))
     monkeypatch.setattr(train, "verify_resources", lambda resources, data_dir: (dict(tokenizer_sha256="t"), "manifest"))
     monkeypatch.setattr(train.RustBPETokenizer, "from_directory", staticmethod(lambda path: FakeTokenizer(64)))
@@ -266,6 +267,7 @@ def ouro_runner(tmp_path, monkeypatch, boundary=3):
                  stages=[dict(stage="joint", depth=None, cost=dict(total=5e15, phases=dict(forward=2e15))),
                          dict(stage="gate_only", depth=None, cost=dict(total=2e15, phases=dict(forward=1e15)))])
     monkeypatch.setattr(train, "admit_config", lambda path: (config, proof))
+    monkeypatch.setattr(train, "formal_admission", lambda path: (config, proof))
     monkeypatch.setattr(train, "review_config", lambda path: (config, proof, []))
     monkeypatch.setattr(train, "verify_resources", lambda resources, data_dir: (dict(tokenizer_sha256="t"), "manifest"))
     monkeypatch.setattr(train.RustBPETokenizer, "from_directory", staticmethod(lambda path: FakeTokenizer(64)))
