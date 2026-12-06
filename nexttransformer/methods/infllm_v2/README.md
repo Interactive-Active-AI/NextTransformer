@@ -37,8 +37,8 @@ PyTorch operators billed by the generic ledger at their actual tensor sizes: the
 `q @ k_compᵀ` over all `N` blocks, the softmax over those blocks, and the gathered score/softmax/value
 sum over `K = (n_init + n_local + n_topk) × block_size` slots. The selected causal edges, the partial
 boundary block and the dedup of the init/local/top-k union are not billed edge-exactly. The method is
-therefore implemented for research; it is not admitted for a formal 49B-token run, and the formal
-entry point refuses it until an accounting rule is agreed. See the source notes.
+therefore implemented for research; it is not admitted for a formal 49B-token run until an
+accounting rule is agreed. See the source notes.
 
 ## Verification
 

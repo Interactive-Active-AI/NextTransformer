@@ -25,8 +25,8 @@ are exactly InfLLM-v2, whose gathered top-k attention is billed by the cost ledg
 operators at their actual gathered sizes rather than the edge-exact rule (which is hardcoded to the
 built-in sparse methods), so the selected causal edges, the partial boundary block and the dedup of
 the init/local/top-k union are not billed edge-exactly. The method is therefore implemented for
-research; it is not admitted for a formal 49B-token run, and the formal entry point refuses it until
-an accounting rule is agreed. See the source notes.
+research; it is not admitted for a formal 49B-token run until an accounting rule is agreed. See the
+source notes.
 
 ## Verification
 

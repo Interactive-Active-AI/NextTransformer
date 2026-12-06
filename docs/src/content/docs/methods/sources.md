@@ -106,7 +106,8 @@ token range within each selected block (the query's own block contributes only t
 partial final block is counted, and whether the full `T × N` compressed score is charged or only the eligible/selected
 blocks' scoring. SALA's sparse layers are exactly InfLLM-v2, so they inherit this accounting; its linear (Lightning
 Attention) layers have no sparse selection and are billed by the operators the tiled algorithm runs. Until such a rule
-is agreed, both methods are research-only and the formal entry point refuses them.
+is agreed, both methods are declared research-only: research admission and research-mode training are unchanged, and no
+formal result is claimed.
 
 ## Linear attention
 
