@@ -11,7 +11,7 @@
     "a_rank": 96,
     "v_rank": 64,
     "g_rank": 192,
-    "chunk_size": 64,
+    "chunk_size": 16,
     "kernel": "fla"
   },
   "debug_options": {

@@ -55,12 +55,15 @@ are dropped and the value residual uses the first-layer value precursor instead.
 in the official block-parallel (chunked) DPLR form — pairwise decay, the Woodbury inverse of the
 rank-1 removal terms, and one state read/update per chunk, built only from operators the cost ledger
 counts (cumsum, exp, matmul, triangular solve) — with the exact per-token scan kept as the equivalence
-reference. The `chunk_size` option selects the chunk length (64 by default; 0 selects the reference).
+reference. The `chunk_size` option selects the chunk length (16 by default; 0 selects the reference).
 
 On CUDA with BF16/FP16 activations the `kernel="fla"` option runs the same chunked DPLR algebra through
 FLA's fused Triton kernel (`fla.ops.rwkv7.chunk_rwkv7`, `fla-core==0.5.2` from `requirements/linear.txt`),
 with BF16 operands and an FP32 carry and log decay inside the kernel; `kernel="torch"` (the default, and
-the only path the CPU cost audit runs) keeps the plain-torch chunk form above. The fused and plain paths
+the only path the CPU cost audit runs) keeps the plain-torch chunk form above. Because the log decay is
+always in `(-exp(-0.5), 0)` (it is `-exp(-0.5) · sigmoid`), the call passes that `lower_bound` and
+`safe_gate`, which licenses FLA's centered tensor-core A-stage (M=16) instead of the sequential fallback —
+the same contract the official FLA RWKV-7 layer uses. The fused and plain paths
 are compared against the per-token scan on outputs and on gradients with respect to every input, at
 sequence lengths that do and do not divide the chunk size, for both the first layer (no value residual)
 and a later layer (value residual); the tests skip when no CUDA GPU is available.

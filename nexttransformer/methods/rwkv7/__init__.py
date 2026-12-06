@@ -44,6 +44,11 @@ from nexttransformer.models.lm import FlexibleMLP, ReferenceLM
 # eps of the per-head readout LayerNorm, the official GroupNorm's 64e-5 generalised to any head size.
 LN_EPS = 1e-5  # multiplied by the head size at call time
 
+# Upper bound of log(w_t) = -exp(-0.5) · sigmoid(d_t). sigmoid ∈ (0, 1), so gk ∈ (GATE_LOG_DECAY, 0).
+# The bound licenses FLA's centered tensor-core A-stage (M=16) in the fused kernel, the same safe-gate
+# contract the official FLA RWKV-7 layer passes for these exact gates (lower_bound=-0.6065306597126334).
+GATE_LOG_DECAY = -math.exp(-0.5)
+
 
 def accumulation_dtype(x):
     """FP32 carry for BF16/FP16, like the shared linear methods."""
@@ -171,6 +176,11 @@ def fla_wkv7(r, k_tilde, v, kappa_hat, a, gk, chunk_size):
     training) with an FP32 carry and log decay inside the kernel, the registered FLA policy of the
     shared linear methods. The CPU cost audit never runs this path: it counts the plain-torch
     ``chunked_wkv7`` algebra above, whose arithmetic is unchanged.
+
+    The log decay is always in ``(GATE_LOG_DECAY, 0)`` (``-exp(-0.5) · sigmoid``), so the call passes
+    that ``lower_bound`` and ``safe_gate``. That licenses FLA's centered tensor-core A-stage (M=16),
+    the same contract the official FLA RWKV-7 layer uses, instead of the sequential ``sub_intra``
+    fallback.
     """
     os.environ.setdefault("FLA_DISABLE_BACKEND_DISPATCH", "1")
     from fla.ops import backends
@@ -182,7 +192,7 @@ def fla_wkv7(r, k_tilde, v, kappa_hat, a, gk, chunk_size):
     # them, the registered FLA policy of the shared linear methods (bitwise-identical gradients).
     y, _ = chunk_rwkv7(r, gk.float().contiguous(), k_tilde, v, (-kappa_hat).contiguous(),
                        (a * kappa_hat).contiguous(), scale=1.0, chunk_size=chunk_size,
-                       disable_recompute=True)
+                       safe_gate=True, lower_bound=GATE_LOG_DECAY, disable_recompute=True)
     return y
 
 
@@ -266,7 +276,7 @@ class RWKV7TimeMix(CausalSelfAttention):
             nu = torch.sigmoid(self.v2(self.v1(xv)) + self.v0)
             v = vp + (v_first - vp) * nu
 
-        gk = -math.exp(-0.5) * torch.sigmoid(d_t.to(acc))       # log(w_t)
+        gk = GATE_LOG_DECAY * torch.sigmoid(d_t.to(acc))        # log(w_t)
         kappa = F.normalize((k * self.k_k).view(b, t, h, n), dim=-1, p=2.0).view(b, t, d)
         k_tilde = k * (1 + (a - 1) * self.k_a)
 

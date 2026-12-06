@@ -83,24 +83,24 @@
     "scale": "formal",
     "options": {
       "a_rank": 96,
-      "chunk_size": 64,
+      "chunk_size": 16,
       "g_rank": 192,
       "kernel": "fla",
       "v_rank": 64,
       "w_rank": 96
     }
   },
-  "model_hash": "662b35e331c1ab5ec198d638f792af7ea09a903d06162022fa17a1e4ee2a0192",
+  "model_hash": "308b11aae466bcdcd1a9afe57057e1643a3b550d71c45ea934087ddc17b5d488",
   "calibration": {
     "status": "theoretical_preflight_passed",
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
-    "method_source_hash": "0e451affc06da49c3e0dcac1c6cfa0ba0174c564959db37ddd67f72794afefa2",
+    "method_source_hash": "427f8ede51805435928e458cf729e77d7a23ef6342633f885064ae9fb8bd61eb",
     "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
-    "flops_per_token": 4693257109.953395,
-    "relative_error": 0.0044642564808610175,
+    "flops_per_token": 4634334973.953395,
+    "relative_error": -0.008146426918943628,
     "cumulative_run_audit": "not_run",
-    "cost_record": "../../evidence/costs/rwkv7-20261206/rwkv7.json"
+    "cost_record": "../../evidence/costs/rwkv7-20261206-chunk16/rwkv7.json"
   }
 }
