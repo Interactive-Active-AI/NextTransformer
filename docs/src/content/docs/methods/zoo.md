@@ -60,5 +60,6 @@ shown in the [arena](https://interactive-active-ai.github.io/NextTransformer/#ar
 | Others | Dynamic-KV ShortConv · MLP output (`sconv_dynamic_out`) | [Inkling 2 Small](https://thinkingmachines.ai/news/inkling-2-small/) | published |
 | Others | Gated AttnRes-Canon (`canon_depth_lab`) | [Gated Attention for Large Language Models: Non-linearity, Sparsity, and Attention-Sink-Free](https://arxiv.org/abs/2505.06708) | arena only |
 | Others | Hydra (`hydra`) | [Over-Tokenized Transformer: Vocabulary is Generally Worth Scaling](https://arxiv.org/abs/2501.16975) | published |
+| Others | Standalone Canon layers A–D (`canon_abcd`) | [Physics of Language Models: Part 4.1, Architecture Design and the Magic of Canon Layers](https://arxiv.org/abs/2512.17351) | published |
 
 See the [configuration reference](../configurations/) for training configurations. Add your own as a [plugin](../../guides/plugins/).

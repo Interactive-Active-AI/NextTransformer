@@ -57,5 +57,6 @@ description: 按模型族浏览已注册的架构、论文和结果状态。
 | 其他 | Dynamic-KV ShortConv · MLP output (`sconv_dynamic_out`) | [Inkling 2 Small](https://thinkingmachines.ai/news/inkling-2-small/) | 已发布 |
 | 其他 | Gated AttnRes-Canon (`canon_depth_lab`) | [Gated Attention for Large Language Models: Non-linearity, Sparsity, and Attention-Sink-Free](https://arxiv.org/abs/2505.06708) | 仅竞技场 |
 | 其他 | Hydra (`hydra`) | [Over-Tokenized Transformer: Vocabulary is Generally Worth Scaling](https://arxiv.org/abs/2501.16975) | 已发布 |
+| 其他 | Standalone Canon layers A–D (`canon_abcd`) | [Physics of Language Models: Part 4.1, Architecture Design and the Magic of Canon Layers](https://arxiv.org/abs/2512.17351) | 已发布 |
 
 训练配置见[模型配置](../configurations/)。新增架构请参见[编写插件](../../guides/plugins/)。
