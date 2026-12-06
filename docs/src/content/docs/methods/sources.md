@@ -103,7 +103,12 @@ state is a per-head N×N matrix kept in FP32 for BF16/FP16 input. The recurrence
 block-parallel (chunked) DPLR form — pairwise decay, the Woodbury inverse of the rank-1 removal terms, and one
 state read/update per chunk, built from operators the cost ledger counts (cumsum, exp, matmul, triangular solve) —
 with the exact per-token scan kept as the equivalence reference (`chunk_size` 64 by default; 0 selects the reference).
-The chunked ledger accounting is a few percent cheaper per token than the per-token scan: the chunked forward is
+On CUDA with BF16/FP16 activations the `kernel="fla"` option trains the same chunked algebra through FLA's fused
+chunk DPLR Triton kernel (`chunk_rwkv7`, `fla-core==0.5.2`, hash-pinned in `requirements/linear.txt`) with BF16
+operands and an FP32 carry and log decay inside the kernel; the CPU cost audit and every FP32/FP64 run keep the
+plain-torch chunk form, whose arithmetic is unchanged (the protocol charges the chunk training algorithm, not
+fused-kernel instructions), and the fused and plain paths are checked against the per-token scan on outputs and
+gradients. The chunked ledger accounting is a few percent cheaper per token than the per-token scan: the chunked forward is
 slightly more expensive (the C×C / N×C matmuls and the triangular solve), but the chunked backward is ~10% cheaper,
 because the per-token scan's backward re-runs the full N×N elementwise outer-product update at every one of the 2,048
 positions, whereas the chunked backward differentiates a fixed set of batched matmuls and one triangular solve per
@@ -199,7 +204,8 @@ comparison would require independent full-cost evidence. Circle Loop's design hi
 ## Backend and numerical limits
 
 Readable recurrent scans are correctness references, not FLA chunked-training kernels. KDA calls
-`chunk_kda(disable_recompute=True)`; RetNet calls `chunk_simple_gla` with head log decay. CUDA causal convolutions use
+`chunk_kda(disable_recompute=True)`; RetNet calls `chunk_simple_gla` with head log decay; RWKV-7 calls
+`chunk_rwkv7` (the fused chunk DPLR delta rule). CUDA causal convolutions use
 FLA `causal_conv1d(activation="silu")`; CPU uses equivalent PyTorch operations. Explicit `scale=1` and
 `FLA_DISABLE_BACKEND_DISPATCH=1` fix the registered path.
 

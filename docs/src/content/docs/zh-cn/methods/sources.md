@@ -68,8 +68,11 @@ DSA、QSA 和 Seer 均从随机初始化开始，在总计 46,875 次更新中�
 | `retnet` | [RetNet](https://arxiv.org/abs/2307.08621) | 固定的逐头衰减、旋转位置、retention 更新与输出门。以原生逐头 RMSNorm 替代论文的 GroupNorm。 |
 | `elu_qknorm`（ELU-Norm） | [Linear Transformer](https://arxiv.org/abs/2006.16236) | 逐头 RMSNorm 和固定缩放系数 8 位于正特征映射之前，累积状态的读出再经逐头 RMSNorm。 |
 | `gdn` | [Gated DeltaNet](https://arxiv.org/abs/2412.06464) | `S ← α(I − βkkᵀ)S + βkvᵀ`，delta 更新前按头施加标量衰减。输出经 RMSNorm、增益和 SiLU 门；K/V 维度 128。 |
+| `rwkv7` | [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456) | `S ← S diag(w) − (S κ̂) ⊗ (a ⊙ κ̂) + v ⊗ k̃`。token shift、向量化的上下文学习率、解耦的删除/替换键、共享首层 value 残差、bonus 项与逐头读出归一化。插件 `nexttransformer/methods/rwkv7`。 |
 
 `elu_norm` 按 NormAttention 的思路去除分母，对每个头的输出做带可学习增益的 RMSNorm。ELU-Norm（`elu_qknorm`）还在 φ **之前**对 q/k 做无参数 FP32 RMSNorm，并乘以固定的 τ = 8，取自早期 pilot 的稳定尺度。这与 [ReBased](https://arxiv.org/abs/2402.10644) 的核前归一化有关，未使用它的可学习仿射变换或二次核。
+
+`rwkv7` 实现论文的 token shift、通道衰减 `w_t = exp(−exp(−0.5)·sigmoid(tanh(x^w W_w1) W_w2 + λ_w))`、经 sigmoid 门控的上下文学习率 `a_t`、逐头归一化的删除键 κ̂ = k⊙ξ、替换键 k̃ = k⊙(1 + (a−1)⊙α)、对共享首层 value 前驱的 value 残差、bonus 项 `(r·(ρ⊙k̃))v` 与逐头读出归一化（论文的 GroupNorm，eps = 头维度 × 1e-5，头维度 64 时即官方的 64e-5）。状态是每头 N×N 矩阵，BF16/FP16 输入下以 FP32 保存。递推采用官方的块并行（分块）DPLR 形式——块内成对衰减、秩 1 删除项的 Woodbury 逆、每块一次状态读写——只使用成本账本计数的算子（cumsum、exp、matmul、triangular solve），并保留逐 token 扫描作为等价参考（`chunk_size` 默认 64；0 表示参考扫描）。在 CUDA 上、激活为 BF16/FP16 时，`kernel="fla"` 选项通过 FLA 的融合分块 DPLR Triton 内核（`chunk_rwkv7`，`fla-core==0.5.2`，哈希锁定于 `requirements/linear.txt`）训练同一分块代数，操作数为 BF16、内核内部 FP32 累加；CPU 成本审计和所有 FP32/FP64 运行保持纯 PyTorch 分块形式（其算术不变），且融合路径与纯路径都对照逐 token 扫描校验输出与梯度。分块形式的账本计费每 token 比逐 token 扫描便宜几个百分点：分块前向略贵（C×C / N×C 矩阵乘与三角求逆），但分块反向便宜约 10%，因为逐 token 扫描的反向在 2,048 个位置都要重算完整的 N×N 逐元素外积更新，而分块反向只需微分固定的批矩阵乘和每块一次三角求逆。账本按每条路径实际执行的算术计费，所以这是块并行代数真实的 FLOP 减少，而非少计；正因如此校准在同等预算内从 21 层升至 23 层、FFN 略缩至 6144（原 6272）。对骨干的适配：无参数 RMSNorm 取代论文的 LayerNorm 前归一化和 `ln_out`，保留可学习残差/x0 系数、smear、backout 与 logit softcap，去掉骨干的 value embedding（RWKV-7 没有 Value Embedding 接口）。官方初始化（逐层 token-shift 曲线、正交低秩上投影配零下投影、ξ/α/ρ 偏置）在插件的 `init` 钩子中复现。
 
 ## 完整注意力基线与残差连接
 
@@ -121,7 +124,7 @@ SSSL、MoR、LoopFormer-Fixed2 和 Circle Loop 使用早期原生轨道（`nextt
 
 ## 后端与数值边界
 
-循环扫描实现提供独立的正确性参考。FLA 分块训练中，KDA 调用 `chunk_kda(disable_recompute=True)`，RetNet 调用带逐头对数衰减的 `chunk_simple_gla`。CUDA 因果卷积使用 `causal_conv1d(activation="silu")`；CPU 采用等价的 PyTorch 运算。注册路径明确指定 `scale=1`、`FLA_DISABLE_BACKEND_DISPATCH=1`。
+循环扫描实现提供独立的正确性参考。FLA 分块训练中，KDA 调用 `chunk_kda(disable_recompute=True)`，RetNet 调用带逐头对数衰减的 `chunk_simple_gla`，RWKV-7 调用 `chunk_rwkv7`（融合的分块 DPLR delta rule）。CUDA 因果卷积使用 `causal_conv1d(activation="silu")`；CPU 采用等价的 PyTorch 运算。注册路径明确指定 `scale=1`、`FLA_DISABLE_BACKEND_DISPATCH=1`。
 
 在部分 GPU 和 Triton 3.4.0–3.7.0 的组合上，FLA 0.5.2 限制了 GDN 反向内核（FLA issue #640）。注册环境使用 Triton 3.5.1，因此 GDN 将标量对数衰减广播到各键通道，调用已验证的 KDA 内核。输出门控 RMSNorm 使用 FLA `rms_norm_gated`，CPU 和审计使用等价的 PyTorch 实现。
 

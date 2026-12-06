@@ -57,6 +57,14 @@ rank-1 removal terms, and one state read/update per chunk, built only from opera
 counts (cumsum, exp, matmul, triangular solve) — with the exact per-token scan kept as the equivalence
 reference. The `chunk_size` option selects the chunk length (64 by default; 0 selects the reference).
 
+On CUDA with BF16/FP16 activations the `kernel="fla"` option runs the same chunked DPLR algebra through
+FLA's fused Triton kernel (`fla.ops.rwkv7.chunk_rwkv7`, `fla-core==0.5.2` from `requirements/linear.txt`),
+with BF16 operands and an FP32 carry and log decay inside the kernel; `kernel="torch"` (the default, and
+the only path the CPU cost audit runs) keeps the plain-torch chunk form above. The fused and plain paths
+are compared against the per-token scan on outputs and on gradients with respect to every input, at
+sequence lengths that do and do not divide the chunk size, for both the first layer (no value residual)
+and a later layer (value residual); the tests skip when no CUDA GPU is available.
+
 ## Initialization
 
 The official RWKV-7 initialization is reproduced in `init(model)`: layer-dependent token-shift
@@ -75,6 +83,11 @@ CUDA_VISIBLE_DEVICES= python -m nexttransformer.protocol.calibrate \
   --output configs --results evidence/costs/rwkv7
 CUDA_VISIBLE_DEVICES= python -m nexttransformer.protocol.fingerprint
 ```
+
+On a CUDA GPU the fused-kernel tests (`test_fla_kernel_matches_scan_and_chunk`,
+`test_fla_mixer_matches_torch_mixer_forward_and_backward`) also run and compare the FLA kernel against
+the per-token scan and the plain-torch chunk form; they are skipped (reported as such) when no GPU is
+present.
 
 The tests compare outputs and gradients against an independent loop-per-token oracle written
 straight from the equations (with and without the value residual), check causal row isolation,
