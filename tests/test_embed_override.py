@@ -1,5 +1,6 @@
 """The optional `embed_override` forward argument: token and value embeddings replaced at given positions (issue #14, item 1)."""
 from contextlib import contextmanager
+import threading
 
 import pytest
 import torch
@@ -120,8 +121,7 @@ def test_without_the_argument_nothing_changes(method):
         assert (p.grad is None) == (before is None)
         if before is not None: assert torch.equal(before, p.grad)
     model(idx, embed_override=(mask, values))
-    # An override leaves no hook behind, and the next call is the plain call again.
-    assert not model.transformer.wte._forward_hooks and not any(t._forward_hooks for t in model.value_embeds.values())
+    # An override leaves nothing behind, and the next call is the plain call again.
     assert torch.equal(model(idx), logits)
 
 
@@ -141,6 +141,42 @@ def test_a_row_does_not_depend_on_the_other_rows(method):
     a = model(idx, labels, loss_reduction="none", embed_override=(mask, values)).view(idx.shape)
     b = model(idx, labels, loss_reduction="none", embed_override=(other_mask, other_values)).view(idx.shape)
     assert torch.equal(a[0], b[0]) and not torch.equal(a[1], b[1])
+
+
+def test_overlapping_calls_do_not_share_the_override():
+    # Two calls on one model instance overlap: one plain, one overridden. A hook carrying the override on the
+    # instance would leak into the plain call; the override is a context variable, so each call reads only its
+    # own. A plain call on a fresh model is the reference, and the overridden call must see its own mask and values.
+    c = debug_config("dense"); model = build_model(c); model.eval()
+    fresh = build_model(c); fresh.eval()
+    idx, mask, values = inputs(c)
+    with torch.no_grad():
+        plain_reference = fresh(idx)
+        expected_override = model(idx, embed_override=(mask, values))
+
+    entered = threading.Event(); release = threading.Event()
+    outcome = {}
+    def hold_first_embedding_read(module, args, out):
+        if not entered.is_set():  # pause the overridden call at its first embedding read, override active
+            entered.set(); release.wait(timeout=30)
+        return None
+    handle = model.transformer.wte.register_forward_hook(hold_first_embedding_read)
+    def overridden():
+        try:
+            with torch.no_grad(): outcome["override"] = model(idx, embed_override=(mask, values))
+        except BaseException as error:
+            outcome["error"] = error
+    try:
+        thread = threading.Thread(target=overridden); thread.start()
+        assert entered.wait(timeout=30), "the overridden call did not reach its first embedding read"
+        with torch.no_grad(): outcome["plain"] = model(idx)  # overlaps it, on the same instance
+        release.set(); thread.join(timeout=30)
+    finally:
+        handle.remove()
+    assert not thread.is_alive(), "the overridden call did not finish"
+    assert "error" not in outcome, outcome.get("error")
+    assert torch.equal(outcome["plain"], plain_reference)
+    assert torch.equal(outcome["override"], expected_override)
 
 
 @pytest.mark.parametrize("method", ("dense", "gdn", "attnres", *MODEL_HOOKS))
@@ -183,7 +219,6 @@ def test_invalid_overrides_are_refused_with_a_clear_error(problem, message):
     c = debug_config("dense"); model = build_model(c)
     idx, mask, values = inputs(c)
     with pytest.raises(ValueError, match=message): model(idx, embed_override=problem(idx, mask, values))
-    assert not model.transformer.wte._forward_hooks and not any(t._forward_hooks for t in model.value_embeds.values())
     assert torch.isfinite(model(idx)).all()
 
 

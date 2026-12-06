@@ -287,6 +287,37 @@ def test_readout_keeps_a_model_class_with_its_own_token_loss():
     assert out.returncode == 0, out.stderr[-3000:]
 
 
+OVERRIDE = """
+import torch
+from nexttransformer.models.config import debug_config
+from nexttransformer.models.lm import build_model
+from nexttransformer.runtime import speedups
+
+config = debug_config("dense", width=64, sequence_len=32)
+model = build_model(config, "cuda", seed=0).eval()
+torch.manual_seed(0)
+idx = torch.randint(0, config.vocab_size, (2, config.sequence_len), device="cuda")
+mask = torch.zeros(idx.shape, dtype=torch.bool, device="cuda"); mask[0, [1, 4, 7]] = True; mask[1, [2, 5]] = True
+values = torch.randn((int(mask.sum()), config.width), device="cuda", dtype=model.transformer.wte.weight.dtype)
+with torch.no_grad():
+    plain = model(idx)
+    ordinary = model(idx, embed_override=(mask, values))
+    assert not torch.equal(ordinary, plain), "the override did not change the output"
+speedups.install("readout")
+with torch.no_grad():
+    accelerated = model(idx, embed_override=(mask, values))
+    accelerated_plain = model(idx)
+assert torch.equal(accelerated, ordinary), "the accelerated override differs from the ordinary one"
+assert torch.equal(accelerated_plain, plain), "the accelerated plain call changed"
+"""
+
+
+def test_readout_forward_applies_the_override():
+    """`readout` replaces `ReferenceLM.forward`; an accelerated call still applies the override bit for bit."""
+    out = subprocess.run([sys.executable, "-c", OVERRIDE], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-3000:]
+
+
 @pytest.mark.parametrize("kind", ["zipf", "uniform", "one"])
 def test_embedding_gradient(kind):
     torch.manual_seed(0)

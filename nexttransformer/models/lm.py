@@ -9,7 +9,7 @@ from torch.nn import functional as F
 from nanochat.common import COMPUTE_DTYPE
 from nexttransformer.models.backbone import GPT, GPTConfig, Linear, norm
 from nexttransformer.models.config import HYBRID, LINEAR, LOOPED, MLA, RESIDUAL, SPARSE, ModelConfig
-from nexttransformer.models.embed_override import embedding_override
+from nexttransformer.models.embed_override import embedding_override, install_hooks
 from nexttransformer.models.plugins import check_shell, load as load_plugin, reset as reset_plugin
 from nexttransformer.models.registry import PLUGIN_METHODS
 from nexttransformer.protocol.spec import Protocol
@@ -413,6 +413,7 @@ def build_model(config,device="cpu",seed=42):
     torch.manual_seed(seed)
     plugin=load_plugin(config.method) if config.method in PLUGIN_METHODS else None
     with torch.device("meta"):model=(plugin.model if plugin and plugin.model else ReferenceLM)(config)
+    install_hooks(model)
     if str(device)=="meta":return model
     model.to_empty(device=device)
     # to_empty invalidates constructor-initialized auxiliary parameters too.

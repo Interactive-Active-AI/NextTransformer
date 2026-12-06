@@ -56,14 +56,18 @@ logits = model(x, embed_override=(mask, values))                      # with tar
   reads the embedding, before the shell's normalization and smear. Every table of `value_embeds` returns zeros
   there, since the id selects no learned value. The other positions are unchanged.
 - Gradients flow to `values`. A method without value embeddings only replaces the token embedding.
-- Without the argument nothing changes: no hook is registered, and every method computes what it did.
-- A row of `values` is required for every True position; the count is read on the host, so a call with an override
-  cannot be captured in a CUDA graph.
+- The override is scoped to the call that asked for it. `(mask, values)` is held in a context variable for that
+  one invocation and read by forward hooks installed on the embedding modules at build time; a plain or overridden
+  call on the same model in another thread or task reads its own context, so it never sees another call's mask or
+  values. Without the argument the hooks do nothing and every method computes what it did.
+- A row of `values` is required for every True position; the count is read on the host (`mask.sum()`), so a call
+  with an override synchronizes the device once before the embeddings are read. Because of that host read, an
+  overridden call cannot be captured in a CUDA graph.
 - The cost audit covers every operator the override uses, so an override adds nothing to the forward count;
   the gradient into `values` is one `scatter_add`.
 - Every method built from a `ModelConfig` takes the argument, plugins with a `model` hook included
-  ([plugin guide](../guides/plugins/)). The historical native track does not, and the opt-in `--speedups`
-  runtime does not forward it.
+  ([plugin guide](../guides/plugins/)). The historical native track does not; the opt-in `--speedups` runtime
+  forwards it through the same mechanism.
 
 ## Evaluate and sample
 

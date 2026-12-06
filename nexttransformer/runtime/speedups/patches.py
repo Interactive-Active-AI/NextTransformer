@@ -241,8 +241,12 @@ def block(self, x, x0, idx, physical, virtual, total, alive=None):
     return out
 
 
-def lm_forward(self, idx, targets=None, kv_cache=None, loss_reduction="mean"):
+def lm_forward(self, idx, targets=None, kv_cache=None, loss_reduction="mean", embed_override=None):
     """Only a training forward that goes on to the loss may leave its logits uncapped."""
+    if embed_override is not None:
+        # The unpatched forward wraps the call in the override; re-enter it so the embedding hooks see the
+        # override for this call only. The accelerated kernels are untouched.
+        return ORIGINAL["forward"](self, idx, targets, kv_cache, loss_reduction, embed_override)
     self._fused_head = targets is not None and self.training and torch.is_grad_enabled() and kv_cache is None
     try: return ORIGINAL["forward"](self, idx, targets, kv_cache, loss_reduction)
     finally: self._fused_head = False
