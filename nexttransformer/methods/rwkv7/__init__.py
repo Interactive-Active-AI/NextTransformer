@@ -24,10 +24,15 @@ Adaptations to the shared shell (see the source notes): the shell's parameter-fr
 the paper's per-layer LayerNorm pre-norms and final ``ln_out``, the learned residual/x0 scalars,
 smear, backout and the logit softcap are retained, and the shell's value embeddings are dropped
 (RWKV-7 has no Value Embedding interface; its value residual uses the shared first-layer value
-precursor instead). There is no fused or chunked kernel: the recurrence is the exact per-token
-pure-PyTorch scan, in FP32 for BF16/FP16 input, which the CPU cost audit counts operator by operator.
+precursor instead). The recurrence is the official block-parallel (chunked) DPLR form, built only
+from operators the cost ledger counts (cumsum, exp, matmul, triangular solve), with the exact
+per-token pure-PyTorch scan kept as the equivalence reference. On CUDA with BF16/FP16 operands the
+``kernel="fla"`` option trains the same algebra through FLA's fused chunk DPLR Triton kernel
+(``fla.ops.rwkv7``); the CPU cost audit always counts the plain-torch chunk form, whose arithmetic
+is unchanged (the protocol charges the chunk training algorithm, not fused-kernel instructions).
 """
 import math
+import os
 
 import torch
 from torch import nn
@@ -155,6 +160,29 @@ def chunked_wkv7(r, k_tilde, v, kappa_hat, a, gk, chunk_size):
     return out.reshape(b, h, tp, n)[:, :, :t].movedim(1, 2)   # [B,T,H,N]
 
 
+def fla_wkv7(r, k_tilde, v, kappa_hat, a, gk, chunk_size):
+    """The same WKV7 recurrence through FLA's fused chunk DPLR kernel (CUDA training path).
+
+    ``fla.ops.rwkv7.chunk_rwkv7`` is ``chunk_dplr_delta_rule``, whose state is the transpose of
+    ours: it updates ``S' <- (diag(exp(gk)) + b a^T) S' + k v^T`` and reads out ``q^T S'``. With
+    the state ``S' = S^T`` and the arguments ``q=r``, ``k=k̃``, ``v=v``, ``a=-κ̂``, ``b=a ⊙ κ̂`` and
+    ``gk=log(w)`` this is exactly our ``S <- S diag(w) - (S κ̂)(a ⊙ κ̂)^T + v k̃^T`` read out as
+    ``S r`` (see the equation oracle in the tests). Operands are the feature dtype (BF16 in
+    training) with an FP32 carry and log decay inside the kernel, the registered FLA policy of the
+    shared linear methods. The CPU cost audit never runs this path: it counts the plain-torch
+    ``chunked_wkv7`` algebra above, whose arithmetic is unchanged.
+    """
+    os.environ.setdefault("FLA_DISABLE_BACKEND_DISPATCH", "1")
+    from fla.ops import backends
+    if not backends._DISPATCH_DISABLED:
+        raise RuntimeError("set FLA_DISABLE_BACKEND_DISPATCH=1 before importing FLA (registered Triton path)")
+    from fla.ops.rwkv7 import chunk_rwkv7
+    r, k_tilde, v, kappa_hat, a = (x.contiguous() for x in (r, k_tilde, v, kappa_hat, a))
+    y, _ = chunk_rwkv7(r, gk.float().contiguous(), k_tilde, v, (-kappa_hat).contiguous(),
+                       (a * kappa_hat).contiguous(), scale=1.0, chunk_size=chunk_size)
+    return y
+
+
 class RWKV7TimeMix(CausalSelfAttention):
     """One RWKV-7 time-mixing head group. Keeps the shell's linear layers.
 
@@ -239,16 +267,23 @@ class RWKV7TimeMix(CausalSelfAttention):
         kappa = F.normalize((k * self.k_k).view(b, t, h, n), dim=-1, p=2.0).view(b, t, d)
         k_tilde = k * (1 + (a - 1) * self.k_a)
 
-        r, gk, kappa, k_tilde, a, v = (z.to(acc) for z in (r, gk, kappa, k_tilde, a, v))
-        r = r.view(b, t, h, n)
-        gk = gk.view(b, t, h, n)
-        kappa = kappa.view(b, t, h, n)
-        k_tilde = k_tilde.view(b, t, h, n)
-        a = a.view(b, t, h, n)
-        v = v.view(b, t, h, n)
-
         chunk_size = c.option("chunk_size")
-        if chunk_size > 0:
+        # The recurrence, readout norm, bonus and gate all operate on the FP32 per-head views; only
+        # the recurrence itself switches to FLA's fused chunk DPLR Triton kernel on CUDA for
+        # BF16/FP16 operands (the CPU cost audit and every FP32/FP64 run keep the plain-torch
+        # chunk algebra, whose arithmetic is unchanged).
+        r = r.to(acc).view(b, t, h, n)
+        gk = gk.to(acc).view(b, t, h, n)
+        kappa = kappa.to(acc).view(b, t, h, n)
+        k_tilde = k_tilde.to(acc).view(b, t, h, n)
+        a = a.to(acc).view(b, t, h, n)
+        v = v.to(acc).view(b, t, h, n)
+        fused = (chunk_size > 0 and c.option("kernel") == "fla" and x.is_cuda
+                 and x.dtype in (torch.float16, torch.bfloat16))
+        if fused:
+            y = fla_wkv7(r.to(x.dtype), k_tilde.to(x.dtype), v.to(x.dtype), kappa.to(x.dtype),
+                         a.to(x.dtype), gk, chunk_size).to(acc)
+        elif chunk_size > 0:
             y = chunked_wkv7(r, k_tilde, v, kappa, a, gk, chunk_size)
         else:
             y = recurrent_wkv7(r, k_tilde, v, kappa, a, gk)
@@ -262,7 +297,7 @@ class RWKV7TimeMix(CausalSelfAttention):
         self.last_aux = x.new_zeros(())
         self.last_stats = {"state_precision": str(acc), "sequence_length": t,
                            "recurrence": "chunked" if chunk_size > 0 else "per-token",
-                           "chunk_size": chunk_size}
+                           "chunk_size": chunk_size, "kernel": "fla" if fused else "torch"}
         return self.c_proj(y)
 
 
@@ -377,5 +412,8 @@ def check(config):
     chunk = config.option("chunk_size")
     if type(chunk) is not int or chunk < 0 or chunk == 1:
         raise ValueError("chunk_size must be 0 (per-token reference) or an integer >= 2 (chunked)")
+    kernel = config.option("kernel")
+    if kernel not in ("torch", "fla"):
+        raise ValueError("kernel must be 'torch' (plain-torch chunk algebra) or 'fla' (fused CUDA kernel)")
     if config.head_dim < 2:
         raise ValueError("RWKV-7 needs a head dimension of at least 2 for its per-head normalization")

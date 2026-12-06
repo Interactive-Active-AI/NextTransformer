@@ -85,11 +85,12 @@
       "a_rank": 96,
       "chunk_size": 64,
       "g_rank": 192,
+      "kernel": "fla",
       "v_rank": 64,
       "w_rank": 96
     }
   },
-  "model_hash": "c4dd8f092d531f9cae73f57a5fb55298eec06c8c981a73c32208199439d72481",
+  "model_hash": "662b35e331c1ab5ec198d638f792af7ea09a903d06162022fa17a1e4ee2a0192",
   "calibration": {
     "status": "theoretical_preflight_passed",
     "formula_version": "reference-aten-math-v2",

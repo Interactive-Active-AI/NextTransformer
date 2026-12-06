@@ -303,3 +303,96 @@ def test_cost_audit_counts_every_operator_and_no_unknown():
     # The recurrence is linear in time: an audited forward/backward is strictly positive.
     for phase in ("forward", "backward", "optimizer"):
         assert actual["phases"][phase] > 0
+
+
+def test_check_rejects_invalid_kernel():
+    for value in ("triton", "cuda", "", True, 1):
+        with pytest.raises(ValueError, match="kernel"):
+            replace(candidate_config("rwkv7"), options=dict(candidate_config("rwkv7").options, kernel=value))
+
+
+def test_cpu_kernel_option_falls_back_to_the_audited_torch_form():
+    """On CPU the 'fla' option cannot run a CUDA kernel: both options use the torch chunk algebra."""
+    config = debug_config("rwkv7")
+    torch_cfg = replace(config, options=dict(config.options, kernel="torch"))
+    fla_cfg = replace(config, options=dict(config.options, kernel="fla"))
+    ref = build_model(torch_cfg)
+    other = build_model(fla_cfg)
+    other.load_state_dict(ref.state_dict())
+    tokens = torch.randint(config.vocab_size, (2, config.sequence_len))
+    torch.testing.assert_close(ref(tokens), other(tokens), atol=0, rtol=0)
+    assert ref.transformer.h[0].attn.last_stats["kernel"] == "torch"
+    assert other.transformer.h[0].attn.last_stats["kernel"] == "torch"
+
+
+requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="the FLA WKV7 kernel runs on CUDA")
+
+
+def _rel_l2(a, b):
+    a, b = a.double(), b.double()
+    return float((a - b).norm() / b.norm().clamp_min(1e-300))
+
+
+@requires_cuda
+@pytest.mark.parametrize("length", [256, 200])
+def test_fla_kernel_matches_scan_and_chunk(length):
+    """FLA chunk DPLR kernel (BF16 operands) vs the FP64 per-token oracle and the FP32 torch chunk.
+
+    Tolerances are the registered FLA numerics tolerances (checks/fla.py): output relative L2
+    <= 1e-2, gradient relative L2 <= 3e-2. The FP32 torch chunk form must match the oracle tightly.
+    """
+    from nexttransformer.methods.rwkv7 import fla_wkv7
+    b, h, n, chunk = 2, 4, 128, 64
+    g = torch.Generator(device="cuda").manual_seed(0)
+    def normal(*shape): return torch.randn(*shape, generator=g, device="cuda", dtype=torch.float64)
+    raw = dict(r=normal(b, length, h, n), k_tilde=normal(b, length, h, n), v=normal(b, length, h, n),
+               kappa=F.normalize(normal(b, length, h, n), dim=-1), a=torch.rand(b, length, h, n, generator=g, device="cuda", dtype=torch.float64),
+               gk=(torch.rand(b, length, h, n, generator=g, device="cuda", dtype=torch.float64) * 0.4 + 0.6).log())
+    probe = normal(b, length, h, n)
+    names = list(raw)
+
+    def run(cast, fn):
+        leaves = {k: raw[k].detach().to(cast).requires_grad_() for k in names}
+        if fn is fla_wkv7:
+            leaves["gk"] = raw["gk"].detach().float().requires_grad_()
+        out = fn(*(leaves[k] for k in names), chunk) if fn is not rwkv7.recurrent_wkv7 else fn(*(leaves[k] for k in names))
+        grads = torch.autograd.grad((out.double() * probe).sum(), list(leaves.values()))
+        return out.detach().double(), {k: v.double() for k, v in zip(names, grads)}
+
+    oracle_y, oracle_g = run(torch.float64, rwkv7.recurrent_wkv7)
+    chunk_y, chunk_g = run(torch.float32, rwkv7.chunked_wkv7)
+    fla_y, fla_g = run(torch.bfloat16, fla_wkv7)
+
+    assert _rel_l2(chunk_y, oracle_y) <= 1e-5
+    for k in names:
+        assert _rel_l2(chunk_g[k], oracle_g[k]) <= 1e-4
+    assert _rel_l2(fla_y, oracle_y) <= 1e-2, _rel_l2(fla_y, oracle_y)
+    for k in names:
+        assert _rel_l2(fla_g[k], oracle_g[k]) <= 3e-2, (k, _rel_l2(fla_g[k], oracle_g[k]))
+
+
+@requires_cuda
+def test_fla_mixer_matches_torch_mixer_forward_and_backward():
+    """The full mixer (BF16 activations) agrees between the FLA kernel and the torch chunk form.
+
+    Runs the first layer (no value residual) and the later layer (value residual, layer 1) at a
+    sequence length that is not a multiple of the chunk size. Tolerances are the registered FLA
+    numerics tolerances: output relative L2 <= 1e-2, gradient relative L2 <= 3e-2 (BF16).
+    """
+    base = replace(debug_config("rwkv7"), width=128, heads=2, sequence_len=68, mlp_width=512)
+    config = replace(base, options=dict(base.options, chunk_size=16))
+    torch_model = build_model(replace(config, options=dict(config.options, kernel="torch"))).cuda()
+    fla_model = build_model(replace(config, options=dict(config.options, kernel="fla"))).cuda()
+    fla_model.load_state_dict(torch_model.state_dict())
+    torch_model.to(torch.bfloat16); fla_model.to(torch.bfloat16)
+    tokens = torch.randint(config.vocab_size, (2, config.sequence_len), device="cuda")
+    yt = torch_model(tokens); yf = fla_model(tokens)
+    assert _rel_l2(yf, yt) <= 1e-2
+    for layer in (0, config.layers - 1):
+        assert fla_model.transformer.h[layer].attn.last_stats["kernel"] == "fla"
+        assert torch_model.transformer.h[layer].attn.last_stats["kernel"] == "torch"
+    probe = torch.randn_like(yt)
+    gt = torch.autograd.grad((yt * probe).sum(), list(torch_model.parameters()))
+    gf = torch.autograd.grad((yf * probe).sum(), list(fla_model.parameters()))
+    errs = [_rel_l2(a, b) for a, b in zip(gf, gt) if b.norm() > 0]
+    assert max(errs) <= 3e-2, max(errs)

@@ -11,14 +11,16 @@
     "a_rank": 96,
     "v_rank": 64,
     "g_rank": 192,
-    "chunk_size": 64
+    "chunk_size": 64,
+    "kernel": "fla"
   },
   "debug_options": {
     "w_rank": 8,
     "a_rank": 8,
     "v_rank": 8,
     "g_rank": 8,
-    "chunk_size": 4
+    "chunk_size": 4,
+    "kernel": "fla"
   },
   "shell": {"layers": 24, "mlp_width": 6144, "window_pattern": "L"},
   "layer_multiple": 1
