@@ -2,6 +2,7 @@
   "id": "rwkv7",
   "name": "RWKV-7 Goose \u00b7 WKV7",
   "family": "linear",
+  "status": "pending",
   "tagline": "Vector-gated delta rule with in-context learning rates and a shared first-layer value.",
   "description": "The WKV7 time mixing of the RWKV-7 paper: a per-head N\u00d7N state evolved by channel-wise decay, a removal key that edits out old values and a replacement key that writes new ones, a vector-valued in-context learning rate, a value residual against the first layer's value, and a bonus term. Token shift precedes every projection. The recurrence is the official block-parallel (chunked) DPLR form, with a per-token pure-PyTorch scan as the equivalence reference.",
   "paperTitle": "RWKV-7 \"Goose\" with Expressive Dynamic State Evolution",
