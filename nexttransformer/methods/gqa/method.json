@@ -1,0 +1,9 @@
+{
+ "name": "gqa",
+ "family": "others",
+ "title": "Grouped-Query Attention · GQA",
+ "paper": {"title": "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints", "url": "https://arxiv.org/abs/2305.13245"},
+ "options": {"kv_heads": 3},
+ "debug_options": {"kv_heads": 1},
+ "shell": {"layers": 26, "mlp_width": 6144, "window_pattern": "L"}
+}
