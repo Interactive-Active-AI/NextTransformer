@@ -1,0 +1,328 @@
+{
+  "protocol": "nextt-scale-2k-v1",
+  "tier": "T4",
+  "trainingFlops": 230000000000000000000,
+  "depths": [
+    20,
+    28,
+    36
+  ],
+  "sequenceLength": 2048,
+  "seed": 42,
+  "globalBatchTokens": 1048576,
+  "vocabSize": 32768,
+  "valueEmbeddings": false,
+  "data": {
+    "dataset": "karpathy/climbmix-400b-shuffle",
+    "revision": "915333b4f8b8684f39aeaafea600fea6f43fb703",
+    "packing": "BOS best-fit",
+    "devShard": 6541,
+    "validationShard": 6542
+  },
+  "training": {
+    "precision": "BF16",
+    "optimizer": "Muon + AdamW",
+    "warmupUpdates": 40,
+    "warmdownFraction": 0.65,
+    "finalLearningRateFraction": 0.05,
+    "validationEvery": 1000,
+    "coreEvery": 20000,
+    "finalBpbTokens": 20971520
+  },
+  "evaluation": [
+    "Validation BPB",
+    "CORE-22"
+  ],
+  "nodeSize": 8,
+  "overheadFraction": 0.15,
+  "hardware": [
+    "A100",
+    "H200"
+  ],
+  "families": [
+    {
+      "id": "dense",
+      "name": "Vanilla Dense",
+      "description": "Full causal multi-head attention with an independent dense FFN in every layer.",
+      "recipe": {
+        "attention": "full causal MHA",
+        "ffn": "ReLU\u00b2",
+        "ffnWidthMultiplier": 4
+      },
+      "effectiveTflops": [
+        [
+          95,
+          125,
+          150
+        ],
+        [
+          250,
+          370,
+          475
+        ]
+      ]
+    },
+    {
+      "id": "moe",
+      "name": "Vanilla MoE",
+      "description": "Full attention and a dense first FFN. Subsequent layers route each token to eight of 256 experts plus one shared expert.",
+      "recipe": {
+        "attention": "full causal MHA",
+        "firstLayerDense": true,
+        "ffn": "ReLU\u00b2",
+        "routedExperts": 256,
+        "selectedExperts": 8,
+        "sharedExperts": 1,
+        "expertWidthDivisor": 4
+      },
+      "effectiveTflops": [
+        [
+          35,
+          65,
+          95
+        ],
+        [
+          70,
+          145,
+          245
+        ]
+      ],
+      "claimBlockedBy": "#68"
+    },
+    {
+      "id": "kda-dsa",
+      "name": "Hybrid",
+      "description": "Linear and sparse-retrieval attention interleaved in one stack over the shared mixture-of-experts FFN. T3 studies the family through one instance, KDA\u2013DSA: three KDA layers followed by one sparse retrieval layer.",
+      "recipe": {
+        "pattern": [
+          "KDA",
+          "KDA",
+          "KDA",
+          "DSA"
+        ],
+        "sparseTopK": 256,
+        "indexHeads": 4,
+        "indexDim": 128,
+        "indexRotaryDim": 64,
+        "burnInUpdates": 512,
+        "kdaGateRank": 16,
+        "kdaConvWidth": 4,
+        "kdaChunk": 64,
+        "firstLayerDense": true,
+        "ffn": "ReLU\u00b2",
+        "routedExperts": 256,
+        "selectedExperts": 8,
+        "sharedExperts": 1,
+        "expertWidthDivisor": 4
+      },
+      "effectiveTflops": [
+        [
+          30,
+          60,
+          90
+        ],
+        [
+          65,
+          135,
+          230
+        ]
+      ]
+    },
+    {
+      "id": "looped",
+      "name": "Looped",
+      "description": "Four-pass fixed recursive MoE (R4): four untied prelude layers feed a shared core executed four times with prelude-output skip injection and 0.5 core residual scaling, followed by four untied coda layers.",
+      "recipe": {
+        "attention": "full causal MHA",
+        "loops": 4,
+        "backpropagation": "full",
+        "firstLayerDense": true,
+        "ffn": "ReLU\u00b2",
+        "routedExperts": 256,
+        "selectedExperts": 8,
+        "sharedExperts": 1,
+        "expertWidthDivisor": 4,
+        "expertsSharedAcrossLoops": true,
+        "coreResidualScale": 0.5,
+        "coreInput": "prelude",
+        "shellRule": "4 + core x 4 + 4"
+      },
+      "effectiveTflops": [
+        [
+          35,
+          65,
+          95
+        ],
+        [
+          70,
+          145,
+          245
+        ]
+      ]
+    }
+  ],
+  "cells": [
+    {
+      "id": "dense-T4-L20",
+      "family": "dense",
+      "layers": 20,
+      "width": 1280,
+      "heads": 10,
+      "headDim": 128,
+      "ffnWidth": 5120,
+      "estimatedUpdates": 67697,
+      "estimatedTokens": 70985449472
+    },
+    {
+      "id": "dense-T4-L28",
+      "family": "dense",
+      "layers": 28,
+      "width": 1792,
+      "heads": 14,
+      "headDim": 128,
+      "ffnWidth": 7168,
+      "estimatedUpdates": 27216,
+      "estimatedTokens": 28538044416
+    },
+    {
+      "id": "dense-T4-L36",
+      "family": "dense",
+      "layers": 36,
+      "width": 2304,
+      "heads": 18,
+      "headDim": 128,
+      "ffnWidth": 9216,
+      "estimatedUpdates": 13497,
+      "estimatedTokens": 14152630272
+    },
+    {
+      "id": "moe-T4-L20",
+      "family": "moe",
+      "layers": 20,
+      "width": 1280,
+      "heads": 10,
+      "headDim": 128,
+      "ffnWidth": 5120,
+      "expertWidth": 320,
+      "estimatedUpdates": 83600,
+      "estimatedTokens": 87660953600
+    },
+    {
+      "id": "moe-T4-L28",
+      "family": "moe",
+      "layers": 28,
+      "width": 1792,
+      "heads": 14,
+      "headDim": 128,
+      "ffnWidth": 7168,
+      "expertWidth": 448,
+      "estimatedUpdates": 34746,
+      "estimatedTokens": 36433821696
+    },
+    {
+      "id": "moe-T4-L36",
+      "family": "moe",
+      "layers": 36,
+      "width": 2304,
+      "heads": 18,
+      "headDim": 128,
+      "ffnWidth": 9216,
+      "expertWidth": 576,
+      "estimatedUpdates": 17586,
+      "estimatedTokens": 18440257536
+    },
+    {
+      "id": "kda-dsa-T4-L20",
+      "family": "kda-dsa",
+      "layers": 20,
+      "width": 1280,
+      "heads": 10,
+      "headDim": 128,
+      "ffnWidth": 5120,
+      "kdaLayers": 15,
+      "dsaLayers": 5,
+      "expertWidth": 320,
+      "estimatedUpdates": 94645,
+      "estimatedTokens": 99242475520
+    },
+    {
+      "id": "kda-dsa-T4-L28",
+      "family": "kda-dsa",
+      "layers": 28,
+      "width": 1792,
+      "heads": 14,
+      "headDim": 128,
+      "ffnWidth": 7168,
+      "kdaLayers": 21,
+      "dsaLayers": 7,
+      "expertWidth": 448,
+      "estimatedUpdates": 37728,
+      "estimatedTokens": 39560675328
+    },
+    {
+      "id": "kda-dsa-T4-L36",
+      "family": "kda-dsa",
+      "layers": 36,
+      "width": 2304,
+      "heads": 18,
+      "headDim": 128,
+      "ffnWidth": 9216,
+      "kdaLayers": 27,
+      "dsaLayers": 9,
+      "expertWidth": 576,
+      "estimatedUpdates": 18540,
+      "estimatedTokens": 19440599040
+    },
+    {
+      "id": "looped-T4-L20",
+      "family": "looped",
+      "layers": 20,
+      "width": 1280,
+      "heads": 10,
+      "headDim": 128,
+      "ffnWidth": 5120,
+      "preLayers": 4,
+      "coreLayers": 3,
+      "postLayers": 4,
+      "uniqueLayers": 11,
+      "loops": 4,
+      "expertWidth": 320,
+      "estimatedUpdates": 83600,
+      "estimatedTokens": 87660953600
+    },
+    {
+      "id": "looped-T4-L28",
+      "family": "looped",
+      "layers": 28,
+      "width": 1792,
+      "heads": 14,
+      "headDim": 128,
+      "ffnWidth": 7168,
+      "preLayers": 4,
+      "coreLayers": 5,
+      "postLayers": 4,
+      "uniqueLayers": 13,
+      "loops": 4,
+      "expertWidth": 448,
+      "estimatedUpdates": 34746,
+      "estimatedTokens": 36433821696
+    },
+    {
+      "id": "looped-T4-L36",
+      "family": "looped",
+      "layers": 36,
+      "width": 2304,
+      "heads": 18,
+      "headDim": 128,
+      "ffnWidth": 9216,
+      "preLayers": 4,
+      "coreLayers": 7,
+      "postLayers": 4,
+      "uniqueLayers": 15,
+      "loops": 4,
+      "expertWidth": 576,
+      "estimatedUpdates": 17586,
+      "estimatedTokens": 18440257536
+    }
+  ]
+}

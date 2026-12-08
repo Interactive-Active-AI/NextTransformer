@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parents[2]
 DOCS = "docs/src/content/docs/"
 NO_TESTS = ("results/", "evidence/audits/", "docs/", "website/", ".github/ISSUE_TEMPLATE/", ".github/assets/")
 SITE = ("website/", "results/", "docs/", "evidence/audits/", "moe/results/", "moe/configs/", "moe/evidence/",
-        "moe/methods/", "configs/scaling/t3.json", "nexttransformer/evaluation/core-lengths.json",
+        "moe/methods/", "configs/scaling/t3.json", "configs/scaling/t4.json", "nexttransformer/evaluation/core-lengths.json",
         "nexttransformer/scaling/reference_blocks.py", ".github/workflows/pages.yml", ".github/workflows/ci.yml")
 CONTRACT = ("nexttransformer/protocol/", "nexttransformer/evaluation/", "nexttransformer/training/",
             "nexttransformer/runtime/", "nexttransformer/train.py", "nexttransformer/evaluate.py",

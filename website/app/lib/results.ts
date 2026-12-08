@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 // Published records: every JSON file under results/ in the repository, bundled at build time.
 import { companionControls, publishedRecords, type RunSummary } from './scaling-progress';
+import { t3, t4 } from './scaling';
 import type {ArenaEntry,Method,Run} from './types';
 import historicalCore from '../../../results/core-context.json';
 const runFiles=import.meta.glob('../../../results/runs/*.json',{eager:true,import:'default'}) as Record<string,Run>;
@@ -22,5 +23,7 @@ export const SOURCE='Repository records · results/';
 const t3Runs = import.meta.glob('../../../results/scaling/runs/*.json',
   { eager: true, import: 'default' }) as Record<string, RunSummary>;
 const t3RunValues = Object.values(t3Runs);
-export const publishedT3 = publishedRecords(t3RunValues);
-export const t3Controls = companionControls(t3RunValues);
+export const publishedT3 = publishedRecords(t3RunValues, t3);
+export const t3Controls = companionControls(t3RunValues, t3);
+export const publishedT4 = publishedRecords(t3RunValues, t4);
+export const t4Controls = companionControls(t3RunValues, t4);

@@ -33,3 +33,8 @@
 .ts-control-row { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; font-size:11.5px; color:#344456; }
 .ts-control-row a { color:#526b85; text-decoration:underline; text-underline-offset:3px; }
 .ts-control-row b { font-weight:600; }
+.ts-road li.open { border-color:#cfdce7; background:#f8fafc; }
+.ts-road-btn { all:unset; display:block; width:100%; cursor:pointer; }
+.ts-road-btn:focus-visible { outline:2px solid #526b85; outline-offset:2px; border-radius:4px; }
+.ts-inline-link { all:unset; display:inline-flex; align-items:center; gap:4px; cursor:pointer; color:#526b85; text-decoration:underline; text-underline-offset:3px; }
+.ts-badge { margin-left:6px; padding:1px 6px; border-radius:999px; background:#f0f4f8; color:#526b85; font-size:10px; font-weight:550; }

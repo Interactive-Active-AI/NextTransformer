@@ -24,7 +24,7 @@ GPU = re.compile(r"(?<![A-Za-z0-9])(?:A800|A100|H800|H100|H200|H20|B200|B300|B30
 GPU_SCOPE = ("results/", "evidence/", "configs/", "docs/", "launch/", "README", "website/", ".github/assets/")
 GPU_EXEMPT = ("results/arena/",)
 # These two product names identify the public T3 budget scenarios, never run provenance.
-PLANNING_HARDWARE_FILES = {"configs/scaling/t3.json", "website/app/lib/scaling.ts",
+PLANNING_HARDWARE_FILES = {"configs/scaling/t3.json", "configs/scaling/t4.json", "website/app/lib/scaling.ts",
                            "website/app/scaling.tsx", "website/tests/scaling.test.mjs"}
 SELF = "nexttransformer/checks/public.py"
 SKIP = ("uv.lock", "package-lock.json", ".lock.txt", ".woff2", ".png", ".jpg", ".jpeg", ".ico", ".pdf", "-OFL.txt")

@@ -16,10 +16,10 @@ A family names a design axis, and T3 studies each one through a single instance.
 
 Three of the four families share the Vanilla MoE feed-forward recipe: a dense first layer, then 256 routed experts of width d/4 with eight selected per token and one shared expert. Only Vanilla Dense keeps a dense FFN in every layer. Holding the feed-forward side fixed is what lets a difference between Vanilla MoE, Hybrid and Looped be read as a difference in attention or weight sharing rather than in expert capacity.
 
-Use the [observatory](https://interactive-active-ai.github.io/NextTransformer/#scaling) to inspect model shapes and switch between hardware planning estimates. The [T3 configuration](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/configs/scaling/t3.json) is the machine-readable design. It distinguishes estimated token counts from counts awaiting a cost proof.
+Use the [observatory](https://interactive-active-ai.github.io/NextTransformer/#scaling) to inspect model shapes and switch between hardware planning estimates. The [T3 configuration](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/configs/scaling/t3.json) (`1.0 × 10²⁰` FLOPs, depths 16/20/28/32) and the [T4 configuration](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/configs/scaling/t4.json) (`2.3 × 10²⁰` FLOPs, depths 20/28/36) are the machine-readable designs.
 
 ## Research sequence
 
-T3 samples the first size curve. T4 refines the fit. T5 checks predictions registered using the smaller stages. After scoring T5, freeze the final forecasts for all families and evaluate them independently at C200. Details for later stages will be released progressively.
+T3 samples the first size curve (Dense, Hybrid KDA–DSA and Looped R4 complete; Vanilla MoE pending #68). **T4 (`2.30 × 10²⁰` FLOPs) is now open** for Vanilla Dense, Hybrid KDA–DSA and Looped R4 (with Vanilla MoE T4 unlocking once #68 merges) to refine the joint fit across two compute tiers. T5 (`1.06 × 10²¹` FLOPs) checks preregistered predictions using all T3 and T4 endpoints. After scoring T5, freeze the final forecasts for all four families together and evaluate them independently at C200.
 
 The historical [4K Dense run](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/scaling/runs/dense_200b.json) supplies a compute reference. Its quality scores and the 49B leaderboard remain outside the 2K fit. See the [protocol](../protocol/) and [contribution guide](../contribute/).

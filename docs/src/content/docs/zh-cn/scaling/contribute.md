@@ -1,20 +1,20 @@
 ---
-title: 参与 T3 研究
+title: 参与 T3 与 T4 研究
 description: 选择计划点、核对实现与成本，并提交可复核的记录。
 ---
 
-从[观测站](../../../../#scaling)选择家族与深度，下载 [T3 配置清单](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/configs/scaling/t3.json)。例如 `dense-T3-L20` 为 20 层、宽 1,280、10 个头。按主项估算训练 29,433 步，约 30.86B tokens；正式值以实际成本证明为准。
+在[观测站](../../../../#scaling)切换 `T3` 或 `T4` 选择家族与深度，并下载对应配置清单（[T3](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/configs/scaling/t3.json) 或 [T4](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/configs/scaling/t4.json)）。例如 `dense-T4-L28` 为 28 层、宽 1,792、14 个头，在 `2.30 × 10²⁰` FLOPs 预算下计划训练 27,216 步（约 28.54B tokens）。
 
-## 四个家族的参考代码
+## 四个家族的参考代码与开放状态
 
-[网站的 Contribute 入口](../../../../#contribute)列出仍开放的 T3 配置，可查看参考代码、待接入的工作和协作 issue。已发布结果的配置即告关闭，不再列出；已有协作 issue 的配置表示已被认领，安排算力前请先查看。已发布的 Dense 记录已完整跑通共用的训练与评测流程，剩余的 Dense 配置只需配置文件和正式训练，无需新代码。
+[网站的 Contribute 入口](../../../../#contribute)列出当前所有仍开放的 T3 与 T4 配置，附带参考代码、配置文件路径、成本证明和协作 issue。已发布结果的配置自动关闭；已有协作 issue 的配置表示已被认领；Vanilla MoE 的 T4 单元需待 `#68` 合并后开放认领。Dense、Hybrid KDA–DSA 与 Looped R4 的 T3 正式运行已将训练与评测链路完整验证，这三个家族的 T4 开放单元均已附带现成配置与成本证明。
 
-| 家族 | 可复用的代码 | T3 还需要的贡献 |
+| 家族 | 可复用的代码与配置 | 当前 T3 与 T4 状态 |
 | --- | --- | --- |
-| Vanilla Dense | [全注意力骨干](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/models/backbone.py)和[关闭 VE 的基准配置](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/configs/others/mha_no_ve.json) | 按所选宽度和深度接入全因果注意力，验证 FLOPs、断点恢复和评测计划。 |
-| Vanilla MoE | [`RoutedFFN`](../../../../#contribute?cell=moe-T3-L20) 实现归一化 top-k 路由和一个共享的 ReLU² 专家。分布式实现可对照 [Megatron-Core](https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/transformer/moe/moe_layer.py)。 | 首层保留 Dense FFN，后续层接入 256 个路由专家，每 token 选 8 个，另加 1 个共享专家；用预实验验证负载均衡策略和开销。 |
-| Hybrid（以 KDA–DSA 为例） | [`KdaDsaGroup`](../../../../#contribute?cell=kda-dsa-T3-L20) 将三个 [KDA 层](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/models/linear.py)与一个 [DSA 层](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/models/sparse.py)组合，每层各接一个前馈模块。 | 按目标深度重复该组，前馈沿用与 Vanilla MoE 相同的 `RoutedFFN` 配方并保留稠密首层，同时接入索引器损失。分别核算前 512 次更新的预热成本和后续稀疏阶段成本。 |
-| Looped | [四圈 R4 配置与结果](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/configs/scaling/looped_r4) · [专家并行训练器](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/scaling/train_moe.py) · [两圈参考配置](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/configs/scaling) | 四个主尺度的四圈 R4 结果（L16、L20、L28、L32）与两组对照（`l20-shell`、`l32-embed`）均已发布并接入观测站的 Looped T3 槽位。[进度与详情](https://github.com/Interactive-Active-AI/NextTransformer/issues/99) |
+| Vanilla Dense | [全注意力骨干](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/models/backbone.py) · [T4 配置（`t4_dense_l*.json`）](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/configs/scaling) | T3 四点已全部发布。**T4 已开放**（`dense-T4-L20`、`L28`、`L36`），直接复用 `nexttransformer.scaling.train`。 |
+| Vanilla MoE | [`RoutedFFN`](../../../../#contribute?cell=moe-T3-L20) · [Megatron-Core](https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/transformer/moe/moe_layer.py) · [T4 成本证明](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/evidence/costs/scaling-t4-experts-20261208) | T3 在 `#68` 推进中；**T4 单元（`moe-T4-L20`、`L28`、`L36`）**已完成预算核算与成本证明，待 `#68` 合并后开放认领。 |
+| Hybrid（以 KDA–DSA 为例） | [`KdaDsaGroup`](../../../../#contribute?cell=kda-dsa-T4-L20) · [T4 配置（`t4_kda_dsa_l*.json`）](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/configs/scaling) · [T4 成本证明](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/evidence/costs/scaling-t4-experts-20261208) | T3 四点已全部发布。**T4 已开放**（`kda-dsa-T4-L20`、`L28`、`L36`），含 burn-in 与稀疏两阶段算子级成本证明，直接复用 `nexttransformer.scaling.expert_train`。 |
+| Looped | [T4 R4 配置](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/configs/scaling/looped_r4_t4) · [T4 启动脚本](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/launch/scaling/looped_r4_t4.sh) · [专家并行训练器](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/scaling/train_moe.py) | T3 四个主尺度 R4 与两组对照均已发布（[#99](https://github.com/Interactive-Active-AI/NextTransformer/issues/99)）。**T4 已开放**（`looped-T4-L20` 对应 `l20-shell`、`L28`、`L36`，另附可选对照）。 |
 
 ### 在 CPU 上运行示例
 
@@ -24,13 +24,13 @@ description: 选择计划点、核对实现与成本，并提交可复核的记�
 NANOCHAT_DTYPE=float32 OMP_NUM_THREADS=1 python -m nexttransformer.scaling.reference_blocks
 ```
 
-示例用合成输入对已有的 Dense、固定递归基准模型以及三个专家家族执行前向和反向。MoE 的小例子从 8 个专家中选 2 个；Looped 与 Hybrid 在各自结构之上放同一个路由模块，并在整个栈的最底层保留一个稠密层。KDA–DSA 会分别运行预热和稀疏阶段。正式 T3 实验还需要完成训练器接入、成本核算和吞吐实测。
+示例用合成输入对已有的 Dense、固定递归基准模型以及三个专家家族执行前向和反向。MoE 的小例子从 8 个专家中选 2 个；Looped 与 Hybrid 在各自结构之上放同一个路由模块，并在整个栈的最底层保留一个稠密层。KDA–DSA 会分别运行预热和稀疏阶段。正式实验还需要对应训练器、成本核算和吞吐实测。
 
 ## 认领与提交
 
-1. 在 [T3 协作 issue](https://github.com/Interactive-Active-AI/NextTransformer/issues/new?template=scaling_cell.yml) 标注配置编号、想参与的工作及可用资源。安排算力前，与维护者确认实现和证明。
+1. 在 [2K 扩展协作 issue](https://github.com/Interactive-Active-AI/NextTransformer/issues/new?template=scaling_cell.yml) 标注配置编号（如 `dense-T4-L28`、`kda-dsa-T4-L20`、`looped-T4-L36`）、想参与的工作及可用资源。安排算力前，与维护者确认实现和证明。
 2. 按 [2K 协议](../protocol/)核对各家族的内核、数据前缀、显存、恢复行为与阶段成本，区分规划吞吐和实测吞吐。
 3. 正式运行锁定经核对的实现、配置、证明与数据指纹，固定 seed 42，完整保留计划中的评测。记录独立最终 BPB、完整 CORE-22、实际 tokens 与累计 FLOPs，并附检查点和来源链接。
 4. 在 PR 正文用 `Closes #N` 指向对应的协作 issue，记录合并后认领即自动关闭。若该 issue 还认领了本 PR 未交付的配置，改写 `Part of #N`，保留 issue 给其余部分。
 
-也可参与拟合分析、审计和已发布模型的额外评测。后续各档随配置公布而开放。
+也可参与拟合分析、审计和已发布模型的额外评测。T5 与 C200 将在 T3、T4 终点汇总并完成事前预测登记后开放。

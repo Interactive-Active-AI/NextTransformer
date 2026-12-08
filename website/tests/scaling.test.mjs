@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { companionControls, openCells, publishedCells, publishedRecords } from '../app/lib/scaling-progress.ts';
-import { t3, budget } from '../app/lib/scaling.ts';
+import { claimableCells, companionControls, openCells, publishedCells, publishedRecords } from '../app/lib/scaling-progress.ts';
+import { t3, t4, budget } from '../app/lib/scaling.ts';
 
 test('only the sixteen public T3 designs enter the study manifest', () => {
   assert.deepEqual(t3.depths, [16, 20, 28, 32]);
@@ -109,4 +109,48 @@ test('Looped R4 primary runs populate the four T3 Looped slots and controls stay
   assert.equal(controls.has('looped-T3-L16'), false);
   assert.equal(controls.has('looped-T3-L28'), false);
   assert.deepEqual(openCells(published).map(c => c.family), ['moe', 'moe', 'moe', 'moe']);
+});
+
+test('the twelve public T4 designs match the 2.30e20 FLOPs budget and R4 Looped shell', () => {
+  assert.equal(t4.tier, 'T4');
+  assert.deepEqual(t4.depths, [20, 28, 36]);
+  assert.equal(t4.sequenceLength, 2048);
+  assert.equal(t4.seed, 42);
+  assert.equal(t4.valueEmbeddings, false);
+  assert.equal(t4.trainingFlops, 2.3e20);
+  assert.equal(t4.families.length, 4);
+  assert.equal(t4.cells.length, 12);
+  assert.equal(new Set(t4.cells.map(c => c.id)).size, 12);
+  const moeFamily = t4.families.find(f => f.id === 'moe');
+  assert.equal(moeFamily.claimBlockedBy, '#68');
+  for (const c of t4.cells) {
+    assert.equal(c.width, c.layers * 64);
+    assert.equal(c.heads * c.headDim, c.width);
+    assert.equal(c.id, c.family + '-T4-L' + c.layers);
+    assert.ok(Number.isInteger(c.estimatedUpdates) && c.estimatedUpdates > 0);
+    assert.equal(c.estimatedTokens, c.estimatedUpdates * t4.globalBatchTokens);
+    if (c.family === 'looped') {
+      assert.equal(c.loops, 4);
+      assert.equal(c.preLayers, 4);
+      assert.equal(c.postLayers, 4);
+      assert.equal(c.preLayers + 4 * c.coreLayers + c.postLayers, c.layers);
+      assert.equal(c.uniqueLayers, c.preLayers + c.coreLayers + c.postLayers);
+    }
+    if (c.family === 'kda-dsa') {
+      assert.equal(c.kdaLayers, 3 * c.dsaLayers);
+      assert.equal(c.kdaLayers + c.dsaLayers, c.layers);
+    }
+  }
+  const claimable = claimableCells(new Set(), t4);
+  assert.equal(claimable.length, 9);
+  assert.ok(!claimable.some(c => c.family === 'moe'));
+  // Verify T4 primary Looped R4 mapping (l20-shell -> looped-T4-L20, l20 -> companion control)
+  const sample = JSON.parse(readFileSync(new URL('../../results/scaling/runs/looped-r4-t3-l20-shell.json', import.meta.url)));
+  const t4Shell = { ...sample, id: 'looped-r4-t4-l20-shell', training: { ...sample.training, steps: 83600 }, core: [{ step: 83600, value: sample.finalCore.value }] };
+  const t4Thin = { ...sample, id: 'looped-r4-t4-l20', training: { ...sample.training, steps: 83600 }, core: [{ step: 83600, value: sample.finalCore.value }] };
+  const pubT4 = publishedRecords([t4Shell, t4Thin], t4);
+  assert.deepEqual([...pubT4.keys()], ['looped-T4-L20']);
+  assert.equal(pubT4.get('looped-T4-L20').id, 'looped-r4-t4-l20-shell');
+  const ctrlT4 = companionControls([t4Shell, t4Thin], t4);
+  assert.deepEqual(ctrlT4.get('looped-T4-L20')?.map(r => r.id), ['looped-r4-t4-l20']);
 });

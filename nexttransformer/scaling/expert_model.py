@@ -37,7 +37,7 @@ from nexttransformer.models.config import CHUNK_BACKENDS
 from nexttransformer.models.linear import CausalDepthwise, LinearMixer
 from nexttransformer.models.lm import FlexibleMLP
 from nexttransformer.models.sparse import BACKENDS as SPARSE_BACKENDS, SparseMixer
-from nexttransformer.scaling.moe_recipe import EXPERT_FAMILIES, load_t3_recipe
+from nexttransformer.scaling.moe_recipe import EXPERT_FAMILIES, load_t3_recipe, manifest_for_cell
 
 MANIFEST = Path(__file__).resolve().parents[2] / "configs/scaling/t3.json"
 MIXERS = {"KDA": "kda", "DSA": "dsa"}
@@ -163,7 +163,7 @@ class ExpertArchitecture:
 
 def load_architecture(cell_id, path=None):
     """The architecture of a T3 cell of the three expert families, read from the manifest."""
-    path = Path(path) if path else MANIFEST
+    path = Path(path) if path else manifest_for_cell(cell_id)
     recipe = load_t3_recipe(cell_id, path)   # refuses a drifted shared feed-forward recipe
     data = json.loads(path.read_text())
     cell = next(c for c in data["cells"] if c["id"] == cell_id)

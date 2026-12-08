@@ -1,5 +1,5 @@
 import { CORE_TASKS } from './core-scores.ts';
-import { t3 } from './scaling.ts';
+import { t3, type Cell, type TierSpec } from './scaling.ts';
 
 export type RunSummary = {
   id: string;
@@ -24,10 +24,10 @@ export type RunSummary = {
   finalCore?: { value: number; tasks: Record<string, number> };
 };
 
-function matchesCellGeometry(run: RunSummary, cell: (typeof t3.cells)[number]): boolean {
+function matchesCellGeometry(run: RunSummary, cell: Cell, spec: TierSpec): boolean {
   return (
-    run.protocol === t3.protocol &&
-    run.model?.sequenceLength === t3.sequenceLength &&
+    run.protocol === spec.protocol &&
+    run.model?.sequenceLength === spec.sequenceLength &&
     run.model.width === cell.width &&
     run.model.heads === cell.heads &&
     (run.model.layers === undefined || run.model.layers === cell.layers)
@@ -50,32 +50,42 @@ function isCompleteEndpoint(run: RunSummary): boolean {
   );
 }
 
+function primaryLoopedR4Id(tier: string, depth: number): string {
+  const tag = tier.toLowerCase();
+  // At T4, the primary L20 Looped R4 cell uses the uniform 4 + c x 4 + 4 shell (`l20-shell`).
+  if (tag === 't4' && depth === 20) return 'looped-r4-t4-l20-shell';
+  return `looped-r4-${tag}-l${depth}`;
+}
+
 // The record behind each published cell, so a view can show the measured endpoint and not only that one exists.
-// For the Looped family, primary four-pass R4 records (`looped-r4-t3-l<depth>`) populate the four T3 slots.
-export function publishedRecords(records: RunSummary[]) {
+// For the Looped family, primary four-pass R4 records populate the T3 and T4 Looped slots.
+export function publishedRecords(records: RunSummary[], spec: TierSpec = t3) {
   const completed = new Map<string, RunSummary>();
   for (const run of records) {
-    const exact = t3.cells.find(c => c.id === run.id && c.family === run.family);
+    const exact = spec.cells.find(c => c.id === run.id && c.family === run.family);
     const loopedPrimary = !exact && run.family === 'looped'
-      ? t3.cells.find(c => c.family === 'looped' && run.id === `looped-r4-t3-l${c.layers}`)
+      ? spec.cells.find(c => c.family === 'looped' && run.id === primaryLoopedR4Id(spec.tier, c.layers))
       : undefined;
     const cell = exact ?? loopedPrimary;
-    if (!cell || !matchesCellGeometry(run, cell) || !isCompleteEndpoint(run)) continue;
+    if (!cell || !matchesCellGeometry(run, cell, spec) || !isCompleteEndpoint(run)) continue;
     if (exact || !completed.has(cell.id)) completed.set(cell.id, run);
   }
   return completed;
 }
 
-// Matched Looped R4 controls (`looped-r4-t3-l<depth>-<variant>`) displayed alongside their primary depth cell.
-export function companionControls(records: RunSummary[]) {
+// Matched Looped R4 controls displayed alongside their primary depth cell.
+export function companionControls(records: RunSummary[], spec: TierSpec = t3) {
   const controls = new Map<string, RunSummary[]>();
+  const tag = spec.tier.toLowerCase();
+  const re = new RegExp(`^looped-r4-${tag}-l(\\d+)(?:-(.+))?$`);
   for (const run of records) {
     if (run.family !== 'looped') continue;
-    const match = /^looped-r4-t3-l(\d+)-(.+)$/.exec(run.id);
+    const match = re.exec(run.id);
     if (!match) continue;
     const depth = Number(match[1]);
-    const cell = t3.cells.find(c => c.family === 'looped' && c.layers === depth);
-    if (!cell || !matchesCellGeometry(run, cell) || !isCompleteEndpoint(run)) continue;
+    if (run.id === primaryLoopedR4Id(spec.tier, depth)) continue;
+    const cell = spec.cells.find(c => c.family === 'looped' && c.layers === depth);
+    if (!cell || !matchesCellGeometry(run, cell, spec) || !isCompleteEndpoint(run)) continue;
     const list = controls.get(cell.id) ?? [];
     if (!list.some(item => item.id === run.id)) {
       list.push(run);
@@ -85,11 +95,17 @@ export function companionControls(records: RunSummary[]) {
   return controls;
 }
 
-export function publishedCells(records: RunSummary[]) {
-  return new Set(publishedRecords(records).keys());
+export function publishedCells(records: RunSummary[], spec: TierSpec = t3) {
+  return new Set(publishedRecords(records, spec).keys());
 }
 
 // Scaling records are immutable, so a cell that has one cannot receive a second run and is no longer open to claim.
-export function openCells(published: { has(id: string): boolean }) {
-  return t3.cells.filter(c => !published.has(c.id));
+export function openCells(published: { has(id: string): boolean }, spec: TierSpec = t3) {
+  return spec.cells.filter(c => !published.has(c.id));
+}
+
+// Open cells whose family is not blocked on an earlier tier's merge (e.g., Vanilla MoE T4 awaiting #68).
+export function claimableCells(published: { has(id: string): boolean }, spec: TierSpec = t3) {
+  const blocked = new Set(spec.families.filter(f => f.claimBlockedBy).map(f => f.id));
+  return openCells(published, spec).filter(c => !blocked.has(c.family));
 }
