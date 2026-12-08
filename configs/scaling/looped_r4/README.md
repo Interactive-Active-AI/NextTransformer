@@ -13,7 +13,7 @@ All six cells train a recurrent MoE from scratch under the 2K T3 protocol. Each 
 
 ## Completed T3 results
 
-All six full-budget records are published under [`results/scaling/runs/`](../../../results/scaling/runs/). Each run completed its scheduled validation curve, independent final BPB pass and full 22-task CORE-22 evaluation under `nextt-scale-2k-v1` (seed 42, 1,048,576 input tokens per update, ~10²⁰ main-term training FLOPs). The registered two-pass `looped-T3-L{16,20,28,32}` slots remain separate in [issue #99](https://github.com/Interactive-Active-AI/NextTransformer/issues/99).
+All six full-budget records are published under [`results/scaling/runs/`](../../../results/scaling/runs/). Each run completed its scheduled validation curve, independent final BPB pass and full 22-task CORE-22 evaluation under `nextt-scale-2k-v1` (seed 42, 1,048,576 input tokens per update, ~10²⁰ main-term training FLOPs). The four primary four-pass runs (`l16`, `l20`, `l28`, `l32`) populate the Looped T3 slots in the [observatory](https://interactive-active-ai.github.io/NextTransformer/#scaling), alongside the `l20-shell` and `l32-embed` controls; two-pass reference configs remain in [`configs/scaling/`](../) ([issue #99](https://github.com/Interactive-Active-AI/NextTransformer/issues/99)).
 
 | Cell | Stored params | Updates | Input tokens | Final val BPB ↓ | Final train BPB | Full CORE-22 ↑ | GPU hours | Record |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |

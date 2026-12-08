@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
-import { openCells, publishedCells, publishedRecords } from '../app/lib/scaling-progress.ts';
+import { readdirSync, readFileSync } from 'node:fs';
+import { companionControls, openCells, publishedCells, publishedRecords } from '../app/lib/scaling-progress.ts';
 import { t3, budget } from '../app/lib/scaling.ts';
 
 test('only the sixteen public T3 designs enter the study manifest', () => {
@@ -89,4 +89,24 @@ test('a published cell stops being offered for contribution', () => {
   // Every family still has work left, so none of the four disappears from the picker.
   assert.deepEqual([...new Set(open.map(c => c.family))], t3.families.map(f => f.id));
   assert.deepEqual(openCells(new Set(t3.cells.map(c => c.id))), []);
+});
+
+test('Looped R4 primary runs populate the four T3 Looped slots and controls stay separate', () => {
+  const runsDir = new URL('../../results/scaling/runs/', import.meta.url);
+  const allRuns = readdirSync(runsDir)
+    .filter(name => name.endsWith('.json'))
+    .map(name => JSON.parse(readFileSync(new URL(name, runsDir))));
+  const published = publishedRecords(allRuns);
+  for (const depth of t3.depths) {
+    const slot = `looped-T3-L${depth}`;
+    assert.ok(published.has(slot), `missing published slot ${slot}`);
+    assert.equal(published.get(slot).id, `looped-r4-t3-l${depth}`);
+  }
+  assert.equal(published.size, 12);
+  const controls = companionControls(allRuns);
+  assert.deepEqual(controls.get('looped-T3-L20')?.map(r => r.id), ['looped-r4-t3-l20-shell']);
+  assert.deepEqual(controls.get('looped-T3-L32')?.map(r => r.id), ['looped-r4-t3-l32-embed']);
+  assert.equal(controls.has('looped-T3-L16'), false);
+  assert.equal(controls.has('looped-T3-L28'), false);
+  assert.deepEqual(openCells(published).map(c => c.family), ['moe', 'moe', 'moe', 'moe']);
 });

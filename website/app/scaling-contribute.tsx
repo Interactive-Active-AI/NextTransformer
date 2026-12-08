@@ -20,7 +20,7 @@ const resources: Record<string, { next: string; links: [string, string][] }> = {
     links: [['KdaDsaGroup · download .py', example], ['KDA mixer', 'nexttransformer/models/linear.py'], ['DSA mixer', 'nexttransformer/models/sparse.py']],
   },
   looped: {
-    next: 'Verify cost across both shared-core passes. Follow the coordination issue for the four registered depths and the separate four-pass experiments.',
+    next: 'Four-pass R4 primary runs and two controls are published under configs/scaling/looped_r4/ and populate the T3 Looped slots. Follow issue #99 for details.',
     links: [['Expert-parallel trainer', 'nexttransformer/scaling/train_moe.py'], ['R4 recipes and controls', 'configs/scaling/looped_r4/README.md'], ['Claim and progress · #99', 'https://github.com/Interactive-Active-AI/NextTransformer/issues/99']],
   },
 };
@@ -49,7 +49,7 @@ export default function ScalingContribute({ initialCell }: { initialCell: string
         {t3.families.map(f=>{const cells=open.filter(c=>c.family===f.id);return cells.length?<optgroup key={f.id} label={f.name}>{cells.map(c=><option key={c.id} value={c.id}>{c.id}</option>)}</optgroup>:null})}
       </select></label>
     <div aria-live="polite"><p><strong>{published ? 'Result published. This cell is closed to new runs.' : 'Result pending.'}</strong>{' '}
-      {published ? <a href={REPO_FILE+'results/scaling/runs/'+id+'.json'}>View the published record</a> : material.next}</p>
+      {published ? <a href={REPO_FILE+'results/scaling/runs/'+published.id+'.json'} target="_blank" rel="noreferrer">View the published record</a> : material.next}</p>
       <div className="ts-reference-links" aria-label="Reference code">{material.links.map(([name,path])=><a key={path} href={path === example || path.startsWith('https://') ? path : REPO_FILE + path} download={path === example ? 'reference_blocks.py' : undefined} target="_blank" rel="noreferrer">{name} <ArrowUpRight size={12}/></a>)}</div>
     </div>
     <div className="ts-join-actions">{published

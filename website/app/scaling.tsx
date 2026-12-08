@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import { Activity, ArrowDownToLine, ArrowUpRight, BookOpen, Check, CircleDashed, Layers3 } from 'lucide-react';
 import { docs, REPO_FILE } from './lib/links';
-import { publishedT3 } from './lib/results';
+import { publishedT3, t3Controls } from './lib/results';
 import { budget, t3 } from './lib/scaling';
 import type { Cell, Family, Hardware } from './lib/scaling';
 import './scaling.css';
@@ -46,10 +46,15 @@ function Scaling() {
   const quantity=(v:number)=>number(v,unit==='days'?1:0);
   const unitText=unit==='days'?'node-days':'GPU-hours';
   const measured=publishedT3.get(cell.id);
+  const controls=t3Controls.get(cell.id)??[];
   const tokens=cell.estimatedTokens===null?'Pending proof':number(cell.estimatedTokens/1e9,2)+'B';
-  const note=cell.estimatedTokens===null?'The dense burn-in and sparse phase need separate cost proofs.':'Token and update counts use the planning ledger, rounded to whole updates.';
-  const shape=cell.preLayers!==undefined?cell.preLayers+' + '+cell.coreLayers+' × 2 + '+cell.postLayers:cell.kdaLayers!==undefined?cell.kdaLayers+' KDA + '+cell.dsaLayers+' DSA':cell.expertWidth!==undefined?'256 / 8 / 1':'4 × width';
-  const shapeLabel=cell.preLayers!==undefined?'Prelude / core / coda':cell.kdaLayers!==undefined?'Mixer layers':cell.expertWidth!==undefined?'Routed / selected / shared':'FFN expansion';
+  const note=cell.estimatedTokens===null?'The dense burn-in and sparse phase need separate cost proofs.':measured&&measured.id!==cell.id?'Four-pass Looped R4 record matched to the T3 compute budget; token and update counts match the planning ledger.':'Token and update counts use the planning ledger, rounded to whole updates.';
+  const loops=measured?.model?.loops??(cell.preLayers!==undefined?2:undefined);
+  const pre=measured?.model?.preLayers??cell.preLayers;
+  const core=measured?.model?.coreLayers??cell.coreLayers;
+  const post=measured?.model?.postLayers??cell.postLayers;
+  const shape=pre!==undefined&&core!==undefined&&post!==undefined&&loops!==undefined?pre+' + '+core+' × '+loops+' + '+post:cell.kdaLayers!==undefined?cell.kdaLayers+' KDA + '+cell.dsaLayers+' DSA':cell.expertWidth!==undefined?'256 / 8 / 1':'4 × width';
+  const shapeLabel=pre!==undefined?(loops===4?'Prelude / core / coda (R4)':'Prelude / core / coda'):cell.kdaLayers!==undefined?'Mixer layers':cell.expertWidth!==undefined?'Routed / selected / shared':'FFN expansion';
   return <section className="t3-study" id="scaling" aria-labelledby="ts-title">
     <header className="ts-hero">
       <div><div className="ts-eyeline"><i/>Scaling study <span>/</span> 2K pretraining</div><h1 id="ts-title">Scaling at fixed compute<span>.</span></h1>
@@ -85,10 +90,19 @@ function Scaling() {
           <Tradeoff family={family} cell={cell} onPick={setDepth}/>
           <dl className="ts-values">{[['Width / heads',number(cell.width)+' / '+cell.heads],[shapeLabel,shape],['Training tokens',tokens],['Updates',cell.estimatedUpdates===null?'Pending proof':number(cell.estimatedUpdates)]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           <p className="ts-note">{note}</p>
-          {measured&&<div className="ts-measured"><small>Measured at the endpoint</small>
-            <dl className="ts-values">{[['Final validation BPB',number(measured.finalBpb!.val,4)],['CORE-22',number(measured.finalCore!.value,4)]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>}
-          <div className="ts-cell-status"><span>{publishedT3.has(cell.id)
-            ? <a href={REPO_FILE+'results/scaling/runs/'+cell.id+'.json'}>Published result ↗</a>
+          {measured&&<div className="ts-measured"><small>{measured.id===cell.id?'Measured at the endpoint':'Measured at the endpoint · Looped R4 (4-pass)'}</small>
+            <dl className="ts-values">{[['Final validation BPB',number(measured.finalBpb!.val,4)],['CORE-22',number(measured.finalCore!.value,4)]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+            {controls.length>0&&<div className="ts-controls"><small>Matched R4 control</small>{controls.map(ctrl=>{
+              const label=ctrl.id.endsWith('-shell')&&ctrl.model?.preLayers!==undefined
+                ? `Shell layout (${ctrl.model.preLayers} + ${ctrl.model.coreLayers} × ${ctrl.model.loops} + ${ctrl.model.postLayers})`
+                : ctrl.id.endsWith('-embed')
+                  ? 'Embedding input skip'
+                  : ctrl.name??ctrl.id;
+              return <div className="ts-control-row" key={ctrl.id}><a href={REPO_FILE+'results/scaling/runs/'+ctrl.id+'.json'} target="_blank" rel="noreferrer">{label} ↗</a><b>BPB {number(ctrl.finalBpb!.val,4)} · CORE {number(ctrl.finalCore!.value,4)}</b></div>;
+            })}</div>}
+          </div>}
+          <div className="ts-cell-status"><span>{measured
+            ? <a href={REPO_FILE+'results/scaling/runs/'+measured.id+'.json'} target="_blank" rel="noreferrer">{measured.id===cell.id?'Published result ↗':'Published R4 result ↗'}</a>
             : 'Formal result pending'}</span>
             <a href={measured?'#contribute':'#contribute?cell='+encodeURIComponent(cell.id)}>{measured?'Contribute to an open cell':'Contribute to '+cell.id} <ArrowUpRight size={12}/></a></div>
         </aside>
