@@ -1,0 +1,167 @@
+{
+ "id": "looped-r4-t3-l28",
+ "name": "T3 Looped R4 l28",
+ "family": "looped",
+ "protocol": "nextt-scale-2k-v1",
+ "config": "configs/scaling/looped_r4/l28.json",
+ "configSha256": "1a61516537166467fd99d3ef5da30987e1b30adc4c60b7b36837273eb8a54954",
+ "model": {
+  "layers": 28,
+  "uniqueLayers": 13,
+  "preLayers": 4,
+  "coreLayers": 5,
+  "postLayers": 4,
+  "loops": 4,
+  "coreResidualScale": 0.5,
+  "width": 1792,
+  "heads": 14,
+  "expertWidth": 448,
+  "routedExperts": 256,
+  "topK": 8,
+  "sequenceLength": 2048,
+  "vocabSize": 32768,
+  "coreInput": "prelude",
+  "muonDecayReferenceParameters": 7338426368
+ },
+ "parameters": {
+  "total": 5267390516,
+  "blocks": 5149949952,
+  "activeUniqueBlocks": 371589120,
+  "activeExecutedBlocks": 787906560,
+  "blocksAndHead": 5208670208
+ },
+ "training": {
+  "steps": 15107,
+  "inputTokens": 15840837632,
+  "globalBatchTokens": 1048576,
+  "worldSize": 8,
+  "microBatch": 8,
+  "gradientAccumulation": 8,
+  "recomputePolicy": "none",
+  "recomputedPhysicalLayers": 0,
+  "cacheExpertWeights": true,
+  "theoreticalGflopsPerToken": 6.312886272,
+  "trainingFlopsEstimate": 1.0000140642403379e+20,
+  "gpuHours": 134.37562312396244,
+  "medianMfu": 0.21867198374480615
+ },
+ "source": {
+  "sha256": "3f8576f209dfe114099c84beb25923d149cc4db4cefe58d788d4ebf1e5eec67e",
+  "nativeManifestSha256": "7f37aebc75cf8b451fd9c9a1b19d71a6012f7f94678bf5dfbcb23aa12f6c5474",
+  "dataSha256": "c694fefb96ebc78590c5b8d477ed8b8c64c5bbab56941e4eb4cc8ea24c24693a",
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "attention": "fa3"
+ },
+ "val": [
+  {
+   "step": 0,
+   "value": 3.168833920892685
+  },
+  {
+   "step": 1000,
+   "value": 0.8418408107478842
+  },
+  {
+   "step": 2000,
+   "value": 0.790510164269862
+  },
+  {
+   "step": 3000,
+   "value": 0.7677791584455695
+  },
+  {
+   "step": 4000,
+   "value": 0.7546297397991596
+  },
+  {
+   "step": 5000,
+   "value": 0.7451201018421268
+  },
+  {
+   "step": 6000,
+   "value": 0.734769775658952
+  },
+  {
+   "step": 7000,
+   "value": 0.7232641871481206
+  },
+  {
+   "step": 8000,
+   "value": 0.7138358122269342
+  },
+  {
+   "step": 9000,
+   "value": 0.7058112620711294
+  },
+  {
+   "step": 10000,
+   "value": 0.6987502260767361
+  },
+  {
+   "step": 11000,
+   "value": 0.6926050873645833
+  },
+  {
+   "step": 12000,
+   "value": 0.6871645387569328
+  },
+  {
+   "step": 13000,
+   "value": 0.6825468657042433
+  },
+  {
+   "step": 14000,
+   "value": 0.6787777394090991
+  },
+  {
+   "step": 15000,
+   "value": 0.6760219561855989
+  },
+  {
+   "step": 15107,
+   "value": 0.6758428398809431
+  }
+ ],
+ "core": [
+  {
+   "step": 15107,
+   "value": 0.3114009856889564
+  }
+ ],
+ "finalBpb": {
+  "val": 0.6733375333652614,
+  "train": 0.6752396200686289
+ },
+ "finalCore": {
+  "value": 0.3114009856889564,
+  "tasks": {
+   "hellaswag_zeroshot": 0.503551721572876,
+   "jeopardy": 0.18044401705265045,
+   "bigbench_qa_wikidata": 0.5547463297843933,
+   "arc_easy": 0.6576879819234213,
+   "arc_challenge": 0.27189985911051434,
+   "copa": 0.3799999952316284,
+   "commonsense_qa": 0.12162162363529204,
+   "piqa": 0.5375407934188843,
+   "openbook_qa": 0.2373333772023519,
+   "lambada_openai": 0.4717639982700348,
+   "hellaswag": 0.515235980351766,
+   "winograd": 0.30402934551239014,
+   "winogrande": 0.1475926637649536,
+   "bigbench_dyck_languages": 0.0820000022649765,
+   "agi_eval_lsat_ar": 0.1195651888847351,
+   "bigbench_cs_algorithms": 0.44469696283340454,
+   "bigbench_operators": 0.20000000298023224,
+   "bigbench_repeat_copy_logic": 0.03125,
+   "squad": 0.4529801309108734,
+   "coqa": 0.3423525094985962,
+   "boolq": 0.10993074115953948,
+   "bigbench_language_identification": 0.18459845979352726
+  }
+ },
+ "links": {
+  "wandb": null,
+  "checkpoint": null
+ }
+}
