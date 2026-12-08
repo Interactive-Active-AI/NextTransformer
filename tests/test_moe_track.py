@@ -385,10 +385,13 @@ def test_recall_and_squad_text_metrics():
 
 def test_moe_core_two_tier_precision_weights():
     from moe.evaluation import short
-    assert len(score.MID_ENTRIES) == 7 and len(score.FINAL_ENTRIES) == 15
+    assert len(score.MID_ENTRIES) == 6 and len(score.FINAL_ENTRIES) == 11
+    assert set(score.MID_ENTRIES) < set(score.FINAL_ENTRIES)
     assert sum(score.MID_WEIGHTS.values()) == pytest.approx(1.0)
     assert sum(score.FINAL_WEIGHTS.values()) == pytest.approx(1.0)
-    assert score.FINAL_CLUSTER_WEIGHTS == {"stem": 0.35, "knowledge": 0.25, "general": 0.25, "long": 0.15}
+    assert sum(score.MID_CLUSTER_WEIGHTS.values()) == pytest.approx(1.0)
+    assert sum(score.FINAL_CLUSTER_WEIGHTS.values()) == pytest.approx(1.0)
+    assert score.FINAL_ALPHA == {"stem": 0.25, "knowledge": 0.35, "general": 0.30, "long": 0.10}
     for c in score.CLUSTERS:
         assert sum(score.MID_TASK_CLUSTER_WEIGHTS[c].values()) == pytest.approx(1.0)
         assert sum(score.FINAL_TASK_CLUSTER_WEIGHTS[c].values()) == pytest.approx(1.0)
@@ -398,6 +401,9 @@ def test_moe_core_two_tier_precision_weights():
     assert tuple(mid_res["centered"]) == score.MID_ENTRIES
     expected_mid = sum(score.MID_WEIGHTS[k] * (0.65 if k == "swde" else 0.25) for k in score.MID_ENTRIES)
     assert mid_res["moe_core"] == pytest.approx(expected_mid)
+    assert mid_res["moe_core"] == pytest.approx(
+        sum(score.MID_CLUSTER_WEIGHTS[c] * mid_res["clusters"][c] for c in score.CLUSTERS)
+    )
     assert mid_res["probes"] == {"ruler_niah_8k": 0.15}
 
     fin_short = dict(centered={t: 0.3 for t in short.FINAL_TASKS}, probes={"winogrande": 0.12})
@@ -408,7 +414,12 @@ def test_moe_core_two_tier_precision_weights():
         final=True,
     )
     assert tuple(fin_res["centered"]) == score.FINAL_ENTRIES
-    assert fin_res["probes"] == {"ruler_niah_8k": 0.2, "winogrande": 0.12}
+    assert fin_res["probes"] == {
+        "ruler_mk_niah_4k": 0.7,
+        "ruler_niah_8k": 0.2,
+        "fda_doc_f1": 0.5,
+        "winogrande": 0.12,
+    }
     assert fin_res["moe_core"] == pytest.approx(
         sum(score.FINAL_CLUSTER_WEIGHTS[c] * fin_res["clusters"][c] for c in score.CLUSTERS)
     )
@@ -495,7 +506,7 @@ def test_audit_rejects_an_incomplete_run_and_validates_scores(tmp_path):
     assert audit.published_scores(valid_mid, final=False)
     valid_fin = score.final_core_from_centered(
         {k: 0.5 for k in score.FINAL_ENTRIES},
-        probes={"ruler_niah_8k": 0.25, "winogrande": 0.1},
+        probes={"ruler_mk_niah_4k": 0.5, "ruler_niah_8k": 0.25, "fda_doc_f1": 0.4, "winogrande": 0.1},
     )
     assert audit.published_scores(valid_fin, final=True)
     tampered = dict(valid_fin, moe_core=valid_fin["moe_core"] + 0.01)

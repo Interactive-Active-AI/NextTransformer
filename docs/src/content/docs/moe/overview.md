@@ -20,11 +20,11 @@ SimpleHC and iHC, keeping the global batch of their May reference tracks.
 
 - **Data.** Dolma 3 HQ (300B tokens, shuffled and cleaned), tokenized with the dolma2 tokenizer. Shards are read in a
   fixed order.
-- **Score.** **MoE-CORE** is a precision-weighted centered Accuracy / F1 benchmark over 15 final tasks across four capability clusters (plus a 7-task scheduled subset during training and two unscored probes):
-  - STEM (35%): MMLU-STEM (5-shot cloze), ARC-E, ARC-C, SciQ.
-  - Knowledge (25%): TriviaQA, SQuAD (token-F1), MMLU-NonSTEM (5-shot cloze), Wikidata QA, Jeopardy.
-  - General (25%): HellaSwag, LAMBADA, PIQA.
-  - Long-context (15%): RULER Multi-Key NIAH-2 at 4,096 tokens, SWDE, FDA (100-document macro token-F1).
+- **Score.** **MoE-CORE** is a precision-weighted centered accuracy benchmark over 11 final tasks across four capability clusters (priors `0.25 / 0.35 / 0.30 / 0.10` dampened by $\mathrm{SE}_d^{-1/2}$ to effective weights `21.1% / 42.7% / 31.1% / 5.1%`, plus a 6-task scheduled subset during training and four unscored probes):
+  - STEM (21.1%): MMLU-STEM (18 subjects, 5-shot cloze), ARC-E, ARC-C, SciQ.
+  - Knowledge (42.7%): TriviaQA, MMLU-NonSTEM (39 subjects, 5-shot cloze), Jeopardy.
+  - General (31.1%): HellaSwag, LAMBADA, PIQA.
+  - Long-context (5.1%): SWDE (structured HTML extraction).
 - **Throughput.** `moe.throughput` measures every method back to back with the baseline on the same node. The
   relative throughput is published with the result.
 - **Compute.** Matmul FLOPs are measured block by block, and attention edges are charged by rule. A method is admitted

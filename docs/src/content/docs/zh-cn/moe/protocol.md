@@ -54,20 +54,20 @@ description: 两个 MoE 赛道（d768、d1024）的固定契约：Marin recipe�
 
 ## 评测：MoE-CORE
 
-**MoE-CORE** 采用两层四能力簇（**STEM**、**Knowledge**、**General**、**Long-context**）的精度加权中心化准确率 / Token-F1 方案（`centered = (score − chance)/(1 − chance)`，簇内按逆标准误 `u_{d,t} ∝ SE_t^{-1}` 加权）。
+**MoE-CORE** 采用两层四能力簇（**STEM**、**Knowledge**、**General**、**Long-context**）的精度加权中心化准确率方案（`centered = (score − chance)/(1 − chance)`，簇内按逆标准误 `u_{d,t} ∝ SE_t^{-1}` 加权）。
 
-### 终点 MoE-CORE（15 项，簇权重 STEM 35% / Knowledge 25% / General 25% / Long-context 15%）
+### 终点 MoE-CORE（11 项，先验 `0.25 / 0.35 / 0.30 / 0.10`，经簇精度 `SE_d^{-1/2}` 阻尼后有效权重 21.1% / 42.7% / 31.1% / 5.1%）
 
-| 能力簇 | 任务 | 来源 / 格式 | 打分 |
+| 能力簇（先验 → 有效） | 任务 | 来源 / 格式 | 打分 |
 |---|---|---|---|
-| **STEM（35%）** | MMLU-STEM（CF）、ARC-E、ARC-C、SciQ | MMLU 18 个 STEM 学科 5-shot 同科完形选择；DCLM 10-shot ARC-E/C；`allenai/sciq` 0-shot 完形选择 | 选项 UTF-8 每字节交叉熵最低者胜 |
-| **Knowledge（25%）** | TriviaQA、SQuAD、MMLU-NonSTEM（CF）、Wikidata QA、Jeopardy | TriviaQA 3-shot（含全部 `aliases`）；SQuAD 10-shot；MMLU 39 个非 STEM 学科 5-shot 同科完形；Wikidata QA 5,000 题 10-shot；Jeopardy 10-shot | 生成类贪心解码至换行（≤16 tokens），TriviaQA/Wikidata/Jeopardy 取 SQuAD 归一化 EM，SQuAD 取归一化 Token-F1；MMLU 按每字节交叉熵 |
-| **General（25%）** | HellaSwag、LAMBADA、PIQA | DCLM 10-shot HellaSwag / PIQA；0-shot LAMBADA | 选择题按每字节交叉熵；LAMBADA 为目标词续写全 token 贪心精确匹配 |
-| **Long-context（15%）** | RULER MK-NIAH-2（4K）、SWDE、FDA（Doc-F1） | RULER `niah_multikey_2` 全干扰针 4,096 tokens（500 题）；Based / JRT `swde` 与 `fda`（100 份唯一 PDF） | RULER（≤32 tokens）与 SWDE（≤48 tokens）按大小写无关子串包含；FDA 按 100 份文档宏平均归一化 Token-F1 |
+| **STEM（25% → 21.1%）** | MMLU-STEM（CF）、ARC-E、ARC-C、SciQ | MMLU 18 个 STEM 学科 5-shot 同科完形选择；DCLM 10-shot ARC-E/C；`allenai/sciq` 0-shot 完形选择 | 选项 UTF-8 每字节交叉熵最低者胜 |
+| **Knowledge（35% → 42.7%）** | TriviaQA、MMLU-NonSTEM（CF）、Jeopardy | TriviaQA 3-shot（含全部 `aliases`）；MMLU 39 个非 STEM 学科 5-shot 同科完形；Jeopardy 10-shot | 生成类贪心解码至换行（≤16 tokens），取 SQuAD 归一化精确匹配；MMLU 按每字节交叉熵 |
+| **General（30% → 31.1%）** | HellaSwag、LAMBADA、PIQA | DCLM 10-shot HellaSwag / PIQA；0-shot LAMBADA | 选择题按每字节交叉熵；LAMBADA 为目标词续写全 token 贪心精确匹配 |
+| **Long-context（10% → 5.1%）** | SWDE | Based / JRT `swde`（1,111 条真实网页长文本抽取，有效样本量 `N_eff = 555`） | 贪心解码至换行（≤48 tokens），按大小写无关子串包含计分 |
 
-### 计划内中间评测 MoE-CORE（7 项）
+### 计划内中间评测 MoE-CORE（6 项）
 
-训练过程中 4 个计划评测步评估覆盖四簇的高信噪比 7 任务子集：**STEM**（`arc_easy`、`arc_challenge`）、**Knowledge**（`triviaqa`）、**General**（`hellaswag`、`lambada_openai`、`piqa`）、**Long-context**（`swde`），簇间按 `W_d ∝ α_d · SE_d^{-1/2}`（`α = (0.40, 0.20, 0.25, 0.15)`）阻尼聚簇噪声。另报 `RULER S-NIAH-1 @ 8,192` 与 0-shot `WinoGrande` 作为不计分诊断探针。所有打分统一裁剪有效词表前 `100,278` 列，超长提示优先丢弃最早 few-shot 样本并保留首 token `<|endoftext|>`，周期性抽样验证在每个验证源上均匀步长抽取 128 行。
+训练过程中 4 个计划评测步评估覆盖四簇的 6 任务子集（`Mid ⊂ Final`）：**STEM**（`arc_easy`）、**Knowledge**（`triviaqa`）、**General**（`hellaswag`、`lambada_openai`、`piqa`）、**Long-context**（`swde`），按各任务逆标准误 `w_t ∝ SE_t^{-1}` 直接加权。合成针检索 `RULER MK-NIAH-2 @ 4,096` 与 `RULER S-NIAH-1 @ 8,192`、PDF 裸续写 `FDA Doc-F1`（100 文档宏平均 Token-F1）以及 0-shot `WinoGrande` 统一记录在 `probes` 中作诊断探针，不计入主分。所有打分统一裁剪有效词表前 `100,278` 列，超长提示优先丢弃最早 few-shot 样本并保留首 token `<|endoftext|>`，周期性抽样验证在每个验证源上均匀步长抽取 128 行。
 
 ## 吞吐
 

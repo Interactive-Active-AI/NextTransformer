@@ -1,16 +1,15 @@
-"""Short-context MoE-CORE evaluation suite (scheduled 6-task subset and final 12-task suite + WinoGrande probe).
+"""Short-context MoE-CORE evaluation suite (scheduled 5-task subset and final 10-task suite + WinoGrande probe).
 
-Scheduled intermediate tasks (6):
-  STEM:      arc_easy (10-shot MC), arc_challenge (10-shot MC)
+Scheduled intermediate tasks (5, paired with SWDE for the 6-task scheduled MoE-CORE):
+  STEM:      arc_easy (10-shot MC)
   Knowledge: triviaqa (3-shot generative QA, normalized EM across answer + all aliases)
   General:   hellaswag (10-shot MC), lambada_openai (0-shot teacher-forced continuation match), piqa (10-shot MC)
 
-Additional final tasks (6, bringing short suite to 12 tasks + 1 unscored probe):
+Additional final tasks (5, bringing short suite to 10 tasks + 1 unscored probe):
   STEM:      mmlu_stem_cf (5-shot within-subject cloze MC, 18 STEM subjects),
+             arc_challenge (10-shot MC),
              sciq (0-shot cloze MC, allenai/sciq test split)
-  Knowledge: squad (10-shot generative QA, SQuAD normalized token-F1),
-             mmlu_nonstem_cf (5-shot within-subject cloze MC, 39 non-STEM subjects),
-             wikidata_qa (10-shot generative QA, 5,000-example deterministic subsample, normalized EM),
+  Knowledge: mmlu_nonstem_cf (5-shot within-subject cloze MC, 39 non-STEM subjects),
              jeopardy (10-shot generative QA, normalized EM)
   Probe:     winogrande (0-shot schema, unscored)
 
@@ -55,10 +54,10 @@ STEM_SUBJECTS = frozenset({
     "high_school_mathematics", "high_school_physics", "high_school_statistics", "machine_learning",
 })
 
-MID_TASKS = ("arc_easy", "arc_challenge", "triviaqa", "hellaswag", "lambada_openai", "piqa")
+MID_TASKS = ("arc_easy", "triviaqa", "hellaswag", "lambada_openai", "piqa")
 FINAL_TASKS = (
     "mmlu_stem_cf", "arc_easy", "arc_challenge", "sciq",
-    "triviaqa", "squad", "mmlu_nonstem_cf", "wikidata_qa", "jeopardy",
+    "triviaqa", "mmlu_nonstem_cf", "jeopardy",
     "hellaswag", "lambada_openai", "piqa",
 )
 PROBE_TASKS = ("winogrande",)

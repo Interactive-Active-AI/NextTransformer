@@ -215,40 +215,38 @@ A micro-batch of 16 does not fit d1024 on 141 GiB devices.
 ## Evaluation: MoE-CORE
 
 **MoE-CORE** is a two-tier precision-weighted benchmark over four capability clusters — **STEM**, **Knowledge**,
-**General** and **Long-context** — using centered Accuracy / Token-F1 scores `centered = (score − chance)/(1 − chance)`
-in `[0, 1]` (generative and open-ended tasks have `chance = 0`). Within each cluster `d`, task weights are proportional
-to inverse standard error `u_{d,t} ∝ SE_t^{-1}`, where `SE_t = 0.5 / (sqrt(N_{eff,t}) · (1 − c_t))`.
+**General** and **Long-context** — using centered accuracy scores `centered = (score − chance)/(1 − chance)` in `[0, 1]`
+(generative and open-ended tasks have `chance = 0`). Within each cluster `d`, task weights are proportional to inverse
+standard error `u_{d,t} ∝ SE_t^{-1}`, where `SE_t = 0.5 / (sqrt(N_{eff,t}) · (1 − c_t))`.
 
-### Final MoE-CORE (15 tasks)
+### Final MoE-CORE (11 tasks)
 
-Final rankings use all **15 tasks** evaluated on the final checkpoint, aggregated across clusters with fixed domain
-weights **STEM 35%**, **Knowledge 25%**, **General 25%** and **Long-context 15%**:
+Final rankings use **11 high-SNR tasks** evaluated on the final checkpoint, aggregated across clusters with domain
+priors `α = (0.25, 0.35, 0.30, 0.10)` dampened by cluster precision `W_d ∝ α_d · SE_d^{-1/2}` (`SE_d = sqrt(sum_t (u_{d,t} SE_t)^2)`),
+yielding effective cluster weights **STEM 21.1%**, **Knowledge 42.7%**, **General 31.1%** and **Long-context 5.1%**:
 
-| Cluster | Entry (`N_eff`, `chance`) | Source and format | Scoring |
+| Cluster (prior → effective) | Entry (`N_eff`, `chance`) | Source and format | Scoring |
 |---|---|---|---|
-| **STEM (35%)** | `mmlu_stem_cf` (3,018, 0.25) | DCLM `mmlu_expand` over the 18 Hendrycks STEM subjects, 5-shot within-subject cloze formulation | Per-UTF8-byte option cross-entropy |
+| **STEM (25% → 21.1%)** | `mmlu_stem_cf` (3,018, 0.25) | DCLM `mmlu_expand` over the 18 Hendrycks STEM subjects, 5-shot within-subject cloze formulation | Per-UTF8-byte option cross-entropy |
 | | `arc_easy` (2,376, 0.25), `arc_challenge` (1,172, 0.25) | Pinned DCLM bundle, 10-shot cloze multiple choice | Per-UTF8-byte option cross-entropy |
 | | `sciq` (1,000, 0.25) | `allenai/sciq` test split (pinned revision and SHA-256), 0-shot 4-way cloze multiple choice | Per-UTF8-byte option cross-entropy |
-| **Knowledge (25%)** | `triviaqa` (11,313, 0) | Pinned DCLM `triviaqa`, 3-shot | Greedy generation (≤ 16 tokens until newline); max SQuAD-normalized exact match over `answer` and all `aliases` |
-| | `squad` (10,570, 0) | Pinned DCLM `squad`, 10-shot | Greedy generation (≤ 16 tokens until newline); SQuAD v1.1 normalized token-F1 |
+| **Knowledge (35% → 42.7%)** | `triviaqa` (11,313, 0) | Pinned DCLM `triviaqa`, 3-shot | Greedy generation (≤ 16 tokens until newline); max SQuAD-normalized exact match over `answer` and all `aliases` |
 | | `mmlu_nonstem_cf` (11,024, 0.25) | DCLM `mmlu_expand` over the 39 non-STEM subjects, 5-shot within-subject cloze formulation | Per-UTF8-byte option cross-entropy |
-| | `wikidata_qa` (5,000, 0) | Deterministic 5,000-example prefix of shuffled BIG-bench QA Wikidata, 10-shot | Greedy generation (≤ 16 tokens until newline); SQuAD-normalized exact match |
 | | `jeopardy` (2,117, 0) | Pinned DCLM `jeopardy_all`, 10-shot | Greedy generation (≤ 16 tokens until newline); SQuAD-normalized exact match |
-| **General (25%)** | `hellaswag` (10,042, 0.25), `piqa` (1,838, 0.50) | Pinned DCLM bundle, 10-shot cloze multiple choice | Per-UTF8-byte option cross-entropy |
+| **General (30% → 31.1%)** | `hellaswag` (10,042, 0.25), `piqa` (1,838, 0.50) | Pinned DCLM bundle, 10-shot cloze multiple choice | Per-UTF8-byte option cross-entropy |
 | | `lambada_openai` (5,153, 0) | Pinned DCLM `lambada_openai`, 0-shot | Exact greedy token match over the target continuation |
-| **Long-context (15%)** | `ruler_mk_niah_4k` (500, 0) | RULER `niah_multikey_2` at 4,096 tokens: full distractor-needle haystack sized with the dolma2 tokenizer | Greedy generation (≤ 32 tokens); case-insensitive value containment |
-| | `swde` (408, 0; 1,111 rows) | Based / JRT `swde` (~1.7K tokens) | Greedy generation until newline (≤ 48 tokens); case-insensitive value containment |
-| | `fda_doc_f1` (314, 0; 1,102 rows / 100 PDFs) | Based / JRT `fda` (~2.2K tokens), grouped by unique `file_name` | Greedy generation until newline (≤ 48 tokens); SQuAD-normalized token-F1 macro-averaged over the 100 documents |
+| **Long-context (10% → 5.1%)** | `swde` (555, 0; 1,111 rows) | Based / JRT `swde` (~1.7K tokens) | Greedy generation until newline (≤ 48 tokens); case-insensitive value containment |
 
-### Scheduled intermediate MoE-CORE (7 tasks)
+### Scheduled intermediate MoE-CORE (6 tasks)
 
-At the track's four scheduled `core_steps`, training evaluates a fast 7-task high-SNR subset spanning all four
-clusters — **STEM** (`arc_easy`, `arc_challenge`), **Knowledge** (`triviaqa`), **General** (`hellaswag`,
-`lambada_openai`, `piqa`) and **Long-context** (`swde`) — with inverse-SE weights within clusters and
-precision-dampened cluster weights `W_d ∝ α_d · SE_d^{-1/2}` (`α = (0.40, 0.20, 0.25, 0.15)`).
+At the track's four scheduled `core_steps`, training evaluates a fast 6-task subset (`Mid ⊂ Final`) spanning all four
+clusters — **STEM** (`arc_easy`), **Knowledge** (`triviaqa`), **General** (`hellaswag`, `lambada_openai`, `piqa`) and
+**Long-context** (`swde`) — weighted directly by inverse standard error `w_t ∝ SE_t^{-1}` across the six tasks.
 
-- **Diagnostic probes (unscored):** RULER S-NIAH-1 at 8,192 tokens (`ruler_niah_8k`, length extrapolation beyond the
-  4,096-token training window) and 0-shot `winogrande` are reported under `probes` and excluded from the composite score.
+- **Diagnostic probes (unscored):** synthetic needle retrieval RULER `niah_multikey_2` at 4,096 tokens
+  (`ruler_mk_niah_4k`) and RULER S-NIAH-1 at 8,192 tokens (`ruler_niah_8k`), 100-document macro token-F1 on Based `fda`
+  (`fda_doc_f1`), and 0-shot `winogrande` are reported under `probes` and excluded from the composite score so synthetic
+  copy-head variance and unformatted PDF OCR continuation length bias do not distort broad language-modeling rankings.
 - **Scoring invariants:** model logits are sliced to the active vocabulary (`100,278` tokens); prompts exceeding 4,096
   tokens drop earliest few-shot examples first while preserving the leading `<|endoftext|>` token; periodic validation
   BPB scores 128 uniformly strided rows per validation source, and final validation scores every complete row.

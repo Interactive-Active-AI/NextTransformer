@@ -115,9 +115,9 @@ function Results({track,focus,navigate,open}:{track:MoeTrack;focus:MoeModel;navi
       <Chart runs={pair.map(m=>m.run!)} methods={track.models} metric={metric} max={track.updates} cursor={track.updates}
         wide compact allRange ariaLabel={metric==='core'?'Scheduled MoE-CORE by training step':'Sampled validation BPB by training step'}/>
       <div className="plot-caption"><span>Training step</span><span>Measured checkpoints</span></div>
-      <p>Training curves show scheduled 7-task MoE-CORE evaluations. The headline scores come from the final pass over all 15 tasks across four capability clusters and the full six-source validation set.</p>
+      <p>Training curves show scheduled 6-task MoE-CORE evaluations. The headline scores come from the final pass over all 11 tasks across four capability clusters and the full six-source validation set.</p>
     </div>
-    <details className="moe-detail" open><summary>Final scores by task · 15 tasks</summary>
+    <details className="moe-detail" open><summary>Final scores by task · 11 tasks</summary>
       <div className="moe-table-wrap"><table><thead><tr><th>Task</th>{pair.map(m=><th key={m.id}>{m.name} · ×100</th>)}</tr></thead>
         <tbody>{Object.entries(final.centered).map(([task])=><tr key={task}><th>{taskLabels[task]??task}</th>
           {pair.map(m=><td key={m.id}>{score(m.record!.final.centered[task])}</td>)}</tr>)}</tbody></table></div></details>

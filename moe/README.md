@@ -19,11 +19,11 @@ NextTransformer's [240 TPP budgets](PROTOCOL.md#240-tpp-comparison) keep these s
 | [d768 baseline, HC, mHC, SimpleHC and iHC](configs/d768-240tpp/) | 53,686 | 14,073,462,784 |
 | [d1024 baseline, HC, mHC, SimpleHC and iHC](configs/d1024-240tpp/) | 64,973 | 34,064,564,224 |
 
-The headline benchmark is **MoE-CORE**: a precision-weighted centered Accuracy / F1 score over **15 final tasks** across four capability clusters (**STEM 35%**, **Knowledge 25%**, **General 25%**, **Long-context 15%**), paired with a fast **7-task scheduled subset** at intermediate checkpoints and two unscored diagnostic probes (`RULER 8K`, `WinoGrande`).
-- **STEM (4):** MMLU-STEM (5-shot cloze), ARC-E, ARC-C, SciQ.
-- **Knowledge (5):** TriviaQA (all aliases), SQuAD (token-F1), MMLU-NonSTEM (5-shot cloze), Wikidata QA, Jeopardy.
+The headline benchmark is **MoE-CORE**: a precision-weighted centered accuracy score over **11 final tasks** across four capability clusters (**STEM**, **Knowledge**, **General**, **Long-context**; priors `0.25 / 0.35 / 0.30 / 0.10` dampened by cluster precision $\mathrm{SE}_d^{-1/2}$ to effective weights `21.1% / 42.7% / 31.1% / 5.1%`), paired with a fast **6-task scheduled subset** at intermediate checkpoints and four unscored diagnostic probes (`RULER MK-NIAH-2 @ 4K`, `RULER S-NIAH-1 @ 8K`, `FDA Doc-F1`, `WinoGrande`).
+- **STEM (4):** MMLU-STEM (18 subjects, 5-shot cloze), ARC-E, ARC-C, SciQ.
+- **Knowledge (3):** TriviaQA (all aliases), MMLU-NonSTEM (39 subjects, 5-shot cloze), Jeopardy.
 - **General (3):** HellaSwag, LAMBADA, PIQA.
-- **Long-context (3):** RULER Multi-Key NIAH-2 @ 4K, SWDE, FDA (100-document macro F1).
+- **Long-context (1):** SWDE (structured HTML extraction).
 
 Every result also reports validation BPB and its **relative throughput** against the baseline on the same node.
 
@@ -46,8 +46,8 @@ moe/
   train.py          trainer (FSDP2, bf16, grouped GEMM), research / --formal
   throughput.py     standard throughput harness (method vs baseline, same node)
   evaluate.py       evaluate a checkpoint
-  evaluation/       bpb.py (validation), short.py (12 short tasks + WinoGrande probe), ruler.py (RULER MK-NIAH-2 4K + 8K probe),
-                    recall.py (SWDE, FDA doc-F1), generate.py (KV-cached greedy decoding), score.py (MoE-CORE)
+  evaluation/       bpb.py (validation), short.py (10 short tasks + WinoGrande probe), ruler.py (RULER 4K/8K probes),
+                    recall.py (SWDE + FDA doc-F1 probe), generate.py (KV-cached greedy decoding), score.py (MoE-CORE)
   audit.py          audit a run, export its record, check published records
   configs/<track>/<method>.json          admitted configurations
   evidence/costs/<track>/<method>.json   cost records (the baseline's is the track anchor)

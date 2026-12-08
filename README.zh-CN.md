@@ -156,7 +156,7 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 
 稀疏模型用的是同一套做法，只是另有一份约定：相同的数据和数据顺序、相同的每 token 训练 FLOPs、相同的评测。两个骨干网络复现 Marin 的 compute-optimal Grug MoE 配置，[240 TPP 对照](moe/PROTOCOL.md#240-tpp-comparison)按基线每个激活主干参数（不含输入嵌入和输出头）240 个 token 训练它们。
 
-训练数据是 Dolma 3 HQ，优化器为 MuonH，用 **MoE-CORE** 计分：终点覆盖 STEM、Knowledge、General、Long-context 四个能力簇共 15 个公开任务的精度加权中心化准确率 / F1，训练中途采用 7 任务计划内评测子集。每个结果还会报告验证 BPB，以及在同一节点上相对 baseline 的吞吐；每份配置在准入时对齐到赛道锚点的 1% 以内，整个运行的累计偏差控制在 2% 以内。
+训练数据是 Dolma 3 HQ，优化器为 MuonH，用 **MoE-CORE** 计分：终点覆盖 STEM、Knowledge、General、Long-context 四个能力簇共 11 个公开任务的精度加权中心化准确率，训练中途采用 6 任务计划内评测子集。每个结果还会报告验证 BPB，以及在同一节点上相对 baseline 的吞吐；每份配置在准入时对齐到赛道锚点的 1% 以内，整个运行的累计偏差控制在 2% 以内。
 
 在观测站切换赛道即可查看[模型榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp)、[训练曲线和逐任务结果](https://interactive-active-ai.github.io/NextTransformer/#results?track=d768-240tpp)。
 

@@ -1,7 +1,7 @@
 """SWDE and FDA long-document information extraction (Based, arXiv 2402.18668; JRT, 2407.05483).
 
 SWDE (1,111 rows, ~1K tokens) is scored by case-insensitive substring containment at both scheduled and final
-evaluations. FDA (1,102 field queries across 100 unique PDFs, ~2K tokens) is scored at final evaluation as
+evaluations. FDA (1,102 field queries across 100 unique PDFs, ~2K tokens) is recorded at final evaluation as the unscored diagnostic probe
 `fda_doc_f1`: SQuAD-normalized token-level F1 averaged within each unique `file_name`, then macro-averaged over
 the 100 documents so multi-query PDFs do not dominate variance and benign surface affixes receive partial credit.
 """

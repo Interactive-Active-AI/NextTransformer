@@ -16,11 +16,11 @@ QB 路由、上下文、batch 和更新步数。
 
 [NextTransformer 240 TPP](../../../moe/protocol/#240-tpp-comparison) · d768 baseline / HC / mHC / SimpleHC / iHC (14.07B tokens) · d1024 baseline / HC / mHC / SimpleHC / iHC (34.06B tokens).
 
-- **总分 MoE-CORE**：覆盖四个能力簇共 15 个终点任务的精度加权中心化准确率 / F1（训练中途采用 7 任务高信噪比子集，另附 `RULER 8K` 与 `WinoGrande` 两个诊断探针）。
-  - STEM（35%）：MMLU-STEM（5-shot 完形选择）、ARC-E、ARC-C、SciQ。
-  - Knowledge（25%）：TriviaQA、SQuAD（Token-F1）、MMLU-NonSTEM（5-shot 完形选择）、Wikidata QA、Jeopardy。
-  - General（25%）：HellaSwag、LAMBADA、PIQA。
-  - Long-context（15%）：RULER Multi-Key NIAH-2（4,096 tokens）、SWDE、FDA（100 文档宏平均 Token-F1）。
+- **总分 MoE-CORE**：覆盖四个能力簇共 11 个终点任务的精度加权中心化准确率（先验 `0.25 / 0.35 / 0.30 / 0.10` 经簇精度阻尼后有效权重 `21.1% / 42.7% / 31.1% / 5.1%`；训练中途采用 6 任务直接逆标准误子集，另附 `RULER MK-4K`、`RULER 8K`、`FDA Doc-F1` 与 `WinoGrande` 四个诊断探针）。
+  - STEM（21.1%）：MMLU-STEM（18 科 5-shot 完形选择）、ARC-E、ARC-C、SciQ。
+  - Knowledge（42.7%）：TriviaQA、MMLU-NonSTEM（39 科 5-shot 完形选择）、Jeopardy。
+  - General（31.1%）：HellaSwag、LAMBADA、PIQA。
+  - Long-context（5.1%）：SWDE（真实网页长文本结构化抽取）。
 - **吞吐**：统一用 `moe.throughput` 测量，每次在同一节点上先后测 baseline 和待测方法，发布两者的相对吞吐。
 
 在观测站查看 [MoE 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp)和[训练曲线、最终逐任务得分](https://interactive-active-ai.github.io/NextTransformer/#results?track=d768-240tpp)。

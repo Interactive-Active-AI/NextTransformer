@@ -7,8 +7,8 @@
     python -m moe.audit --check                                         # validates every published record
 
 The audit re-reads what the trainer wrote and checks it against the protocol: formal mode in every segment,
-unchanged protocol/track/model fingerprints, every validation event, every scheduled 7-task MoE-CORE event,
-the final full validation BPB and 15-task MoE-CORE (plus probes), the ledger (all updates, all tokens, charged
+unchanged protocol/track/model fingerprints, every validation event, every scheduled 6-task MoE-CORE event,
+the final full validation BPB and 11-task MoE-CORE (plus probes), the ledger (all updates, all tokens, charged
 FLOPs within 2% of the track anchor) and a throughput measurement. It never records host names, paths or devices.
 """
 import argparse
@@ -21,6 +21,7 @@ from moe import compute
 from moe.budgets import run_protocol
 from moe.evaluation.score import (
     CLUSTERS,
+    final_core_from_centered,
     FINAL_CLUSTER_WEIGHTS,
     FINAL_ENTRIES,
     FINAL_TASK_CLUSTER_WEIGHTS,
@@ -216,7 +217,7 @@ def export(run_dir, name, throughput_file=None, note=None):
 
 
 def upgrade_record(record_path, final_eval_path):
-    """Upgrade an existing published record in place using a verified moe.evaluate output and 7-task Mid-CORE."""
+    """Upgrade an existing published record in place using a verified moe.evaluate output and 6-task Mid-CORE."""
     record_path = Path(record_path)
     record = json.loads(record_path.read_text())
     final_eval = json.loads(Path(final_eval_path).read_text())
@@ -238,13 +239,24 @@ def upgrade_record(record_path, final_eval_path):
     record["evaluations"] = new_evals
 
     fsc = final_eval["score"]
+    merged_centered = dict(fsc["centered"])
+    merged_probes = dict(fsc.get("probes") or {})
+    for pk, src in (
+        ("ruler_mk_niah_4k", (final_eval.get("ruler") or {}).get("ruler_mk_niah_4k", merged_centered.get("ruler_mk_niah_4k"))),
+        ("ruler_niah_8k", merged_probes.get("ruler_niah_8k", (final_eval.get("ruler") or {}).get("8192"))),
+        ("fda_doc_f1", (final_eval.get("recall") or {}).get("fda_doc_f1", merged_centered.get("fda_doc_f1"))),
+        ("winogrande", merged_probes.get("winogrande", ((final_eval.get("short") or {}).get("probes") or {}).get("winogrande"))),
+    ):
+        if pk not in merged_probes and src is not None:
+            merged_probes[pk] = src
+    recomputed_final = final_core_from_centered(merged_centered, probes=merged_probes)
     record["final"] = dict(
         val_macro_bpb=final_eval["val"]["macro_bpb"],
         val_sources=final_eval["val"]["sources"],
-        moe_core=fsc["moe_core"],
-        clusters=fsc["clusters"],
-        centered=fsc["centered"],
-        probes=fsc["probes"],
+        moe_core=recomputed_final["moe_core"],
+        clusters=recomputed_final["clusters"],
+        centered=recomputed_final["centered"],
+        probes=recomputed_final["probes"],
     )
     record_path.write_text(json.dumps(record, indent=2) + "\n")
     problems = check_record(record_path)

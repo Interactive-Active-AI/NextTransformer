@@ -1,4 +1,4 @@
-"""Evaluate a saved MoE checkpoint: full validation BPB and the 15-task final MoE-CORE suite.
+"""Evaluate a saved MoE checkpoint: full validation BPB and the 11-task final MoE-CORE suite.
 
     torchrun --nproc_per_node 8 -m moe.evaluate --run-dir runs/moe-d768-<method> \
         --checkpoint runs/moe-d768-<method>/checkpoint_53686 --resources <resources> --output eval.json
@@ -33,8 +33,8 @@ def main(argv=None):
     p.add_argument("--checkpoint", type=Path, required=True)
     p.add_argument("--resources", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--final", dest="final", action="store_true", default=True, help="15-task final MoE-CORE (default)")
-    p.add_argument("--mid", dest="final", action="store_false", help="7-task scheduled intermediate MoE-CORE")
+    p.add_argument("--final", dest="final", action="store_true", default=True, help="11-task final MoE-CORE (default)")
+    p.add_argument("--mid", dest="final", action="store_false", help="6-task scheduled intermediate MoE-CORE")
     p.add_argument("--max-per-task", type=int, default=-1, help="examples per short task (partial evaluation)")
     p.add_argument("--long-limit", type=int, help="examples per long task (partial evaluation)")
     args = p.parse_args(argv)

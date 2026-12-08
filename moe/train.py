@@ -137,7 +137,7 @@ def _format_score(score_dict):
 
 def evaluate_all(model, config, device, resources, *, max_per_task=-1, long_limit=None, final=False,
                  already_unsharded=False):
-    """Validation BPB, then (formal scale) scheduled 7-task or final 15-task MoE-CORE."""
+    """Validation BPB, then (formal scale) scheduled 6-task or final 11-task MoE-CORE."""
     from moe.evaluation import bpb, recall, ruler, score, short
     out = directory(resources)
     replica = model if already_unsharded else eval_replica(model, config, device)
@@ -163,7 +163,7 @@ def evaluate_all(model, config, device, resources, *, max_per_task=-1, long_limi
 
 
 def _mid_from_final(final_result, sampled_val, full_score):
-    """Derive the terminal scheduled 7-task `eval` event from `final` without re-evaluating tasks on GPU."""
+    """Derive the terminal scheduled 6-task `eval` event from `final` without re-evaluating tasks on GPU."""
     from moe.evaluation import score, short
     res = dict(val=sampled_val)
     if "short" not in final_result:
