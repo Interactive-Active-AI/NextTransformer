@@ -27,7 +27,7 @@ All six full-budget records are published under [`results/scaling/runs/`](../../
 - **Primary sweep (`l16`, `l20`, `l28`, `l32`)**: `l28` achieves the lowest final validation BPB (`0.673338`) and highest full CORE-22 (`0.3114`).
 - **Input-source control (`l32` vs `l32-embed`)**: feeding prelude output into each core pass improves final validation BPB by `-0.003949` (`0.679604` vs `0.683554`) and full CORE-22 by `+0.0109` (`0.2896` vs `0.2787`) at matched capacity, updates and seed.
 - **Depth-allocation control (`l20-shell` vs `l20`)**: moving from `2+4×4+2` (`8` stored blocks, `1.625B` total parameters) to `4+3×4+4` (`11` stored blocks, `2.278B` total parameters) at the same `20` executed layers and `36,348` updates improves final validation BPB by `-0.011788` (`0.676803` vs `0.688591`) and full CORE-22 by `+0.0137` (`0.2970` vs `0.2833`), reflecting the larger resident parameter capacity.
-- **Execution provenance**: `l16`, `l20`, `l32` and `l32-embed` ran with attention-only recomputation (`source.sha256` `1166506f`), while `l20-shell` and `l28` ran with no activation recomputation and larger microbatch (`source.sha256` `3f8576f2`) under identical configurations (`configSha256` unchanged), which accounts for their lower GPU hours. All six runs used 8×H200 nodes with `EP=8`.
+- **Execution provenance**: `l16`, `l20`, `l32` and `l32-embed` ran with attention-only recomputation (`source.sha256` `1166506f`), while `l20-shell` and `l28` ran with no activation recomputation and larger microbatch (`source.sha256` `3f8576f2`) under identical configurations (`configSha256` unchanged), which accounts for their lower GPU hours. All six runs used a single 8-GPU node with `EP=8`.
 
 ## Architecture and comparisons
 
