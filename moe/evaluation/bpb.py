@@ -1,11 +1,19 @@
 """Validation loss and bits per byte on the six reserved Dolma 3 validation sources (macro average)."""
 import math
 
+import numpy as np
 import torch
 import torch.distributed as dist
 
 from moe.data import Rows
 from moe.spec import PROTOCOL, VALIDATION_SOURCES
+
+
+def sample_indices(total, rows_per_source):
+    """Uniformly strided row indices across [0, total) so periodic validation covers the full file."""
+    if rows_per_source is None or rows_per_source >= total:
+        return None
+    return [(i * total) // rows_per_source for i in range(rows_per_source)]
 
 
 @torch.no_grad()
@@ -20,10 +28,16 @@ def evaluate(model, val_dir, token_bytes, device, *, rows_per_source=PROTOCOL.va
     try:
         for source in VALIDATION_SOURCES:
             rows = Rows(f"{val_dir}/{source}.bin", model.config.sequence_len)
-            count = len(rows) if rows_per_source is None else min(rows_per_source, len(rows))
+            indices = sample_indices(len(rows), rows_per_source)
+            count = len(rows) if indices is None else len(indices)
             sums = torch.zeros(3, dtype=torch.float64, device=device)  # nats, scored tokens, bytes
             for start in range(rank * batch, count, world * batch):
-                block = torch.from_numpy(rows.get(start, min(start + batch, count))).to(device)
+                stop = min(start + batch, count)
+                if indices is None:
+                    arr = rows.get(start, stop)
+                else:
+                    arr = np.stack([rows.get(indices[k], indices[k] + 1)[0] for k in range(start, stop)], axis=0)
+                block = torch.from_numpy(arr).to(device)
                 x, y = block[:, :-1], block[:, 1:]
                 loss = model(x, y, reduction="none").view(-1).double()
                 nbytes = token_bytes[y.reshape(-1)].double()

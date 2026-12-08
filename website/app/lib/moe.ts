@@ -19,7 +19,8 @@ export type MoeAudit = {
   passed: boolean; method: string; track: string; protocol_hash: string; track_hash: string;
   model_hash: string; updates: number; input_tokens: number;
 };
-type Scores = {moe_core: number; short: number; long: number; centered: Record<string, number>};
+export type MoeClusters = {stem: number; knowledge: number; general: number; long: number};
+type Scores = {moe_core: number; clusters: MoeClusters; centered: Record<string, number>; probes?: Record<string, number>};
 export type MoeRecord = {
   track: string; method: string; name: string; model_hash: string; protocol: string; protocol_hash: string; audit: string;
   tokens: number; training_flops?: number; validation: [number, number][]; evaluations: (Scores & {step: number})[];

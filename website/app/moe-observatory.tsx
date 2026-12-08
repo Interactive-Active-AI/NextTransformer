@@ -10,10 +10,12 @@ import './moe-observatory.css';
 const number = (n: number) => n.toLocaleString('en-US');
 const score = (n: number) => (100 * n).toFixed(2);
 const taskLabels: Record<string,string> = {
-  arc_easy: 'ARC-E', arc_challenge: 'ARC-C', hellaswag: 'HellaSwag', piqa: 'PIQA',
-  winogrande: 'WinoGrande', commonsense_qa: 'CSQA', openbook_qa: 'OBQA', lambada_openai: 'LAMBADA',
-  squad: 'SQuAD', triviaqa: 'TriviaQA', ruler_niah_2k: 'RULER S-NIAH-1 · 2K',
-  ruler_niah_4k: 'RULER S-NIAH-1 · 4K', fda: 'FDA', swde: 'SWDE',
+  mmlu_stem_cf: 'MMLU-STEM (CF)', arc_easy: 'ARC-E', arc_challenge: 'ARC-C', sciq: 'SciQ',
+  triviaqa: 'TriviaQA', squad: 'SQuAD (F1)', mmlu_nonstem_cf: 'MMLU-NonSTEM (CF)',
+  wikidata_qa: 'Wikidata QA', jeopardy: 'Jeopardy',
+  hellaswag: 'HellaSwag', lambada_openai: 'LAMBADA', piqa: 'PIQA',
+  ruler_mk_niah_4k: 'RULER MK-NIAH-2 · 4K', swde: 'SWDE', fda_doc_f1: 'FDA (Doc-F1)',
+  ruler_niah_8k: 'RULER S-NIAH-1 · 8K', winogrande: 'WinoGrande',
 };
 
 export function TrackSelector({track, onChange}:{track?: MoeTrack; onChange:(id?:string)=>void}) {
@@ -101,7 +103,7 @@ function Results({track,focus,navigate,open}:{track:MoeTrack;focus:MoeModel;navi
     <div className="moe-summary">
       <div><small>Final MoE-CORE ↑</small><strong>{score(final.moe_core)}</strong></div>
       <div><small>Final val BPB ↓</small><strong>{final.val_macro_bpb.toFixed(4)}</strong></div>
-      <div><small>Short / long · ×100</small><b>{score(final.short)} / {score(final.long)}</b></div>
+      <div><small>STEM / Know / Gen / Long · ×100</small><b>{score(final.clusters.stem)} / {score(final.clusters.knowledge)} / {score(final.clusters.general)} / {score(final.clusters.long)}</b></div>
       <button className="secondary" onClick={()=>open(focus)}>Model card <ArrowUpRight size={15}/></button>
     </div>
     <div className="chart-card moe-chart">
@@ -113,12 +115,16 @@ function Results({track,focus,navigate,open}:{track:MoeTrack;focus:MoeModel;navi
       <Chart runs={pair.map(m=>m.run!)} methods={track.models} metric={metric} max={track.updates} cursor={track.updates}
         wide compact allRange ariaLabel={metric==='core'?'Scheduled MoE-CORE by training step':'Sampled validation BPB by training step'}/>
       <div className="plot-caption"><span>Training step</span><span>Measured checkpoints</span></div>
-      <p>Training curves show scheduled evaluations. The headline scores come from a separate final pass over all 14 tasks and the full six-source validation set.</p>
+      <p>Training curves show scheduled 7-task MoE-CORE evaluations. The headline scores come from the final pass over all 15 tasks across four capability clusters and the full six-source validation set.</p>
     </div>
-    <details className="moe-detail" open><summary>Final scores by task · 14 tasks</summary>
+    <details className="moe-detail" open><summary>Final scores by task · 15 tasks</summary>
       <div className="moe-table-wrap"><table><thead><tr><th>Task</th>{pair.map(m=><th key={m.id}>{m.name} · ×100</th>)}</tr></thead>
         <tbody>{Object.entries(final.centered).map(([task])=><tr key={task}><th>{taskLabels[task]??task}</th>
           {pair.map(m=><td key={m.id}>{score(m.record!.final.centered[task])}</td>)}</tr>)}</tbody></table></div></details>
+    {final.probes && Object.keys(final.probes).length>0 && <details className="moe-detail"><summary>Diagnostic probes · unscored</summary>
+      <div className="moe-table-wrap"><table><thead><tr><th>Probe</th>{pair.map(m=><th key={m.id}>{m.name} · ×100</th>)}</tr></thead>
+        <tbody>{Object.entries(final.probes).map(([probe])=><tr key={probe}><th>{taskLabels[probe]??probe}</th>
+          {pair.map(m=><td key={m.id}>{m.record!.final.probes?.[probe]!==undefined?score(m.record!.final.probes[probe]):'—'}</td>)}</tr>)}</tbody></table></div></details>}
     <details className="moe-detail"><summary>Final validation by source · BPB</summary>
       <div className="moe-table-wrap"><table><thead><tr><th>Source</th>{pair.map(m=><th key={m.id}>{m.name} · BPB</th>)}</tr></thead>
         <tbody>{Object.keys(final.val_sources).map(source=><tr key={source}><th>{source}</th>

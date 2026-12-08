@@ -1,14 +1,15 @@
 """Audit a finished formal MoE run, export its record, and check published records.
 
     python -m moe.audit runs/moe-d768-<method>                         # writes moe/evidence/audits/<track>/<method>.json
-    python -m moe.audit runs/moe-d768-<method> --export --name "<display name>" \\
+    python -m moe.audit runs/moe-d768-<method> --export --name "<display name>" \
         --throughput throughput-d768.json                              # writes moe/results/<track>/<method>.json
+    python -m moe.audit --upgrade-record moe/results/<track>/<method>.json --final-eval eval.json
     python -m moe.audit --check                                         # validates every published record
 
 The audit re-reads what the trainer wrote and checks it against the protocol: formal mode in every segment,
-unchanged protocol/track/model fingerprints, every validation event, every MoE-CORE event with all 14 entries,
-the final full validation BPB and MoE-CORE, the ledger (all updates, all tokens, charged FLOPs within
-2% of the track anchor) and a throughput measurement. It never records host names, paths or devices.
+unchanged protocol/track/model fingerprints, every validation event, every scheduled 7-task MoE-CORE event,
+the final full validation BPB and 15-task MoE-CORE (plus probes), the ledger (all updates, all tokens, charged
+FLOPs within 2% of the track anchor) and a throughput measurement. It never records host names, paths or devices.
 """
 import argparse
 import json
@@ -18,10 +19,20 @@ import sys
 
 from moe import compute
 from moe.budgets import run_protocol
-from moe.evaluation.recall import DATASETS as RECALL
-from moe.evaluation.ruler import SCORED_LENGTHS
-from moe.evaluation.score import ENTRIES
-from moe.evaluation.short import TASKS as SHORT
+from moe.evaluation.score import (
+    CLUSTERS,
+    FINAL_CLUSTER_WEIGHTS,
+    FINAL_ENTRIES,
+    FINAL_TASK_CLUSTER_WEIGHTS,
+    FINAL_WEIGHTS,
+    MID_CLUSTER_WEIGHTS,
+    MID_ENTRIES,
+    MID_TASK_CLUSTER_WEIGHTS,
+    MID_WEIGHTS,
+    PROBES,
+    mid_core_from_centered,
+)
+from moe.evaluation.short import FINAL_TASKS as FINAL_SHORT, MID_TASKS as MID_SHORT
 from moe.spec import PROTOCOL, TRACKS, VALIDATION_SOURCES
 
 HERE = Path(__file__).resolve().parent
@@ -44,16 +55,60 @@ def segments(run_dir):
     return [json.loads(p.read_text()) for p in paths]
 
 
-def complete(e):
-    """Problems of one MoE-CORE event: every short task in full, every long task on all its examples."""
+def numeric(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def published_scores(event, *, final=True):
+    entries = FINAL_ENTRIES if final else MID_ENTRIES
+    within = FINAL_TASK_CLUSTER_WEIGHTS if final else MID_TASK_CLUSTER_WEIGHTS
+    flat = FINAL_WEIGHTS if final else MID_WEIGHTS
+    cluster_w = FINAL_CLUSTER_WEIGHTS if final else MID_CLUSTER_WEIGHTS
+
+    centered = event.get("centered", {})
+    if tuple(centered) != entries or not all(numeric(v) for v in centered.values()):
+        return False
+    clusters = event.get("clusters", {})
+    if set(clusters) != set(CLUSTERS) or not all(numeric(v) for v in clusters.values()):
+        return False
+    for c in CLUSTERS:
+        expected_c = sum(within[c][t] * centered[t] for t in within[c])
+        if not math.isclose(clusters[c], expected_c, rel_tol=1e-6, abs_tol=1e-6):
+            return False
+    expected_core = sum(flat[t] * centered[t] for t in entries)
+    if not numeric(event.get("moe_core")) or not math.isclose(event["moe_core"], expected_core, rel_tol=1e-6, abs_tol=1e-6):
+        return False
+    if not math.isclose(event["moe_core"], sum(cluster_w[c] * clusters[c] for c in CLUSTERS), rel_tol=1e-6, abs_tol=1e-6):
+        return False
+    if final:
+        probes = event.get("probes", {})
+        if set(probes) != set(PROBES) or not all(numeric(v) for v in probes.values()):
+            return False
+    elif "probes" in event:
+        if not isinstance(event["probes"], dict) or not all(numeric(v) for v in event["probes"].values()):
+            return False
+    return True
+
+
+def complete(e, *, final=False):
+    """Problems of one MoE-CORE event."""
     problems = []
     short, ruler, recall, score = (e.get(k, {}) for k in ("short", "ruler", "recall", "score"))
-    if not short.get("full") or set(short.get("centered", {})) != set(SHORT):
+    expected_short = set(FINAL_SHORT if final else MID_SHORT)
+    if not short.get("full") or not expected_short.issubset(set(short.get("centered", {}))):
         problems.append("the short tasks are not complete")
-    if any(str(n) not in ruler for n in SCORED_LENGTHS) or set(recall) != set(RECALL):
-        problems.append("the long tasks are not complete")
-    if tuple(score.get("centered", {})) != ENTRIES:
-        problems.append("MoE-CORE was not computed on all 14 entries")
+    if final:
+        if "winogrande" not in (short.get("probes") or {}):
+            problems.append("the short probe winogrande is missing")
+        if "ruler_mk_niah_4k" not in ruler or "8192" not in ruler or set(recall) != {"swde", "fda_doc_f1"}:
+            problems.append("the long tasks or probes are not complete")
+        if not published_scores(score, final=True):
+            problems.append("final MoE-CORE was not computed on all 15 entries and probes")
+    else:
+        if "swde" not in recall:
+            problems.append("the long task swde is missing")
+        if not published_scores(score, final=False):
+            problems.append("scheduled MoE-CORE was not computed on all 7 entries")
     return problems
 
 
@@ -86,12 +141,12 @@ def audit(run_dir):
         if e is None:
             problems.append(f"missing MoE-CORE event at step {step}")
             continue
-        problems += [f"step {step}: {p}" for p in complete(e)]
+        problems += [f"step {step}: {p}" for p in complete(e, final=False)]
     final = ev.get(("final", track.updates))
     if final is None:
         problems.append("missing final evaluation (full validation BPB and MoE-CORE)")
     else:
-        problems += [f"final: {p}" for p in complete(final)]
+        problems += [f"final: {p}" for p in complete(final, final=True)]
     ledger = json.loads((run_dir / "ledger.json").read_text()) if (run_dir / "ledger.json").exists() else {}
     if ledger.get("updates") != track.updates or ledger.get("input_tokens") != track.total_tokens:
         problems.append("ledger does not cover the full token budget")
@@ -126,11 +181,14 @@ def export(run_dir, name, throughput_file=None, note=None):
     val = [[step, (ev.get(("eval", step)) or ev[("val", step)])["val"]["macro_bpb"]] for step in track.validation_steps]
     evals = []
     for step in track.core_steps:
-        e = ev[("eval", step)]
-        evals.append(dict(step=step, moe_core=e["score"]["moe_core"], short=e["score"]["short"],
-                          long=e["score"]["long"], centered=e["score"]["centered"],
-                          ruler_probe=e["score"]["ruler_probe"]))
+        sc = ev[("eval", step)]["score"]
+        entry = dict(step=step, moe_core=sc["moe_core"], clusters=sc["clusters"],
+                     centered=sc["centered"], probes=sc.get("probes", {}))
+        if "ruler_probe" in sc:
+            entry["ruler_probe"] = sc["ruler_probe"]
+        evals.append(entry)
     final = ev[("final", track.updates)]
+    fsc = final["score"]
     own = [e for (kind, _), e in ev.items() if kind == "throughput"][-1]
     record = dict(protocol=protocol.version, protocol_hash=protocol.fingerprint, track=track.name,
                   method=run["method"], name=name, model=run["model"], model_hash=run["model_hash"],
@@ -138,8 +196,8 @@ def export(run_dir, name, throughput_file=None, note=None):
                   training_flops=run["flops_per_token"] * track.total_tokens, tokens=track.total_tokens,
                   validation=val, evaluations=evals, final=dict(
                       val_macro_bpb=final["val"]["macro_bpb"], val_sources=final["val"]["sources"],
-                      moe_core=final["score"]["moe_core"], short=final["score"]["short"],
-                      long=final["score"]["long"], centered=final["score"]["centered"]),
+                      moe_core=fsc["moe_core"], clusters=fsc["clusters"],
+                      centered=fsc["centered"], probes=fsc["probes"]),
                   throughput=dict(training=dict(tokens_per_second=own["tokens_per_second"],
                                                 tokens_per_second_per_device=own["tokens_per_second_per_device"],
                                                 mfu=own.get("mfu"), offload_activations=run.get("offload_activations", False))),
@@ -157,18 +215,42 @@ def export(run_dir, name, throughput_file=None, note=None):
     return path
 
 
-def numeric(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+def upgrade_record(record_path, final_eval_path):
+    """Upgrade an existing published record in place using a verified moe.evaluate output and 7-task Mid-CORE."""
+    record_path = Path(record_path)
+    record = json.loads(record_path.read_text())
+    final_eval = json.loads(Path(final_eval_path).read_text())
+    track = TRACKS[record["track"]]
+    if (final_eval.get("track"), final_eval.get("method"), final_eval.get("model_hash"), final_eval.get("step")) != (
+            record["track"], record["method"], record["model_hash"], track.updates):
+        raise ValueError("final evaluation provenance does not match the published record")
+    if final_eval.get("partial"):
+        raise ValueError("cannot upgrade a published record from a partial evaluation")
 
+    new_evals = []
+    for e in record["evaluations"]:
+        recomputed = mid_core_from_centered(e["centered"], probes=e.get("probes"), ruler_probe=e.get("ruler_probe"))
+        item = dict(step=e["step"], moe_core=recomputed["moe_core"], clusters=recomputed["clusters"],
+                    centered=recomputed["centered"], probes=recomputed["probes"])
+        if "ruler_probe" in recomputed:
+            item["ruler_probe"] = recomputed["ruler_probe"]
+        new_evals.append(item)
+    record["evaluations"] = new_evals
 
-def published_scores(event):
-    centered = event.get("centered", {})
-    if set(centered) != set(ENTRIES) or not all(numeric(v) for v in centered.values()):
-        return False
-    groups = {"moe_core": ENTRIES, "short": SHORT, "long": [k for k in ENTRIES if k not in SHORT]}
-    return all(numeric(event.get(key)) and math.isclose(event[key], sum(centered[k] for k in tasks) / len(tasks),
-                                                        rel_tol=1e-6, abs_tol=1e-6)
-               for key, tasks in groups.items())
+    fsc = final_eval["score"]
+    record["final"] = dict(
+        val_macro_bpb=final_eval["val"]["macro_bpb"],
+        val_sources=final_eval["val"]["sources"],
+        moe_core=fsc["moe_core"],
+        clusters=fsc["clusters"],
+        centered=fsc["centered"],
+        probes=fsc["probes"],
+    )
+    record_path.write_text(json.dumps(record, indent=2) + "\n")
+    problems = check_record(record_path)
+    if problems:
+        raise ValueError("upgraded record failed audit check: " + "; ".join(problems))
+    return record_path
 
 
 def check_record(path):
@@ -192,23 +274,24 @@ def check_record(path):
             or cost["model_hash"] != config["model_hash"] or config["model"] != r.get("model")):
         problems.append("record disagrees with the admitted configuration or cost proof")
     expected_audit = (Path("moe/evidence/audits") / suffix).as_posix()
-    audit = json.loads((AUDITS / suffix).read_text())
-    if (r.get("audit") != expected_audit or audit.get("passed") is not True or audit.get("problems") != []
-            or any(audit.get(key) != r.get(key) for key in ("track", "method", "model_hash", "protocol_hash"))
-            or audit.get("track_hash") != track.fingerprint or audit.get("updates") != track.updates
-            or audit.get("input_tokens") != track.total_tokens or r.get("tokens") != track.total_tokens):
+    audit_doc = json.loads((AUDITS / suffix).read_text())
+    if (r.get("audit") != expected_audit or audit_doc.get("passed") is not True or audit_doc.get("problems") != []
+            or any(audit_doc.get(key) != r.get(key) for key in ("track", "method", "model_hash", "protocol_hash"))
+            or audit_doc.get("track_hash") != track.fingerprint or audit_doc.get("updates") != track.updates
+            or audit_doc.get("input_tokens") != track.total_tokens or r.get("tokens") != track.total_tokens):
         problems.append("no matching passing audit for the complete budget")
     evaluations = r.get("evaluations", [])
-    if [e.get("step") for e in evaluations] != list(track.core_steps) or not all(published_scores(e) for e in evaluations):
+    if ([e.get("step") for e in evaluations] != list(track.core_steps)
+            or not all(published_scores(e, final=False) for e in evaluations)):
         problems.append("scheduled MoE-CORE evaluations differ")
     validation = r.get("validation", [])
     if [s for s, _ in validation] != list(track.validation_steps) or not all(numeric(v) for _, v in validation):
         problems.append("periodic validation schedule or scores differ")
     final = r.get("final", {})
     sources = final.get("val_sources", {})
-    if (not published_scores(final) or set(sources) != set(VALIDATION_SOURCES)
+    if (not published_scores(final, final=True) or set(sources) != set(VALIDATION_SOURCES)
             or not all(numeric(v.get("bpb")) for v in sources.values()) or not numeric(final.get("val_macro_bpb"))
-            or not math.isclose(final["val_macro_bpb"], sum(v["bpb"] for v in sources.values())/len(VALIDATION_SOURCES),
+            or not math.isclose(final["val_macro_bpb"], sum(v["bpb"] for v in sources.values()) / len(VALIDATION_SOURCES),
                                 rel_tol=1e-6, abs_tol=1e-6)):
         problems.append("invalid final MoE-CORE or full macro BPB")
     return problems
@@ -232,14 +315,22 @@ def main(argv=None):
     p.add_argument("--name")
     p.add_argument("--throughput", type=Path, help="moe.throughput output measured on the same node")
     p.add_argument("--note")
+    p.add_argument("--upgrade-record", type=Path, help="upgrade a published moe/results/<track>/<method>.json")
+    p.add_argument("--final-eval", type=Path, help="moe.evaluate JSON output for --upgrade-record")
     p.add_argument("--check", action="store_true")
     args = p.parse_args(argv)
+    if args.upgrade_record:
+        if not args.final_eval:
+            p.error("--upgrade-record needs --final-eval")
+        out = upgrade_record(args.upgrade_record, args.final_eval)
+        print(f"upgraded {out.resolve().relative_to(HERE.parent)}")
+        raise SystemExit(0)
     if args.check:
         problems = check()
         print("\n".join(problems) if problems else f"{len(list(RESULTS.glob('*/*.json')))} MoE records are valid")
         raise SystemExit(1 if problems else 0)
     if args.run is None:
-        p.error("pass a run directory or --check")
+        p.error("pass a run directory, --upgrade-record, or --check")
     problems, summary = audit(args.run)
     if summary:
         path = AUDITS / summary["track"] / f"{summary['method']}.json"

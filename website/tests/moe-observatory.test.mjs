@@ -29,7 +29,7 @@ test('MoE budgets admit models separately from ranked runs and retain the origin
   assert.equal(s.runs.length,1); assert.equal(l.runs.length,0);
   assert.notEqual(s.baseline.id,l.baseline.id);
   const rules={finalStep:s.updates,separateFinalEvaluation:true};
-  for(const [metric,expected,periodic] of [['core','36.82','36.83'],['val','0.7708','0.7498']]){
+  for(const [metric,expected,periodic] of [['core','28.85','28.06'],['val','0.7708','0.7498']]){
     const format=v=>metric==='core'?(v*100).toFixed(2):v.toFixed(4);
     const step=rankingCheckpoint(s.baseline.run,metric,s.updates,s.runs,s.updates);
     assert.equal(step,s.updates);

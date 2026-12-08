@@ -211,23 +211,44 @@ A micro-batch of 16 does not fit d1024 on 141 GiB devices.
 
 ## Evaluation: MoE-CORE
 
-One score: the **mean centered accuracy over 14 entries**, where `centered = (acc − chance)/(1 − chance)` as in
-DCLM's CORE, and every entry weighs the same. Each task comes from published work, with its published format and
-scoring.
+**MoE-CORE** is a two-tier precision-weighted benchmark over four capability clusters — **STEM**, **Knowledge**,
+**General** and **Long-context** — using centered Accuracy / Token-F1 scores `centered = (score − chance)/(1 − chance)`
+in `[0, 1]` (generative and open-ended tasks have `chance = 0`). Within each cluster `d`, task weights are proportional
+to inverse standard error `u_{d,t} ∝ SE_t^{-1}`, where `SE_t = 0.5 / (sqrt(N_{eff,t}) · (1 − c_t))`.
 
-| Entry | Source and format | Scoring |
-|---|---|---|
-| ARC-E, ARC-C, HellaSwag, PIQA, WinoGrande, CSQA, OBQA, LAMBADA, SQuAD | The dense track's pinned DCLM bundle, CORE formats and few-shot counts. These are the cloze/multiple-choice core shared by OLMoE, OLMES, OLMo 3's small-model suite and DataDecide | Multiple choice: lowest mean continuation loss. Short answers: every token is the greedy argmax |
-| TriviaQA | DCLM's `triviaqa` file, 3-shot. One of the highest-SNR tasks at small scale (Signal and Noise) | Teacher-forced exact match |
-| RULER S-NIAH-1 at **2,048** and at **4,096** tokens (two entries) | RULER (Hsieh et al. 2024) as lm-evaluation-harness generates `niah_single_1`: repeated-noise haystack, one adjective-noun key with a 7-digit value, 500 prompts per length, haystack sized with the dolma2 tokenizer | Greedy generation; the value must appear in the prediction (`string_match_all`). The cap is 32 new tokens; RULER allows 128 |
-| FDA, SWDE | Based / JRT recall tasks as lm-evaluation-harness defines `fda` and `swde`. FDA documents run to about 2.2K tokens and SWDE to about 1.7K | Greedy generation until a newline (≤ 48 tokens); the prediction must contain the gold value |
+### Final MoE-CORE (15 tasks)
 
-- **Long-context probe:** RULER S-NIAH-1 at 8,192 tokens is reported as a length-extrapolation probe and is not scored.
-- **Short-task prompts** are left-truncated to 4,096 tokens.
-- **Deliberately excluded:**
-  - MMLU and SIQA: at chance at this scale, and the bundle's SIQA is a letter format.
-  - RULER multi-key/value/variable tasks: no signal below about 340M parameters (arXiv 2507.06457).
-  - LongBench and HELMET: generation or a judge, and large models only.
+Final rankings use all **15 tasks** evaluated on the final checkpoint, aggregated across clusters with fixed domain
+weights **STEM 35%**, **Knowledge 25%**, **General 25%** and **Long-context 15%**:
+
+| Cluster | Entry (`N_eff`, `chance`) | Source and format | Scoring |
+|---|---|---|---|
+| **STEM (35%)** | `mmlu_stem_cf` (3,018, 0.25) | DCLM `mmlu_expand` over the 18 Hendrycks STEM subjects, 5-shot within-subject cloze formulation | Per-UTF8-byte option cross-entropy |
+| | `arc_easy` (2,376, 0.25), `arc_challenge` (1,172, 0.25) | Pinned DCLM bundle, 10-shot cloze multiple choice | Per-UTF8-byte option cross-entropy |
+| | `sciq` (1,000, 0.25) | `allenai/sciq` test split (pinned revision and SHA-256), 0-shot 4-way cloze multiple choice | Per-UTF8-byte option cross-entropy |
+| **Knowledge (25%)** | `triviaqa` (11,313, 0) | Pinned DCLM `triviaqa`, 3-shot | Greedy generation (≤ 16 tokens until newline); max SQuAD-normalized exact match over `answer` and all `aliases` |
+| | `squad` (10,570, 0) | Pinned DCLM `squad`, 10-shot | Greedy generation (≤ 16 tokens until newline); SQuAD v1.1 normalized token-F1 |
+| | `mmlu_nonstem_cf` (11,024, 0.25) | DCLM `mmlu_expand` over the 39 non-STEM subjects, 5-shot within-subject cloze formulation | Per-UTF8-byte option cross-entropy |
+| | `wikidata_qa` (5,000, 0) | Deterministic 5,000-example prefix of shuffled BIG-bench QA Wikidata, 10-shot | Greedy generation (≤ 16 tokens until newline); SQuAD-normalized exact match |
+| | `jeopardy` (2,117, 0) | Pinned DCLM `jeopardy_all`, 10-shot | Greedy generation (≤ 16 tokens until newline); SQuAD-normalized exact match |
+| **General (25%)** | `hellaswag` (10,042, 0.25), `piqa` (1,838, 0.50) | Pinned DCLM bundle, 10-shot cloze multiple choice | Per-UTF8-byte option cross-entropy |
+| | `lambada_openai` (5,153, 0) | Pinned DCLM `lambada_openai`, 0-shot | Exact greedy token match over the target continuation |
+| **Long-context (15%)** | `ruler_mk_niah_4k` (500, 0) | RULER `niah_multikey_2` at 4,096 tokens: full distractor-needle haystack sized with the dolma2 tokenizer | Greedy generation (≤ 32 tokens); case-insensitive value containment |
+| | `swde` (408, 0; 1,111 rows) | Based / JRT `swde` (~1.7K tokens) | Greedy generation until newline (≤ 48 tokens); case-insensitive value containment |
+| | `fda_doc_f1` (314, 0; 1,102 rows / 100 PDFs) | Based / JRT `fda` (~2.2K tokens), grouped by unique `file_name` | Greedy generation until newline (≤ 48 tokens); SQuAD-normalized token-F1 macro-averaged over the 100 documents |
+
+### Scheduled intermediate MoE-CORE (7 tasks)
+
+At the track's four scheduled `core_steps`, training evaluates a fast 7-task high-SNR subset spanning all four
+clusters — **STEM** (`arc_easy`, `arc_challenge`), **Knowledge** (`triviaqa`), **General** (`hellaswag`,
+`lambada_openai`, `piqa`) and **Long-context** (`swde`) — with inverse-SE weights within clusters and
+precision-dampened cluster weights `W_d ∝ α_d · SE_d^{-1/2}` (`α = (0.40, 0.20, 0.25, 0.15)`).
+
+- **Diagnostic probes (unscored):** RULER S-NIAH-1 at 8,192 tokens (`ruler_niah_8k`, length extrapolation beyond the
+  4,096-token training window) and 0-shot `winogrande` are reported under `probes` and excluded from the composite score.
+- **Scoring invariants:** model logits are sliced to the active vocabulary (`100,278` tokens); prompts exceeding 4,096
+  tokens drop earliest few-shot examples first while preserving the leading `<|endoftext|>` token; periodic validation
+  BPB scores 128 uniformly strided rows per validation source, and final validation scores every complete row.
 
 ## Formal and research modes
 

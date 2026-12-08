@@ -163,8 +163,9 @@ Sparse models get the same treatment as dense ones, under their own contract: sa
 training FLOPs per token, same evaluation. The two backbones reproduce Marin's compute-optimal Grug MoE cells, and
 the [240 TPP comparison](moe/PROTOCOL.md#240-tpp-comparison) trains them at 240 tokens per active baseline parameter excluding the embedding and output head.
 
-Runs train on Dolma 3 HQ with the MuonH optimizer and are scored by **MoE-CORE**, the mean centered accuracy over 14
-published tasks: 10 short ones plus RULER S-NIAH-1 at 2K and 4K, FDA and SWDE. Every result also reports validation
+Runs train on Dolma 3 HQ with the MuonH optimizer and are scored by **MoE-CORE**, a precision-weighted centered
+Accuracy / F1 benchmark over 15 final tasks across four capability clusters (STEM, Knowledge, General and Long-context)
+with a 7-task scheduled subset for training curves. Every result also reports validation
 BPB and its throughput relative to the baseline on the same node, and every configuration is admitted within 1% of
 its track anchor and audited within 2% over the run.
 

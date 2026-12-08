@@ -13,10 +13,10 @@ Stream definition (identical for every method):
   slice [u*R + r*R/W, u*R + (r+1)*R/W); micro-batches split that slice in order. The rows an update uses
   therefore do not depend on the world size or the micro-batch.
 - Shard 255 is the development split for model selection. The six validation files are the reserved
-  validation split: each source is its own stream, scored on its first 128 rows at every validation event
+  validation split: each source is its own stream, scored on 128 uniformly strided rows at every validation event
   and on all complete rows at the end; BPB is the macro average over the six sources.
 
-`prepare` writes <root>/moe/{train.bin, dev.bin, val/<source>.bin, eval/{fda,swde}.parquet, manifest.json,
+`prepare` writes <root>/moe/{train.bin, dev.bin, val/<source>.bin, eval/{fda,swde,sciq}.parquet, manifest.json,
 tokenizer/tokenizer.json} and the pinned DCLM bundle at <root>/eval_bundle.
 Token files are little-endian uint32. The manifest pins every input file's SHA-256 and every output's
 SHA-256; training refuses resources whose manifest does not verify.
@@ -141,9 +141,10 @@ def prepare(root, track_names=PROTOCOL.tracks, workers=None, limit_tokens=None):
     from nexttransformer.evaluation.metrics import verify_core
     prepare_core(Path(root))
     verify_core(root)
-    # FDA and SWDE (long-document recall), pinned by revision and SHA-256.
+    # FDA, SWDE and SciQ evaluation parquets, pinned by revision and SHA-256.
+    from moe.evaluation.short import SCIQ
     (out / "eval").mkdir(exist_ok=True)
-    for task, spec in RECALL.items():
+    for task, spec in {**RECALL, "sciq": SCIQ}.items():
         path = _download(spec["file"], root, spec["repo"], spec["revision"])
         if sha256(path) != spec["sha256"]:
             raise ValueError(f"{task} data differ from the pinned file")

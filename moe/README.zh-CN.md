@@ -20,9 +20,11 @@ Grug MoE：
 - **数据**：[`xjxyys/dolma3_hq_300B_shuffled_clean`](https://huggingface.co/datasets/xjxyys/dolma3_hq_300B_shuffled_clean)，固定 revision。
   - 分词器为 dolma2（tiktoken 实现，与 HF 逐 id 一致）。
   - shard 按固定顺序读；00255 作开发集；验证集保留给正式评测。
-- **总分 MoE-CORE**：对 14 个已发表任务的中心化准确率取平均，每项等权。
-  - 短任务（10 项）：ARC-E/C、HellaSwag、PIQA、WinoGrande、CSQA、OBQA、LAMBADA、SQuAD、TriviaQA。
-  - 长任务（4 项）：RULER S-NIAH-1 的 2K 和 4K 两档、FDA、SWDE。
+- **总分 MoE-CORE**：覆盖四个能力簇的精度加权中心化准确率 / Token-F1 评测体系——终点评测含 **15 个任务**（**STEM 35%**、**Knowledge 25%**、**General 25%**、**Long-context 15%**），训练过程 4 个计划评测步采用同口径高信噪比 **7 任务子集**，另附 `RULER 8K` 与 `WinoGrande` 两个不计分诊断探针。
+  - **STEM（4 项）**：MMLU-STEM（5-shot 完形选择）、ARC-E、ARC-C、SciQ。
+  - **Knowledge（5 项）**：TriviaQA（全别名归一化 EM）、SQuAD（Token-F1）、MMLU-NonSTEM（5-shot 完形选择）、Wikidata QA、Jeopardy。
+  - **General（3 项）**：HellaSwag、LAMBADA、PIQA。
+  - **Long-context（3 项）**：RULER Multi-Key NIAH-2（4K）、SWDE、FDA（100 文档宏平均 Token-F1）。
 - **吞吐**：统一由 `moe.throughput` 测量，每次在同一节点上先后测 baseline 和方法，发布两者的相对吞吐。
   - 8 卡实测：d768 为 686k tokens/s（MFU 8.1%，跑完 1.8 小时），d1024 为 536k tokens/s（MFU 11.5%，4.4 小时），micro-batch 都是 8。
 - **算力控制**：matmul FLOPs 逐 block 实测，注意力按边数规则计费；准入要求与 anchor 相差不超过 1%，整个训练累计不超过 2%。

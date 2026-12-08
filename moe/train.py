@@ -1,6 +1,6 @@
 """Train a method on one MoE track.
 
-    torchrun --nproc_per_node 8 -m moe.train --config moe/configs/d768/<method>.json \\
+    torchrun --nproc_per_node 8 -m moe.train --config moe/configs/d768-240tpp/<method>.json \
         --resources <resources> --output runs/moe-d768-<method> --micro-batch 8 --formal
 
 Research mode (the default) accepts any configuration (--method/--track builds an uncalibrated one) and any
@@ -11,8 +11,9 @@ Every run writes to --output:
 
     run.json         provenance (protocol, track, model, cost record and data fingerprints; mode; layout)
     metrics.jsonl    one JSON event per line: train (every 10 updates), val (every 500 updates and the end),
-                     eval (MoE-CORE: 10 short tasks, RULER S-NIAH-1, FDA, SWDE at the track's four evaluation
-                     steps), final (full validation BPB + MoE-CORE), throughput (steady-state tokens/s and MFU)
+                     eval (scheduled 7-task MoE-CORE at the track's four evaluation steps),
+                     final (full validation BPB + 15-task final MoE-CORE and probes),
+                     throughput (steady-state tokens/s and MFU)
     ledger.json      updates, input tokens and charged training FLOPs
     checkpoint_<step>/  torch.distributed.checkpoint shards (model, optimizer) at evaluation steps and every 1,000 updates
 
@@ -22,7 +23,6 @@ use torch._grouped_mm. Evaluation runs on an unsharded bf16 replica on every ran
 import argparse
 from contextlib import nullcontext
 import json
-import math
 import os
 from pathlib import Path
 import subprocess
@@ -42,7 +42,7 @@ LOG_EVERY = 10
 PEAK_BF16_FLOPS = 989.4e12   # dense BF16 peak of the reference accelerator, for MFU only
 
 
-def initialize():
+def initialize(*, cpu=False):
     if "RANK" in os.environ:
         backend = "nccl" if torch.cuda.is_available() else "gloo"
         dist.init_process_group(backend)
@@ -50,7 +50,7 @@ def initialize():
         local = int(os.environ.get("LOCAL_RANK", 0))
     else:
         rank, world, local = 0, 1, 0
-    device = torch.device("cuda", local) if torch.cuda.is_available() else torch.device("cpu")
+    device = torch.device("cuda", local) if (torch.cuda.is_available() and not cpu) else torch.device("cpu")
     if device.type == "cuda":
         torch.cuda.set_device(device)
         torch.backends.cuda.matmul.allow_tf32 = True
@@ -65,7 +65,7 @@ def print0(*args):
 
 def shard(model, device):
     """FSDP2 on CUDA: one unit per block plus the root; bf16 params/compute, fp32 reductions."""
-    if device.type != "cuda":
+    if device.type != "cuda" or not dist.is_initialized():
         return model
     from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
     policy = MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.float32)
@@ -116,7 +116,7 @@ class Run:
 
 def eval_replica(model, config, device):
     """An unsharded bf16 copy for evaluation, so ranks can score different examples independently."""
-    if device.type != "cuda":
+    if device.type != "cuda" or not dist.is_initialized():
         return model
     from torch.distributed.checkpoint.state_dict import StateDictOptions, get_model_state_dict
     state = get_model_state_dict(model, options=StateDictOptions(full_state_dict=True))
@@ -129,28 +129,57 @@ def autocast(device):
     return torch.autocast("cuda", dtype=torch.bfloat16) if device.type == "cuda" else nullcontext()
 
 
-def evaluate_all(model, config, device, resources, *, max_per_task=-1, long_limit=None, final=False):
-    """Validation BPB, then (formal scale) the MoE-CORE suite: 10 short tasks, RULER S-NIAH-1, FDA and SWDE."""
+def _format_score(score_dict):
+    c = score_dict["clusters"]
+    return (f", MoE-CORE {score_dict['moe_core']:.4f} "
+            f"(stem {c['stem']:.4f}, know {c['knowledge']:.4f}, gen {c['general']:.4f}, long {c['long']:.4f})")
+
+
+def evaluate_all(model, config, device, resources, *, max_per_task=-1, long_limit=None, final=False,
+                 already_unsharded=False):
+    """Validation BPB, then (formal scale) scheduled 7-task or final 15-task MoE-CORE."""
     from moe.evaluation import bpb, recall, ruler, score, short
     out = directory(resources)
-    replica = eval_replica(model, config, device)
+    replica = model if already_unsharded else eval_replica(model, config, device)
+    was_training = model.training
     replica.eval()
     result = {}
     with autocast(device), eager_attention():
         result["val"] = bpb.evaluate(replica, out / "val", token_bytes(config), device,
                                      rows_per_source=None if final else PROTOCOL.val_rows_per_source)
         if config.scale == "formal":
-            result["short"] = short.evaluate(replica, resources, device, max_per_task=max_per_task)
-            result["ruler"] = ruler.evaluate(replica, device, limit=long_limit)
-            result["recall"] = recall.evaluate(replica, {t: out / "eval" / f"{t}.parquet" for t in recall.DATASETS},
-                                               device, limit=long_limit)
+            result["short"] = short.evaluate(replica, resources, device, final=final, max_per_task=max_per_task)
+            result["ruler"] = ruler.evaluate(replica, device, final=final, limit=long_limit)
+            recall_keys = ("fda", "swde") if final else ("swde",)
+            result["recall"] = recall.evaluate(replica, {t: out / "eval" / f"{t}.parquet" for t in recall_keys},
+                                               device, final=final, limit=long_limit)
             if max_per_task <= 0 and long_limit is None:
-                result["score"] = score.moe_core(result["short"], result["ruler"], result["recall"])
+                result["score"] = score.moe_core(result["short"], result["ruler"], result["recall"], final=final)
     if replica is not model:
         del replica
         torch.cuda.empty_cache()
-    model.train()
+    model.train(was_training)
     return result
+
+
+def _mid_from_final(final_result, sampled_val, full_score):
+    """Derive the terminal scheduled 7-task `eval` event from `final` without re-evaluating tasks on GPU."""
+    from moe.evaluation import score, short
+    res = dict(val=sampled_val)
+    if "short" not in final_result:
+        return res
+    mid_short = dict(
+        accuracy={k: final_result["short"]["accuracy"][k] for k in short.MID_TASKS},
+        centered={k: final_result["short"]["centered"][k] for k in short.MID_TASKS},
+        full=final_result["short"]["full"],
+        seconds=0.0,
+    )
+    mid_ruler = {k: v for k, v in final_result["ruler"].items() if k != "ruler_mk_niah_4k"}
+    mid_recall = {"swde": final_result["recall"]["swde"]}
+    res.update(short=mid_short, ruler=mid_ruler, recall=mid_recall)
+    if full_score:
+        res["score"] = score.mid_core(mid_short, mid_ruler, mid_recall)
+    return res
 
 
 def save(model, opt, step, output):
@@ -218,7 +247,7 @@ def main(argv=None):
     if args.formal and (args.debug or args.max_per_task > 0 or args.long_limit or args.no_eval):
         p.error("formal runs use the full model, schedule and evaluation")
 
-    rank, world, device = initialize()
+    rank, world, device = initialize(cpu=args.debug)
     run = Run(args.output, rank)
     manifest_digest = verify(args.resources, track.name if args.formal else None, full=args.formal)
     record = formal_checks(config, calibration, manifest_digest, args, world, track) if args.formal else None
@@ -236,9 +265,10 @@ def main(argv=None):
     if args.micro_batch % config.qb_group_rows:
         raise ValueError(f"micro-batch {args.micro_batch} must hold whole quantile-balancing groups "
                          f"({config.qb_group_rows} rows)")
-    start = load(model, opt, args.resume) if args.resume else 0   # checkpoints store completed updates
+    start = load(model, opt, args.resume) if args.resume else 0
     done = recorded(args.output) if args.resume else set()
     updates = min(track.updates, args.smoke_steps) if args.smoke_steps else track.updates
+    full_run_final = updates == track.updates and not args.debug
     run.write("run.json" if start == 0 else f"run.resume-{start:05d}.json", dict(
         protocol=PROTOCOL.version, protocol_hash=PROTOCOL.fingerprint, track=track.name, track_hash=track.fingerprint,
         method=config.method, model=config.serialized(), model_hash=config.fingerprint, calibration=calibration,
@@ -257,15 +287,15 @@ def main(argv=None):
     tokens_per_update = rows_per_update * config.sequence_len
     window, timed = [], 0
     for step in range(start, updates + 1):
+        if step == updates and full_run_final:
+            break
         if (step in val_steps or step in eval_steps) and ("eval" if step in eval_steps else "val", step) not in done:
             is_eval = step in eval_steps
             result = evaluate_all(model, config, device, args.resources, final=False,
-                                  max_per_task=args.max_per_task, long_limit=args.long_limit) \
-                if is_eval else dict(val=_val_only(model, config, device, args.resources))
+                                  max_per_task=args.max_per_task, long_limit=args.long_limit)                 if is_eval else dict(val=_val_only(model, config, device, args.resources))
             run.event("eval" if is_eval else "val", step=step, **result)
             print0(f"step {step}: val macro BPB {result['val']['macro_bpb']:.4f}"
-                   + (f", MoE-CORE {result['score']['moe_core']:.4f} (short {result['score']['short']:.4f}, "
-                      f"long {result['score']['long']:.4f})" if "score" in result else ""))
+                   + (_format_score(result["score"]) if "score" in result else ""))
         if step == updates:
             break
         started = time.perf_counter()
@@ -273,7 +303,7 @@ def main(argv=None):
         total, norm = update(model, opt, rows, step, schedule(step, track), rank, world, rows_per_update, args.micro_batch,
                              accumulation, device, offload_activations=args.offload_activations)
         elapsed = time.perf_counter() - started
-        if step >= start + 5:   # skip warm-up updates (allocation, autotuning)
+        if step >= start + 5:
             window.append(elapsed)
             timed += 1
         if step % LOG_EVERY == 0 or step == updates - 1:
@@ -294,13 +324,25 @@ def main(argv=None):
         run.event("throughput", step=step, updates_timed=timed, seconds_per_update=mean,
                   tokens_per_second=tokens_per_update / mean, tokens_per_second_per_device=tokens_per_update / mean / world,
                   mfu=flops_per_token * tokens_per_update / mean / (world * PEAK_BF16_FLOPS) if device.type == "cuda" else None)
-    if args.smoke_steps and not args.debug:   # research: keep the end state so resuming can be exercised
+    if args.smoke_steps and not args.debug:
         save(model, opt, updates, args.output)
-    if updates == track.updates and not args.debug:
+    if full_run_final:
+        if not (Path(args.output) / f"checkpoint_{updates:05d}").exists():
+            save(model, opt, updates, args.output)
         final = evaluate_all(model, config, device, args.resources, final=True,
                              max_per_task=args.max_per_task, long_limit=args.long_limit)
+        if updates in eval_steps and ("eval", updates) not in done:
+            sampled_val = _val_only(model, config, device, args.resources)
+            mid_res = _mid_from_final(final, sampled_val, args.max_per_task <= 0 and args.long_limit is None)
+            run.event("eval", step=updates, **mid_res)
+            print0(f"step {updates} (scheduled): val macro BPB {sampled_val['macro_bpb']:.4f}"
+                   + (_format_score(mid_res["score"]) if "score" in mid_res else ""))
+        elif updates in val_steps and ("val", updates) not in done:
+            sampled_val = _val_only(model, config, device, args.resources)
+            run.event("val", step=updates, val=sampled_val)
         run.event("final", step=updates, **final)
-        save(model, opt, updates, args.output)
+        print0(f"step {updates} (final): full val macro BPB {final['val']['macro_bpb']:.4f}"
+               + (_format_score(final["score"]) if "score" in final else ""))
     run.event("end", step=updates)
     if dist.is_initialized():
         dist.destroy_process_group()
@@ -308,9 +350,7 @@ def main(argv=None):
 
 def update(model, opt, rows, step, multiplier, rank, world, rows_per_update, micro_batch, accumulation, device,
            *, offload_activations=False):
-    """One optimizer update of the shared recipe; returns (mean loss over the update, gradient norm).
-
-    `multiplier` is the schedule value for this step (each optimizer group scales its own peak rate)."""
+    """One optimizer update of the shared recipe; returns (mean loss over the update, gradient norm)."""
     opt.set_schedule(multiplier)
     total = torch.zeros((), device=device)
     for i, (x, y) in enumerate(micro_batches(rows, step, rank, world, rows_per_update, micro_batch, device)):
@@ -323,7 +363,6 @@ def update(model, opt, rows, step, multiplier, rank, world, rows_per_update, mic
         objective.backward()
         total += loss.detach() / accumulation
     balance_routers(model, world)
-    # Marin clips nothing; the norm is only logged (max_norm=inf leaves gradients unchanged)
     norm = torch.nn.utils.clip_grad_norm_(model.parameters(), float("inf"))
     opt.step()
     opt.zero_grad(set_to_none=True)
