@@ -1,4 +1,4 @@
-"""What a pull request changes, and which checks it needs.
+"""What a change touches, and which checks it needs.
 
     python -m nexttransformer.checks.changes --base origin/main
     python -m nexttransformer.checks.changes --base origin/main --github-output "$GITHUB_OUTPUT"
@@ -26,10 +26,10 @@ from nexttransformer.protocol.spec import config_path
 
 REPO = Path(__file__).resolve().parents[2]
 DOCS = "docs/src/content/docs/"
-NO_TESTS = ("results/", "evidence/audits/", "docs/", "website/", ".github/ISSUE_TEMPLATE/",
-            ".github/PULL_REQUEST_TEMPLATE.md", "README.md", "README.zh-CN.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
-            "SECURITY.md", "CITATION.cff", "AGENTS.md", "THIRD_PARTY_NOTICES.md", "LICENSE", ".github/assets/")
-SITE = ("website/", "results/", "docs/", "moe/results/", "moe/configs/", "moe/evidence/", "moe/methods/", ".github/workflows/pages.yml")
+NO_TESTS = ("results/", "evidence/audits/", "docs/", "website/", ".github/ISSUE_TEMPLATE/", ".github/assets/")
+SITE = ("website/", "results/", "docs/", "evidence/audits/", "moe/results/", "moe/configs/", "moe/evidence/",
+        "moe/methods/", "configs/scaling/t3.json", "nexttransformer/evaluation/core-lengths.json",
+        "nexttransformer/scaling/reference_blocks.py", ".github/workflows/pages.yml", ".github/workflows/ci.yml")
 CONTRACT = ("nexttransformer/protocol/", "nexttransformer/evaluation/", "nexttransformer/training/",
             "nexttransformer/runtime/", "nexttransformer/train.py", "nexttransformer/evaluate.py",
             "nexttransformer/prepare.py", "nexttransformer/models/backbone.py", "nanochat/",
@@ -66,13 +66,12 @@ def fingerprinted(method):
 def classify(paths, methods=None):
     paths = list(paths)
     methods = published() if methods is None else methods
-    tests = any(not p.startswith(NO_TESTS) for p in paths)
-    site = any(p.startswith(SITE) for p in paths) or any(p.startswith(".github/workflows/") for p in paths)
+    tests = any(not (p.startswith(NO_TESTS) or p.endswith(".md") or p in {"CITATION.cff", "LICENSE"}) for p in paths)
+    site = any(p.startswith(SITE) for p in paths)
     contract = sorted(p for p in paths if p.startswith(CONTRACT))
     touched = set(paths)
     affected = sorted(m for m in methods if fingerprinted(m) & touched)
-    return dict(tests=tests or any(p.startswith(".github/workflows/") for p in paths), site=site, contract=contract,
-                affected=affected)
+    return dict(tests=tests, site=site, contract=contract, affected=affected)
 
 
 def main(argv=None):

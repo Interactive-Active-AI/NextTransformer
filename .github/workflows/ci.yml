@@ -22,6 +22,8 @@ env:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     outputs:
       tests: ${{ steps.changes.outputs.tests }}
       site: ${{ steps.changes.outputs.site }}
@@ -32,29 +34,32 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --frozen --extra cpu
+      - name: Install check dependencies
+        run: |
+          uv sync --frozen --extra cpu
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: What this change needs
         id: changes
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            uv run python -m nexttransformer.checks.changes --base "origin/${{ github.base_ref }}" --github-output "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] || git merge-base --is-ancestor "$BASE" HEAD 2>/dev/null; then
+            python -m nexttransformer.checks.changes --base "$BASE" --github-output "$GITHUB_OUTPUT"
           else
             printf 'tests=true\nsite=true\ncontract=false\naffected=\n' >> "$GITHUB_OUTPUT"
           fi
       - name: No credentials, local paths or machine details
-        run: uv run python -m nexttransformer.checks.public
+        run: python -m nexttransformer.checks.public
       - name: Run records and arena cards
         run: |
-          uv run python -m nexttransformer.export_run --check
-          uv run python -m moe.audit --check
-          uv run python -m nexttransformer.arena --check
-          uv run python docs/scripts/generate.py --check
+          python -m nexttransformer.export_run --check
+          python -m moe.audit --check
+          python -m nexttransformer.arena --check
+          python docs/scripts/generate.py --check
       - name: Arena and plugin scope
         if: github.event_name == 'pull_request'
-        run: uv run python -m nexttransformer.arena --scope "origin/${{ github.base_ref }}"
+        run: python -m nexttransformer.arena --scope "$BASE"
       - name: Published methods still match their cost proofs
         run: |
-          uv run python -m nexttransformer.protocol.fingerprint || {
+          python -m nexttransformer.protocol.fingerprint || {
             echo "::error::This change touches code that published methods run. A maintainer runs the Full audit workflow and commits the regenerated proofs before merging (see the guide 'Changing shared code')."
             exit 1
           }
@@ -76,8 +81,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --frozen --extra cpu
-      - run: uv run python -m pytest -q -n auto --dist worksteal --durations=10
+      # Admission tests use the PyTorch build recorded in the cost proofs.
+      - run: uv run --frozen --extra gpu python -m pytest -q -n auto --dist worksteal --durations=10
 
   site:
     needs: checks

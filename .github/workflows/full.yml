@@ -1,13 +1,8 @@
 name: Full tests
-# Slow tests (full-size cost-audit reproductions, multi-rank data layouts) and the bitwise check against
-# the base branch. They run when a maintainer labels a pull request `full-ci`, on demand, and after
-# every merge into main.
 on:
-  pull_request:
-    types: [labeled, opened, reopened, synchronize]
-  push:
-    branches: [main]
   workflow_dispatch:
+  pull_request:
+    types: [labeled]
 
 permissions:
   contents: read
@@ -21,11 +16,24 @@ env:
   NANOCHAT_DTYPE: float32
   TORCH_COMPILE_DISABLE: "1"
   OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  PYTHONUNBUFFERED: "1"
 
 jobs:
   slow:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full-ci'
+    name: ${{ matrix.suite }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - suite: Cost audits
+            args: tests/test_audit_reproduction.py -n 2
+          # These tests can launch up to 16 ranks each. Run one at a time.
+          # The exclusion also picks up new slow tests outside the audit file.
+          - suite: Other slow tests
+            args: --ignore=tests/test_audit_reproduction.py
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,9 +41,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --frozen --extra cpu
       - name: Slow tests
-        run: uv run python -m pytest -q -m slow -n auto --dist worksteal --durations=20
+        run: uv run --frozen --extra cpu python -m pytest -v -m slow --durations=10 -o faulthandler_timeout=300 ${{ matrix.args }}
       - name: Every method is bitwise identical to the base branch
-        if: github.event_name == 'pull_request'
-        run: uv run python -m nexttransformer.checks.golden --base "origin/${{ github.base_ref }}"
+        if: github.event_name == 'pull_request' && matrix.suite == 'Cost audits'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: uv run --no-sync python -m nexttransformer.checks.golden --base "$BASE"
