@@ -266,13 +266,14 @@ class RWKV7TimeMix(CausalSelfAttention):
         r = self.c_q(xr)                                       # receptance
         d_t = self.w2(torch.tanh(self.w1(xw))) + self.w0       # decay precursor
         k = self.c_k(xk)                                       # key precursor
-        vp = self.c_v(xv)                                      # value precursor
         a = torch.sigmoid(self.a2(self.a1(xa)) + self.a0)      # in-context learning rate
         g = self.g2(torch.sigmoid(self.g1(xg)))               # rwkv gate (Eq. 14)
 
         if self.layer == 0:
-            v = vp
+            # The LM threads the shared first-layer value in, so c_v runs once (value_precursor).
+            v = self.c_v(xv) if v_first is None else v_first
         else:
+            vp = self.c_v(xv)                                  # value precursor
             nu = torch.sigmoid(self.v2(self.v1(xv)) + self.v0)
             v = vp + (v_first - vp) * nu
 
@@ -344,7 +345,7 @@ class RWKV7LM(ReferenceLM):
             xn = norm(mixed)
             if i == 0:
                 v_first = self.transformer.h[0].attn.value_precursor(xn)
-            x = x + self.transformer.h[i].attn(xn, None, None, None, None, v_first=v_first)
+            x = mixed + self.transformer.h[i].attn(xn, None, None, None, None, v_first=v_first)
             x = x + self.transformer.h[i].mlp(norm(x))
             if i == c.n_layer // 2:
                 cached = x
