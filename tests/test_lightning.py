@@ -6,7 +6,11 @@ import torch
 from torch.nn import functional as F
 
 from nexttransformer.methods.lightning import LightningMixer, check
-from nexttransformer.methods.lightning.reference import lightning_attention, lightning_attention_naive
+from nexttransformer.methods.lightning.reference import (
+    decay_slopes,
+    lightning_attention,
+    lightning_attention_naive,
+)
 from nexttransformer.models.backbone import apply_rotary_emb, norm
 from nexttransformer.models.config import candidate_config, debug_config
 from nexttransformer.models.lm import build_model
@@ -34,9 +38,10 @@ def test_naive_and_chunked_agree_forward_and_gradients(seq_len, block_size, head
     k = torch.randn_like(q, requires_grad=True)
     v = torch.randn_like(q, requires_grad=True)
     weight = torch.randn_like(q)
+    slope_rate = decay_slopes(heads).double()
 
-    naive = lightning_attention_naive(q, k, v)
-    chunked = lightning_attention(q, k, v, block_size)
+    naive = lightning_attention_naive(q, k, v, slope_rate)
+    chunked = lightning_attention(q, k, v, block_size, slope_rate)
     torch.testing.assert_close(chunked, naive, atol=1e-12, rtol=1e-12)
 
     naive_grads = torch.autograd.grad((naive * weight).sum(), (q, k, v))
@@ -49,12 +54,55 @@ def test_lightning_attention_is_causal():
     q = torch.randn(1, 6, 1, 4, dtype=torch.float64, requires_grad=True)
     k = torch.randn_like(q, requires_grad=True)
     v = torch.randn_like(q, requires_grad=True)
-    out = lightning_attention(q, k, v, 3)
+    slope_rate = decay_slopes(1).double()
+    out = lightning_attention(q, k, v, 3, slope_rate)
     # Token 2 attends only to tokens 0..2: perturbing keys/values beyond 2 must not move it.
     changed_k = k.clone(); changed_k[:, 3:] += 100.
     changed_v = v.clone(); changed_v[:, 3:] += 100.
-    changed = lightning_attention(q, changed_k, changed_v, 3)
+    changed = lightning_attention(q, changed_k, changed_v, 3, slope_rate)
     torch.testing.assert_close(changed[:, :3], out[:, :3], atol=0, rtol=0)
+
+
+def test_decay_is_exp_minus_slope_times_distance():
+    # One head, length 4: the oracle must equal the explicit decayed causal sum.
+    q = torch.randn(1, 4, 1, 3, dtype=torch.float64)
+    k = torch.randn_like(q)
+    v = torch.randn_like(q)
+    slope = torch.tensor([0.37], dtype=torch.float64)
+    expected = torch.zeros_like(q)
+    for t in range(4):
+        for s in range(t + 1):
+            weight = torch.exp(-slope[0] * (t - s)) * (q[0, t, 0] @ k[0, s, 0])
+            expected[0, t, 0] += weight * v[0, s, 0]
+    torch.testing.assert_close(lightning_attention_naive(q, k, v, slope), expected, atol=1e-12, rtol=1e-12)
+    torch.testing.assert_close(lightning_attention(q, k, v, 2, slope), expected, atol=1e-12, rtol=1e-12)
+
+
+def test_kv_state_accumulates_in_fp32():
+    # bf16 inputs: the tiled path must stay close to a float64 oracle on the same rounded
+    # values, which a bf16-accumulated KV state over 64 blocks would not.
+    q = torch.randn(1, 512, 2, 8, dtype=torch.float64)
+    k = torch.randn_like(q)
+    v = torch.randn_like(q)
+    slope_rate = decay_slopes(2).double()
+    qb, kb, vb = (x.to(torch.bfloat16) for x in (q, k, v))
+    oracle = lightning_attention_naive(qb.double(), kb.double(), vb.double(), slope_rate)
+    out = lightning_attention(qb, kb, vb, 8, slope_rate)
+    assert out.dtype == torch.bfloat16
+    torch.testing.assert_close(out.double(), oracle, atol=1e-3, rtol=0.01)
+
+
+def test_mixer_slope_rate_matches_minimax_schedule():
+    config = debug_config("lightning")
+    mixer = LightningMixer(config, 3)
+    expected = decay_slopes(config.heads) * (1 - 3 / (config.n_layer - 1) + 1e-5)
+    torch.testing.assert_close(mixer.slope_rate, expected)
+    assert "slope_rate" not in dict(mixer.named_parameters())
+    # build_model constructs on meta and to_empty leaves buffers unset: reset must fill them.
+    model = build_model(config, "cpu", seed=1)
+    for i, block in enumerate(model.transformer.h):
+        want = decay_slopes(config.heads) * (1 - i / (config.n_layer - 1) + 1e-5)
+        torch.testing.assert_close(block.attn.slope_rate, want)
 
 
 def _forward(mixer, x, ve, cos_sin, attention):
@@ -69,8 +117,11 @@ def _forward(mixer, x, ve, cos_sin, attention):
     cos, sin = cos_sin
     q = norm(apply_rotary_emb(q, cos, sin)) * mixer.scale
     k = norm(apply_rotary_emb(k, cos, sin))
-    y = attention(q, k, v) if attention is lightning_attention_naive else attention(q, k, v, mixer.block_size)
-    y = y.reshape(b, t, d) * F.silu(F.linear(x, mixer.output_gate.weight))
+    if attention is lightning_attention_naive:
+        y = attention(q, k, v, mixer.slope_rate)
+    else:
+        y = attention(q, k, v, mixer.block_size, mixer.slope_rate)
+    y = norm(y.reshape(b, t, d)) * F.silu(F.linear(x, mixer.output_gate.weight))
     return F.linear(y, mixer.c_proj.weight)
 
 
