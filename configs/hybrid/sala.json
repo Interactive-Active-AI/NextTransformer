@@ -93,12 +93,12 @@
     "status": "theoretical_preflight_passed",
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
-    "method_source_hash": "eced4015793138b444f31fe5e74c0410bb39e0dc82e02f21a5024b6f13b27dce",
+    "method_source_hash": "d6e191c10158e3085cc9905862bce76d444031d70355e6470c06873a6f9a1779",
     "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
-    "flops_per_token": 4689025008.655134,
-    "relative_error": 0.0035584901049057205,
+    "flops_per_token": 4689573722.538328,
+    "relative_error": 0.003675927413322899,
     "cumulative_run_audit": "not_run",
-    "cost_record": "../../evidence/costs/lightning-infillm-sala-20261205/sala.json"
+    "cost_record": "../../evidence/costs/sala-20261209/sala.json"
   }
 }
