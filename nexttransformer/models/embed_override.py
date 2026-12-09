@@ -8,11 +8,13 @@ example an image patch, and `values` is an (N, width) tensor with one row per Tr
 `values` at the masked positions, and every table of `value_embeds` returns zeros there, since the id selects no
 learned value. The embedding is replaced where the methods read it, before the shell's normalization and smear.
 
-Locality. The override is scoped to the invocation that asked for it. `embedding_override` stores `(mask, values)`
-in a context variable for the duration of that one call, and the forward hooks installed on the embedding modules
-at build time read it. A plain or overridden call on the same model in another thread or task reads its own
-context, so it never sees another call's mask or values; no per-call hooks are registered and no instance-level
-state is shared between concurrent calls.
+Locality. The override is scoped to the invocation that asked for it, on the model it was given to. Each model
+owns a context variable that stores `(mask, values)` for the duration of one call, and the forward hooks
+installed on its embedding modules read only that variable. A plain or overridden call on the same model in
+another thread or task reads its own context, and a call on another model reads that model's variable, so
+overlapping calls never see each other's mask or values; no per-call hooks are registered. The hooks are
+installed at build time, or on the first overridden call of a directly constructed model, and a copied model
+(`copy.deepcopy`) gets its own context.
 
 Host synchronization and CUDA graphs. The check that `values` has one row per True position reads the mask on the
 host (`int(mask.sum())`), so a call with an override synchronizes the device once, before the embeddings are read.
@@ -28,10 +30,17 @@ from contextvars import ContextVar
 import torch
 from torch._subclasses.fake_tensor import FakeTensor
 
-# The override active in the calling context: `(mask, values)` or None. It is a context variable, not model
-# state, so concurrent calls in different threads or tasks each see only their own override. The forward hooks
-# installed by `install_hooks` read it and do nothing while no override is set.
-_current = ContextVar("embed_override", default=None)
+# The override active in the calling context of one model: `(mask, values)` or None. It is a context variable
+# owned by the model, not process state, so concurrent calls in different threads or tasks each see only their
+# own override, and a call on another model never sees this one's. The forward hooks installed by
+# `install_hooks` read it through the module they are attached to and do nothing while no override is set.
+class _ModelOverride:
+    def __init__(self):
+        self.current = ContextVar("embed_override", default=None)
+
+    def __reduce__(self):
+        # A copied or unpickled model is a new instance: it gets a fresh context, never the original's.
+        return _ModelOverride, ()
 
 
 def scatter_rows(lookup, mask, values):
@@ -49,7 +58,7 @@ def scatter_rows(lookup, mask, values):
 
 
 def _wte_hook(module, args, out):
-    override = _current.get()
+    override = module._embed_override.current.get()
     if override is None:
         return None
     mask, values = override
@@ -57,7 +66,7 @@ def _wte_hook(module, args, out):
 
 
 def _value_hook(module, args, out):
-    override = _current.get()
+    override = module._embed_override.current.get()
     if override is None:
         return None
     mask, _ = override
@@ -65,13 +74,21 @@ def _value_hook(module, args, out):
 
 
 def install_hooks(model):
-    """Install the forward hooks that apply an `embed_override`, once per model, at build time.
+    """Install the forward hooks that apply an `embed_override`, once per model.
 
-    The hooks live for the model's lifetime and do nothing while no override is set in the calling context. A call
-    that requests an override therefore never registers or removes a temporary hook on the shared instance.
+    `build_model` calls this at build time; `embedding_override` calls it again on the first overridden call of a
+    directly constructed model, so `ReferenceLM(config)` takes the argument too. The hooks live for the model's
+    lifetime and do nothing while no override is set in the calling context. A call that requests an override
+    therefore never registers or removes a temporary hook on the shared instance.
     """
-    model.transformer.wte.register_forward_hook(_wte_hook)
+    wte = model.transformer.wte
+    if getattr(wte, "_embed_override", None) is not None:
+        return
+    state = _ModelOverride()
+    wte._embed_override = state
+    wte.register_forward_hook(_wte_hook)
     for table in model.value_embeds.values():
+        table._embed_override = state
         table.register_forward_hook(_value_hook)
 
 
@@ -96,8 +113,9 @@ def embedding_override(model, idx, override):
     # audit passes fake tensors, which carry no values to count.
     if not (mask.is_meta or isinstance(mask, FakeTensor)) and int(mask.sum()) != values.shape[0]:
         raise ValueError("embed_override: values needs one row per True position of mask")
-    token = _current.set((mask, values))
+    install_hooks(model)
+    token = wte._embed_override.current.set((mask, values))
     try:
         yield
     finally:
-        _current.reset(token)
+        wte._embed_override.current.reset(token)

@@ -293,28 +293,56 @@ from nexttransformer.models.config import debug_config
 from nexttransformer.models.lm import build_model
 from nexttransformer.runtime import speedups
 
+torch.backends.cuda.enable_flash_sdp(False)
+torch.backends.cuda.enable_mem_efficient_sdp(False)
+torch.backends.cuda.enable_cudnn_sdp(False)
+torch.use_deterministic_algorithms(True)
+
 config = debug_config("dense", width=64, sequence_len=32)
 model = build_model(config, "cuda", seed=0).eval()
 torch.manual_seed(0)
 idx = torch.randint(0, config.vocab_size, (2, config.sequence_len), device="cuda")
 mask = torch.zeros(idx.shape, dtype=torch.bool, device="cuda"); mask[0, [1, 4, 7]] = True; mask[1, [2, 5]] = True
 values = torch.randn((int(mask.sum()), config.width), device="cuda", dtype=model.transformer.wte.weight.dtype)
+targets = torch.roll(idx, -1, 1)
 with torch.no_grad():
     plain = model(idx)
     ordinary = model(idx, embed_override=(mask, values))
     assert not torch.equal(ordinary, plain), "the override did not change the output"
+
+def training_run():
+    model.zero_grad(set_to_none=True)
+    rows = values.detach().clone().requires_grad_()
+    loss = model(idx, targets, embed_override=(mask, rows))
+    loss.backward()
+    grads = {name: p.grad.detach().clone() for name, p in model.named_parameters() if p.grad is not None}
+    return loss.detach().clone(), rows.grad.detach().clone(), grads
+
+model.train()
+ordinary_loss, ordinary_rows_grad, ordinary_grads = training_run()
 speedups.install("readout")
+model.eval()
 with torch.no_grad():
     accelerated = model(idx, embed_override=(mask, values))
     accelerated_plain = model(idx)
 assert torch.equal(accelerated, ordinary), "the accelerated override differs from the ordinary one"
 assert torch.equal(accelerated_plain, plain), "the accelerated plain call changed"
+model.train()
+accelerated_loss, accelerated_rows_grad, accelerated_grads = training_run()
+assert speedups.COUNTS.get("readout", 0) > 0, "the fused readout did not run"
+assert torch.equal(accelerated_loss, ordinary_loss), "the accelerated training loss differs from the ordinary one"
+assert torch.equal(accelerated_rows_grad, ordinary_rows_grad), "the accelerated gradient into values differs"
+assert accelerated_grads.keys() == ordinary_grads.keys(), "the accelerated backward reached other parameters"
+for name, grad in ordinary_grads.items():
+    assert torch.equal(accelerated_grads[name], grad), f"the accelerated gradient of {name} differs"
 """
 
 
 def test_readout_forward_applies_the_override():
-    """`readout` replaces `ReferenceLM.forward`; an accelerated call still applies the override bit for bit."""
-    out = subprocess.run([sys.executable, "-c", OVERRIDE], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    """`readout` replaces `ReferenceLM.forward`; an accelerated call still applies the override bit for bit,
+    in eval and in a training forward with targets and backward."""
+    out = subprocess.run([sys.executable, "-c", OVERRIDE], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
+                         env={**os.environ, "CUBLAS_WORKSPACE_CONFIG": ":4096:8"})
     assert out.returncode == 0, out.stderr[-3000:]
 
 

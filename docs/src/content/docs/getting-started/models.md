@@ -56,10 +56,13 @@ logits = model(x, embed_override=(mask, values))                      # with tar
   reads the embedding, before the shell's normalization and smear. Every table of `value_embeds` returns zeros
   there, since the id selects no learned value. The other positions are unchanged.
 - Gradients flow to `values`. A method without value embeddings only replaces the token embedding.
-- The override is scoped to the call that asked for it. `(mask, values)` is held in a context variable for that
-  one invocation and read by forward hooks installed on the embedding modules at build time; a plain or overridden
-  call on the same model in another thread or task reads its own context, so it never sees another call's mask or
-  values. Without the argument the hooks do nothing and every method computes what it did.
+- The override is scoped to the call that asked for it, on the model it was given to. `(mask, values)` is held
+  for that one invocation in a context variable owned by the model and read by forward hooks on its embedding
+  modules; a plain or overridden call on the same model in another thread or task reads its own context, and a
+  call on another model reads that model's variable, so overlapping calls never see each other's mask or values.
+  The hooks are installed at build time, or on the first overridden call of a directly constructed
+  `ReferenceLM(config)`, and a copied model (`copy.deepcopy`) gets its own context. Without the argument the
+  hooks do nothing and every method computes what it did.
 - A row of `values` is required for every True position; the count is read on the host (`mask.sum()`), so a call
   with an override synchronizes the device once before the embeddings are read. Because of that host read, an
   overridden call cannot be captured in a CUDA graph.

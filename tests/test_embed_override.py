@@ -1,5 +1,6 @@
 """The optional `embed_override` forward argument: token and value embeddings replaced at given positions (issue #14, item 1)."""
 from contextlib import contextmanager
+import copy
 import threading
 
 import pytest
@@ -8,7 +9,7 @@ from torch._subclasses.fake_tensor import FakeTensorMode
 
 from nexttransformer.models.config import METHODS, debug_config
 from nexttransformer.models.embed_override import embedding_override, scatter_rows
-from nexttransformer.models.lm import build_model
+from nexttransformer.models.lm import ReferenceLM, build_model
 from nexttransformer.protocol.compute import Ledger, attention_rules, count_optimizer
 
 # Plugins with a `model` hook: no value embeddings, its own `forward`, and tables it reads itself.
@@ -177,6 +178,63 @@ def test_overlapping_calls_do_not_share_the_override():
     assert "error" not in outcome, outcome.get("error")
     assert torch.equal(outcome["plain"], plain_reference)
     assert torch.equal(outcome["override"], expected_override)
+
+
+def test_an_override_on_one_model_does_not_reach_another():
+    # Two models overlap in one calling context: the outer call holds an override on `model` while `other`
+    # runs plain and with its own override. A process-global context variable would apply the outer mask to
+    # `other`; each model reads only its own.
+    c = debug_config("dense")
+    model = build_model(c); model.eval()
+    other = build_model(c); other.eval()  # the same seed: identical weights
+    idx, mask, values = inputs(c)
+    other_mask = torch.zeros(idx.shape, dtype=torch.bool); other_mask[:, 2:6] = True
+    other_values = torch.randn((int(other_mask.sum()), c.width), generator=torch.Generator().manual_seed(9))
+    with torch.no_grad():
+        plain = other(idx)
+        expected = other(idx, embed_override=(other_mask, other_values))
+        under = model(idx, embed_override=(mask, values))
+        with embedding_override(model, idx, (mask, values)):
+            assert torch.equal(other(idx), plain)
+            assert torch.equal(other(idx, embed_override=(other_mask, other_values)), expected)
+            assert torch.equal(model(idx), under)
+        assert torch.equal(other(idx), plain)
+
+
+def test_a_copied_model_gets_its_own_context():
+    # ResearchParallel deepcopies the model per device; the copy must take its own override and never read
+    # the original's.
+    c = debug_config("dense"); model = build_model(c); model.eval()
+    replica = copy.deepcopy(model)
+    idx, mask, values = inputs(c)
+    with torch.no_grad():
+        plain = model(idx)
+        expected = model(idx, embed_override=(mask, values))
+        assert torch.equal(replica(idx), plain)
+        assert torch.equal(replica(idx, embed_override=(mask, values)), expected)
+        with embedding_override(model, idx, (mask, values)):
+            assert torch.equal(replica(idx), plain)
+        assert torch.equal(model(idx), plain)
+
+
+def test_a_directly_constructed_model_takes_the_argument():
+    # ReferenceLM(config) without build_model has no hooks installed; the first overridden call installs
+    # them, the override applies, and nothing leaks into the next call.
+    c = debug_config("dense")
+    model = ReferenceLM(c); model.eval()
+    idx, mask, values = inputs(c)
+    with torch.no_grad():
+        plain = model(idx)
+        with reference_override(model, mask, values): expected = model(idx)
+        override = model(idx, embed_override=(mask, values))
+        assert torch.equal(override, expected) and not torch.equal(override, plain)
+        assert torch.equal(model(idx), plain)
+    labels = torch.randint(c.vocab_size, idx.shape)
+    rows = values.clone().requires_grad_()
+    model(idx, labels, embed_override=(mask, rows)).backward()
+    assert torch.isfinite(rows.grad).all() and (torch.count_nonzero(rows.grad, 1) > 0).all()
+    with torch.no_grad():
+        assert torch.equal(model(idx), plain)
 
 
 @pytest.mark.parametrize("method", ("dense", "gdn", "attnres", *MODEL_HOOKS))

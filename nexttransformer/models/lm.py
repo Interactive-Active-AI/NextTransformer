@@ -372,8 +372,8 @@ class ReferenceLM(GPT):
         if kv_cache is not None:
             raise NotImplementedError("reference focuses on full-sequence train/eval")
         if embed_override is not None:
-            # Hooks live for the inner call only. A subclass that overrides forward passes the argument on
-            # (see plugins.py); this call runs its hooks under the override.
+            # The model's hooks apply the override to this call's embedding reads only. A subclass that
+            # overrides forward passes the argument on (see plugins.py).
             with embedding_override(self,idx,embed_override):
                 return self.forward(idx,targets,kv_cache,loss_reduction)
         self.last_trace=[];self.last_stats={};special=None
