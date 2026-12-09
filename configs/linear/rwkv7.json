@@ -48,7 +48,7 @@
     "heads": 12,
     "vocab_size": 32768,
     "sequence_len": 2048,
-    "mlp_width": 6144,
+    "mlp_width": 6272,
     "layers": 23,
     "pre_layers": 3,
     "core_layers": 9,
@@ -90,17 +90,17 @@
       "w_rank": 96
     }
   },
-  "model_hash": "308b11aae466bcdcd1a9afe57057e1643a3b550d71c45ea934087ddc17b5d488",
+  "model_hash": "603f92c8bf51601c255b51a3f5a8a79e556025e9c92368811e181bef33996b14",
   "calibration": {
     "status": "theoretical_preflight_passed",
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
-    "method_source_hash": "427f8ede51805435928e458cf729e77d7a23ef6342633f885064ae9fb8bd61eb",
+    "method_source_hash": "041f93b8d9b8e09a8689eb23b87709d6774c42453387a9d61581a7e20fb229e4",
     "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
-    "flops_per_token": 4634334973.953395,
-    "relative_error": -0.008146426918943628,
+    "flops_per_token": 4674716722.273585,
+    "relative_error": 0.0004961898931237219,
     "cumulative_run_audit": "not_run",
-    "cost_record": "../../evidence/costs/rwkv7-20261206-chunk16/rwkv7.json"
+    "cost_record": "../../evidence/costs/rwkv7-20261209/rwkv7.json"
   }
 }
