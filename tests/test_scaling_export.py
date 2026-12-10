@@ -1,11 +1,14 @@
 """Export of a finished scaling-stage run directory as a results/scaling record."""
 from dataclasses import asdict
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
 from nexttransformer.scaling import export
+from nexttransformer.scaling.config import ScalingTrainConfig
+from nexttransformer.scaling.moe_recipe import load_moe_config, load_t3_recipe, model_record, moe_config_hash
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT/'configs/scaling/dense_200b.json'
@@ -29,7 +32,7 @@ def write_run(root, skip_validation=None, config=CONFIG):
     rows += [{'event': 'core', 'step': s, 'core_metric': s/4e5, 'centered_results': TASKS, 'full_core': True}
              for s in tc.core_steps()]
     rows.append({'event': 'train', 'step': tc.steps, 'input_tokens': tc.total_tokens, 'mfu': .46,
-                 'training_flops_estimate': 4.4e21, 'gpu_hours': 2400.})
+                 'training_flops_estimate': 10**20, 'gpu_hours': 2400.})
     (root/'metrics.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
     (root/'bpb_final.json').write_text(json.dumps({'val': {'val_bpb': .8}, 'train': {'train_bpb': .79}}))
     (root/'core_final.json').write_text(json.dumps({'core_metric': tc.steps/4e5, 'centered_results': TASKS}))
@@ -64,11 +67,107 @@ def test_export_refuses_an_incomplete_run(tmp_path, change):
         export.record(tmp_path/'run', CONFIG, 'dense_200b', 'Dense', 'dense')
 
 
+@pytest.mark.parametrize('depth,steps,config_hash', [
+    (16, 63_357, 'c5f500696d88ae2a04bbca8041dbb8d56aef3f48787acdd1a46ea73c2ccf1465'),
+    (20, 36_348, 'edbe3c8d0475ff3b76eba50f556fe3c0ca1ea27010d6ff31841a0e5daeffaece'),
+    (28, 15_107, 'd9aaf372ff8aa94d2eccd5f881905f2db0d44e58b67b27df0b8f3675b1f1a264'),
+    (32, 10_545, 'a87f98d33e9b543f49793392133c875d15312639f3677726fe7be260b0aab0e0'),
+])
+def test_flat_moe_config_hash_matches_frozen_run(depth, steps, config_hash):
+    mc = load_t3_recipe(f'moe-T3-L{depth}')
+    tc = ScalingTrainConfig(protocol='nextt-scale-2k-v1', global_batch_tokens=mc.global_batch_tokens,
+                            total_tokens=steps * mc.global_batch_tokens)
+    assert export._legacy_flat_moe_config_hash(mc, tc) == config_hash
+    assert moe_config_hash(mc, tc) != config_hash
+
+
+def test_looped_l32_keeps_legacy_config_hash():
+    config = ROOT/'configs/scaling/t3_looped_l32.json'
+    legacy = json.loads(config.read_text())
+    for key in ('shared_experts', 'first_layer_dense', 'value_embeddings', 'window_pattern'):
+        legacy['model'].pop(key)
+    digest = hashlib.sha256(json.dumps(legacy, sort_keys=True).encode()).hexdigest()
+    assert moe_config_hash(*load_moe_config(config)) == digest
+
+
+@pytest.mark.parametrize('mismatch', [None, 'parameters', 'scaling_parameters'])
+def test_export_flat_moe_with_legacy_parameter_counts(tmp_path, monkeypatch, mismatch):
+    mc = load_t3_recipe('moe-T3-L16')
+    tc = ScalingTrainConfig(protocol='nextt-scale-2k-v1', global_batch_tokens=mc.global_batch_tokens,
+                            total_tokens=mc.global_batch_tokens)
+    config = tmp_path/'moe.json'
+    config.write_text(json.dumps({'model': asdict(mc), 'train': asdict(tc)}))
+    run = tmp_path/'run'
+    write_run(run, config=config)
+    path = run/'provenance.json'
+    provenance = json.loads(path.read_text())
+    counts = mc.weight_counts()
+    blocks_and_head = counts['block_total'] + counts['embedding_and_head'] // 2
+    digest = export._legacy_flat_moe_config_hash(mc, tc)
+    provenance.update(config_sha256=digest, parameters=counts['model_total'], scaling_parameters=blocks_and_head)
+    for key in ('block_total', 'block_active_unique', 'block_active_executed'):
+        provenance.pop(key)
+    if mismatch:
+        provenance[mismatch] += 1
+    path.write_text(json.dumps(provenance))
+    monkeypatch.setattr(export, 'REPO', tmp_path.resolve())
+
+    args = (run, config, 'moe-T3-L16', 'Vanilla MoE', 'moe')
+    if mismatch:
+        with pytest.raises(ValueError, match='provenance parameter counts'):
+            export.record(*args)
+        return
+    row = export.record(*args)
+    assert row['configSha256'] == digest
+    assert row['parameters'] == {
+        'total': counts['model_total'], 'blocks': counts['block_total'],
+        'activeUniqueBlocks': counts['block_active_unique'],
+        'activeExecutedBlocks': counts['block_active_executed'], 'blocksAndHead': blocks_and_head,
+    }
+    assert row['model']['loops'] == 1
+    assert not {'preLayers', 'coreLayers', 'postLayers', 'coreResidualScale'} & row['model'].keys()
+    assert isinstance(row['training']['trainingFlopsEstimate'], float)
+
+
+@pytest.mark.parametrize('family, block_fields', [
+    ('moe', ('block_total',)),
+    ('moe', ('block_total', 'block_active_unique', 'block_active_executed')),
+    ('looped', ()),
+])
+def test_export_refuses_legacy_hash_outside_historical_flat_moe(tmp_path, monkeypatch, family, block_fields):
+    mc = load_t3_recipe('moe-T3-L16')
+    tc = ScalingTrainConfig(protocol='nextt-scale-2k-v1', global_batch_tokens=mc.global_batch_tokens,
+                            total_tokens=mc.global_batch_tokens)
+    model = model_record(mc)
+    for key in ('pre_layers', 'core_layers', 'post_layers', 'core_residual_scale'):
+        model.pop(key)
+    model['family'] = family
+    raw = {'model': model, 'train': asdict(tc)}
+    config = tmp_path/'model.json'
+    config.write_text(json.dumps(raw))
+    run = tmp_path/'run'
+    write_run(run, config=config)
+    monkeypatch.setattr(export, 'REPO', tmp_path)
+    args = (run, config, 'test-run', 'Test run', family)
+    assert export.record(*args)['configSha256'] == moe_config_hash(*load_moe_config(config))
+
+    path = run/'provenance.json'
+    provenance = json.loads(path.read_text())
+    provenance['config_sha256'] = hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()
+    for key in ('block_total', 'block_active_unique', 'block_active_executed'):
+        if key not in block_fields:
+            provenance.pop(key)
+    path.write_text(json.dumps(provenance))
+    with pytest.raises(ValueError, match='the run was not trained with'):
+        export.record(*args)
+
+
 def test_looped_export_keeps_four_pass_results_separate(tmp_path):
     config = ROOT/'configs/scaling/looped_r4/l32.json'
     write_run(tmp_path/'run', config=config)
     row = export.record(tmp_path/'run', config, 'looped-r4-t3-l32', 'Looped R4 L32', 'looped')
     assert row['model']['loops'] == 4 and row['model']['coreInput'] == 'prelude'
+    assert {'preLayers', 'coreLayers', 'postLayers', 'coreResidualScale'} <= row['model'].keys()
     assert row['parameters']['activeUniqueBlocks'] < row['parameters']['activeExecutedBlocks']
     with pytest.raises(ValueError, match='reserved for its registered two-pass'):
         export.record(tmp_path/'run', config, 'looped-T3-L32', 'Looped L32', 'looped')
