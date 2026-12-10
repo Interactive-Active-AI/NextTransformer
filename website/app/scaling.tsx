@@ -90,8 +90,8 @@ function Scaling() {
     </header>
     <ol className="ts-road" aria-label="Research stages">{roadmap.map(([id,title,status,selectable])=><li key={id} className={id===tier?'current':selectable?'open':''}>
       {selectable
-        ? <button type="button" className="ts-road-btn" aria-pressed={id===tier} onClick={()=>pickTier(id as Tier)}><div><b>{id}</b><small>{status}</small></div><span>{title}</span></button>
-        : <><div><b>{id}</b><small>{status}</small></div><span>{title}</span></>}
+        ? <button type="button" className="ts-road-btn" aria-pressed={id===tier} onClick={()=>pickTier(id as Tier)}><div><b>{id}</b> <small>{status}</small></div><span>{title}</span></button>
+        : <><div><b>{id}</b> <small>{status}</small></div><span>{title}</span></>}
     </li>)}</ol>
     <div className="ts-progress" aria-label="Public study progress">
       <span><Check size={14}/> {spec.cells.length} {tier} designs available</span>
