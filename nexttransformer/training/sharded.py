@@ -8,7 +8,8 @@ from nanochat.optim import MuonAdamW, adamw_step_fused, muon_step_fused
 
 _LOCAL_GROUP_CACHE = None
 # On multi-node NCCL, replicate AdamW states up to 256 MiB/param instead of all-gathering
-# them across the NVLink group, and defer their compute to overlap in-flight Muon all-gathers.
+# them across the NVLink group; run them before Muon so 49K-block AdamW kernels do not
+# contend with Muon's concurrent 906 MB NVLink all-gathers.
 _REPLICATED_ADAMW_MAX_BYTES = 256 * 1024 * 1024
 
 
@@ -123,34 +124,12 @@ class ExperimentOptimizer(MuonAdamW):
         if shard_group is None:
             return super()._compute_adamw(group, info, gather_list, shard_rank, shard_world)
         param_infos = info['param_infos']
-        deferred = []
         for p in group['params']:
             pinfo = param_infos[p]
-            if pinfo['is_small']:
-                deferred.append((p, pinfo))
-                continue
             p_slice = self._run_adamw_param(group, p, pinfo, shard_rank, shard_world)
-            future = dist.all_gather_into_tensor(p, p_slice, group=shard_group, async_op=True).get_future()
-            gather_list.append(dict(future=future, params=None))
-        if deferred:
-            gather_list.append(dict(future=None, params=None,
-                                    deferred_adamw=(group, deferred, shard_rank, shard_world)))
-
-    def _finish_gathers(self, gather_list):
-        """Run deferred replicated AdamW updates while Muon all-gathers are in flight, then finalize gathers."""
-        for info in gather_list:
-            deferred = info.get("deferred_adamw")
-            if deferred is not None:
-                group, items, shard_rank, shard_world = deferred
-                for p, pinfo in items:
-                    self._run_adamw_param(group, p, pinfo, shard_rank, shard_world)
-        for info in gather_list:
-            if info.get("deferred_adamw") is not None:
-                continue
-            if info["future"] is not None:
-                info["future"].wait()
-            if info["params"] is not None:
-                torch._foreach_copy_(info["params"], list(info["stacked_params"][:len(info["params"])].unbind(0)))
+            if not pinfo['is_small']:
+                future = dist.all_gather_into_tensor(p, p_slice, group=shard_group, async_op=True).get_future()
+                gather_list.append(dict(future=future, params=None))
 
     def _reduce_muon(self, group, world_size):
         if world_size == 1:

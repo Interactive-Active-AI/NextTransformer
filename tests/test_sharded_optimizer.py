@@ -75,9 +75,9 @@ def test_reduce_muon_slices_owned_and_checks_missing_grad(monkeypatch):
         opt._reduce_muon(group, 32)
 
 
-def test_replicated_deferred_adamw_overlaps_muon_gathers(monkeypatch):
-    p_small = torch.nn.Parameter(torch.randn(16, 128))  # 8 KB -> replicated on intra-node group
-    p_huge = torch.nn.Parameter(torch.randn(16, 256))   # > custom cap -> sharded
+def test_replicated_adamw_skips_allgather_under_threshold(monkeypatch):
+    p_small = torch.nn.Parameter(torch.randn(16, 128))  # replicated on intra-node group
+    p_huge = torch.nn.Parameter(torch.randn(16, 256))   # > custom cap -> sharded + all_gather
     p_small.grad = torch.ones_like(p_small)
     p_huge.grad = torch.full_like(p_huge, 2.0)
     group = dict(kind="adamw", params=[p_small, p_huge], lr=0.01, betas=(0.8, 0.995), eps=1e-10, weight_decay=0.01)
@@ -105,18 +105,16 @@ def test_replicated_deferred_adamw_overlaps_muon_gathers(monkeypatch):
             order.append(f"wait:{self.tag}")
 
     monkeypatch.setattr(sharded, "adamw_step_fused", lambda p_slice, *args: order.append(f"adamw:{tuple(p_slice.shape)}"))
-    monkeypatch.setattr(dist, "all_gather_into_tensor", lambda out, inp, group=None, async_op=False: FakeWork("huge"))
+    monkeypatch.setattr(dist, "all_gather_into_tensor",
+                        lambda out, inp, group=None, async_op=False: order.append(f"ag:{tuple(out.shape)}") or FakeWork("huge"))
 
     gathers = []
     opt._compute_adamw(group, info, gathers, 1, 32)
-    # Only the sharded param ran during _compute_adamw; the replicated param is deferred to _finish_gathers.
-    assert order == ["adamw:(2, 256)"]
-    # Simulate an in-flight Muon gather appended after _compute_adamw.
-    gathers.append(dict(future=FakeWork("muon"), params=None))
-
+    # Replicated param runs immediately before Muon with zero all_gather; oversized param shards + all_gathers.
+    assert order == ["adamw:(16, 128)", "adamw:(2, 256)", "ag:(16, 256)"]
+    assert len(gathers) == 1
     opt._finish_gathers(gathers)
-    # Deferred replicated AdamW runs BEFORE waiting on any gather futures.
-    assert order == ["adamw:(2, 256)", "adamw:(16, 128)", "wait:huge", "wait:muon"]
+    assert order == ["adamw:(16, 128)", "adamw:(2, 256)", "ag:(16, 256)", "wait:huge"]
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="optimizer fused kernels run on CUDA")
