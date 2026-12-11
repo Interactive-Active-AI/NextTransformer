@@ -1,6 +1,9 @@
 """Focused tests for BestFitStream packing fast paths and shared-stream PrefetchedStream."""
 import queue
+import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -110,11 +113,12 @@ def test_prefetched_stream_shared_producer_state_and_shutdown(tmp_path, monkeypa
     """Exercise shared-stream producer logic deterministically on CPU without CUDA."""
     _write_shards(tmp_path)
     tok = _Tokenizer()
+    orig_host_batch = BestFitStream._host_batch
     monkeypatch.setattr(torch.cuda, "set_device", lambda dev: None)
     monkeypatch.setattr(
         BestFitStream,
         "_host_batch",
-        lambda self, batch_size, pin_memory=False: BestFitStream.batch(self, batch_size, torch.device("cpu")),
+        lambda self, batch_size, pin_memory=False: orig_host_batch(self, batch_size, pin_memory=False),
     )
 
     for world, ranks in [(8, [0]), (16, [0, 1]), (32, [0, 1, 3])]:
@@ -199,8 +203,47 @@ def test_prefetched_stream_cuda_share_batches_and_resume(tmp_path, world, ranks)
                         fg = share_batches(ref2, 2, 8, share, shares, device)
                         for (ax, ay), (bx, by) in zip(fg, rg):
                             assert torch.equal(ax, bx) and torch.equal(ay, by)
+                        assert next(fg, None) is None
+                        assert next(rg, None) is None
                         _same_state(ref2.state_dict(), resumed.state_dict())
                     finally:
                         resumed.close()
         finally:
             pref.close()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="PrefetchedStream serves CUDA batches")
+def test_prefetched_stream_cuda_subprocess_exits_cleanly(tmp_path):
+    """Multiple PrefetchedStream instances dropped without explicit close() must exit rc=0 on CUDA."""
+    _write_shards(tmp_path)
+    repo = Path(__file__).resolve().parents[1]
+    code = f"""
+import sys, torch
+from pathlib import Path
+from nexttransformer.protocol.admission import data_layout, share_batches
+from nexttransformer.runtime.data import BestFitStream
+from nexttransformer.runtime.speedups.prefetch import PrefetchedStream
+
+class Tok:
+    def get_vocab_size(self): return 64
+    def get_bos_token_id(self): return 63
+    def encode(self, texts, prepend=None, num_threads=4):
+        return [[prepend] + [ord(x) % 60 for x in s] for s in texts]
+
+dev = torch.device("cuda", 0)
+for world, ranks in [(8, [0]), (16, [0, 1]), (32, [0, 1, 3])]:
+    for rank in ranks:
+        sr, sw, shares = data_layout(rank, world)
+        s = PrefetchedStream(BestFitStream(Path({str(tmp_path)!r}), Tok(), "train", sr, sw, 16, buffer_size=12, tokenizer_batch_size=5))
+        for _ in range(2):
+            g = share_batches(s, 2, 8, rank % shares, shares, dev)
+            for _ in range((8 // shares) // 2):
+                next(g)
+            assert next(g, None) is None
+print("CLEAN_OK")
+sys.exit(0)
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(repo), capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, f"rc={r.returncode} stdout={r.stdout[-500:]} stderr={r.stderr[-1000:]}"
+    assert "CLEAN_OK" in r.stdout
+

@@ -19,14 +19,23 @@ def _snapshot(stream):
     return dict(identity=stream.identity, cursor=dict(stream.cursor), buffer=list(stream.buffer), rows=stream.rows)
 
 
-def _skip(stream, count):
+def _skip(stream, count, stop_event):
     if count <= 0:
-        return
+        return True
     if hasattr(stream, "skip_rows"):
-        stream.skip_rows(count)
-    else:
-        for _ in range(count):
-            stream._row()
+        left = count
+        while left > 0:
+            if stop_event.is_set():
+                return False
+            step = 8 if left > 8 else left
+            stream.skip_rows(step)
+            left -= step
+        return True
+    for _ in range(count):
+        if stop_event.is_set():
+            return False
+        stream._row()
+    return True
 
 
 def _build_pinned(stream, batch_size):
@@ -39,20 +48,28 @@ def _build_pinned(stream, batch_size):
 def _put_item(ready, stop_event, item):
     while not stop_event.is_set():
         try:
-            ready.put(item, timeout=0.1)
+            ready.put(item, timeout=0.05)
             return True
         except queue.Full:
             continue
     return False
 
 
-def _shutdown_producer(stop_event, ready):
-    stop_event.set()
+def _drain(ready):
     while True:
         try:
             ready.get_nowait()
         except queue.Empty:
             break
+
+
+def _shutdown_producer(stop_event, ready, thread_box):
+    stop_event.set()
+    _drain(ready)
+    thread = thread_box[0]
+    if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=10.0)
+    _drain(ready)
 
 
 def _produce(stream, spec, device, ready, stop_event, error_box):
@@ -63,6 +80,8 @@ def _produce(stream, spec, device, ready, stop_event, error_box):
             batch_size = spec[1]
             while not stop_event.is_set():
                 x, y = _build_pinned(stream, batch_size)
+                if stop_event.is_set():
+                    return
                 if not _put_item(ready, stop_event, (x, y, _snapshot(stream))):
                     return
         else:
@@ -72,34 +91,40 @@ def _produce(stream, spec, device, ready, stop_event, error_box):
             trail = (shares - 1 - share) * own
             count = own // batch
             while not stop_event.is_set():
-                _skip(stream, lead)
+                if not _skip(stream, lead, stop_event):
+                    return
                 period_batches = []
                 last_snap = None
                 for _ in range(count):
+                    if stop_event.is_set():
+                        return
                     x, y = _build_pinned(stream, batch)
                     last_snap = _snapshot(stream)
                     period_batches.append((x, y, last_snap))
                 if trail:
-                    _skip(stream, trail)
+                    if not _skip(stream, trail, stop_event):
+                        return
                     end_snap = _snapshot(stream)
                 else:
                     end_snap = last_snap if last_snap is not None else _snapshot(stream)
                 if not _put_item(ready, stop_event, (period_batches, end_snap)):
                     return
     except BaseException as exc:
-        error_box[0] = exc
-        _put_item(ready, stop_event, None)
+        if not stop_event.is_set():
+            error_box[0] = exc
+            _put_item(ready, stop_event, None)
 
 
 class PrefetchedStream:
     def __init__(self, stream, depth=4):
         self.stream, self.depth = stream, depth
         self.thread, self.spec = None, None
+        self._thread_box = [None]
         self._error = [None]
         self._stop = threading.Event()
         self.ready = queue.Queue(depth)
         self.consumed = _snapshot(stream)
-        self._finalizer = weakref.finalize(self, _shutdown_producer, self._stop, self.ready)
+        self._finalizer = weakref.finalize(self, _shutdown_producer, self._stop, self.ready, self._thread_box)
 
     @property
     def rows(self): return self.consumed["rows"]
@@ -118,6 +143,7 @@ class PrefetchedStream:
                 name="row-prefetch",
                 daemon=True,
             )
+            self._thread_box[0] = self.thread
             self.thread.start()
         elif self.spec != spec:
             raise RuntimeError("the prefetched stream serves one fixed batch layout")

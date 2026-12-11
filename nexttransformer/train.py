@@ -576,6 +576,7 @@ def main(argv=None):
                 evaluation_forward_flops=state["evaluation_forward_flops"], wandb_mode=args.wandb_mode,
                 wandb_note=wandb_note, latest=json.loads((args.output/"latest.json").read_text())
                 if (args.output/"latest.json").exists() else None))
+    if hasattr(stream, "close"): stream.close()
     if world > 1: dist.destroy_process_group()
 
 
