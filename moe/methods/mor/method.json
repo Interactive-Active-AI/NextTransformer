@@ -1,0 +1,7 @@
+{
+  "name": "mor",
+  "title": "Mixture-of-Recursions with Marin MoE",
+  "paper": {"title": "Mixture-of-Recursions: Learning Dynamic Recursive Depths for Adaptive Token-Level Computation", "url": "https://arxiv.org/abs/2507.10524"},
+  "options": {"gate_scale": 0.1, "aux_coeff": 0.001},
+  "calibrate": "expert_width"
+}
