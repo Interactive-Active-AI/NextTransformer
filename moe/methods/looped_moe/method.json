@@ -1,0 +1,10 @@
+{
+  "name": "looped_moe",
+  "title": "Two-pass shared-block MoE",
+  "paper": {
+    "title": "Sparse Layers are Critical to Scaling Looped Language Models",
+    "url": "https://arxiv.org/abs/2605.09165"
+  },
+  "options": {},
+  "calibrate": "none"
+}

@@ -93,22 +93,25 @@ test('a published cell stops being offered for contribution', () => {
 
 test('Looped R4 primary runs populate the four T3 Looped slots and controls stay separate', () => {
   const runsDir = new URL('../../results/scaling/runs/', import.meta.url);
-  const allRuns = readdirSync(runsDir)
-    .filter(name => name.endsWith('.json'))
-    .map(name => JSON.parse(readFileSync(new URL(name, runsDir))));
+  const runFiles = readdirSync(runsDir).filter(name => name.endsWith('.json'));
+  const allRuns = runFiles.map(name => JSON.parse(readFileSync(new URL(name, runsDir))));
   const published = publishedRecords(allRuns);
   for (const depth of t3.depths) {
     const slot = `looped-T3-L${depth}`;
     assert.ok(published.has(slot), `missing published slot ${slot}`);
     assert.equal(published.get(slot).id, `looped-r4-t3-l${depth}`);
   }
-  assert.equal(published.size, 12);
+  const expectedOpenIds = t3.cells
+    .filter(cell => cell.family === 'moe' && !runFiles.includes(`${cell.id}.json`))
+    .map(cell => cell.id);
+  const expectedPublishedIds = t3.cells.map(cell => cell.id).filter(id => !expectedOpenIds.includes(id));
+  assert.deepEqual([...published.keys()].sort(), expectedPublishedIds.sort());
   const controls = companionControls(allRuns);
   assert.deepEqual(controls.get('looped-T3-L20')?.map(r => r.id), ['looped-r4-t3-l20-shell']);
   assert.deepEqual(controls.get('looped-T3-L32')?.map(r => r.id), ['looped-r4-t3-l32-embed']);
   assert.equal(controls.has('looped-T3-L16'), false);
   assert.equal(controls.has('looped-T3-L28'), false);
-  assert.deepEqual(openCells(published).map(c => c.family), ['moe', 'moe', 'moe', 'moe']);
+  assert.deepEqual(openCells(published).map(cell => cell.id), expectedOpenIds);
 });
 
 test('the twelve public T4 designs match the 2.30e20 FLOPs budget and R4 Looped shell', () => {
@@ -121,8 +124,6 @@ test('the twelve public T4 designs match the 2.30e20 FLOPs budget and R4 Looped 
   assert.equal(t4.families.length, 4);
   assert.equal(t4.cells.length, 12);
   assert.equal(new Set(t4.cells.map(c => c.id)).size, 12);
-  const moeFamily = t4.families.find(f => f.id === 'moe');
-  assert.equal(moeFamily.claimBlockedBy, '#68');
   for (const c of t4.cells) {
     assert.equal(c.width, c.layers * 64);
     assert.equal(c.heads * c.headDim, c.width);
@@ -142,8 +143,10 @@ test('the twelve public T4 designs match the 2.30e20 FLOPs budget and R4 Looped 
     }
   }
   const claimable = claimableCells(new Set(), t4);
-  assert.equal(claimable.length, 9);
-  assert.ok(!claimable.some(c => c.family === 'moe'));
+  assert.equal(claimable.length, 12);
+  assert.deepEqual(claimable.filter(c => c.family === 'moe').map(c => c.id), [
+    'moe-T4-L20', 'moe-T4-L28', 'moe-T4-L36',
+  ]);
   // Verify T4 primary Looped R4 mapping (l20-shell -> looped-T4-L20, l20 -> companion control)
   const sample = JSON.parse(readFileSync(new URL('../../results/scaling/runs/looped-r4-t3-l20-shell.json', import.meta.url)));
   const t4Shell = { ...sample, id: 'looped-r4-t4-l20-shell', training: { ...sample.training, steps: 83600 }, core: [{ step: 83600, value: sample.finalCore.value }] };

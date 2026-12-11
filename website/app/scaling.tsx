@@ -23,7 +23,7 @@ function Tradeoff({spec,family,cell,onPick}:{spec:TierSpec;family:Family;cell:Ce
   const ticks=spec.tier==='T4'?[15,40,100]:[10,25,60];
   const y=(tokens:number)=>85-65*Math.log(tokens/7e9)/Math.log(maxB/7);
   return <div className="ts-figure">
-    <div className="ts-fig-top"><span>{points.length?'Training tokens by depth':'Mixer composition by depth'}</span><small>{points.length?(spec.tier==='T4'&&family.id==='kda-dsa'?'Proven budget':'Planning estimate'):'Layers per model'}</small></div>
+    <div className="ts-fig-top"><span>{points.length?'Training tokens by depth':'Mixer composition by depth'}</span><small>{points.length?(spec.tier==='T4'&&family.id!=='dense'?'Proven budget':'Planning estimate'):'Layers per model'}</small></div>
     {points.length ? <svg viewBox="0 0 310 115" role="img" aria-label="Training tokens decline with depth at the fixed compute budget.">
       {ticks.map(b=><g key={b}><line x1="24" x2="280" y1={y(b*1e9)} y2={y(b*1e9)} className="ts-gridline"/><text x="287" y={y(b*1e9)+3}>{b}B</text></g>)}
       <polyline points={points.map(c=>x(c.layers)+','+y(c.estimatedTokens!)).join(' ')} fill="none" stroke={colors[family.id]} strokeWidth="2"/>
@@ -62,12 +62,14 @@ function Scaling() {
   const note=cell.estimatedTokens===null
     ? 'The dense burn-in and sparse phase need separate cost proofs.'
     : blocked
-      ? `T4 Vanilla MoE cells open for claiming once T3 MoE (${blocked}) merges.`
+      ? `Claims open after ${blocked} is resolved.`
       : measured&&measured.id!==cell.id
         ? `Four-pass Looped R4 record matched to the ${tier} compute budget; token and update counts match the planning ledger.`
         : tier==='T4'&&family.id==='kda-dsa'
           ? 'Updates and tokens are fixed by the two-stage (burn-in + sparse) T4 operator cost proofs.'
-          : 'Token and update counts use the planning ledger, rounded to whole updates.';
+          : tier==='T4'&&family.id==='moe'
+            ? 'Updates and tokens follow the Vanilla MoE T4 operator cost proof.'
+            : 'Token and update counts use the planning ledger, rounded to whole updates.';
   const loops=measured?.model?.loops??cell.loops??(cell.preLayers!==undefined?2:undefined);
   const pre=measured?.model?.preLayers??cell.preLayers;
   const core=measured?.model?.coreLayers??cell.coreLayers;
@@ -90,15 +92,15 @@ function Scaling() {
     </header>
     <ol className="ts-road" aria-label="Research stages">{roadmap.map(([id,title,status,selectable])=><li key={id} className={id===tier?'current':selectable?'open':''}>
       {selectable
-        ? <button type="button" className="ts-road-btn" aria-pressed={id===tier} onClick={()=>pickTier(id as Tier)}><div><b>{id}</b><small>{status}</small></div><span>{title}</span></button>
-        : <><div><b>{id}</b><small>{status}</small></div><span>{title}</span></>}
+        ? <button type="button" className="ts-road-btn" aria-pressed={id===tier} onClick={()=>pickTier(id as Tier)}><div><b>{id}</b> <small>{status}</small></div><span>{title}</span></button>
+        : <><div><b>{id}</b> <small>{status}</small></div><span>{title}</span></>}
     </li>)}</ol>
     <div className="ts-progress" aria-label="Public study progress">
       <span><Check size={14}/> {spec.cells.length} {tier} designs available</span>
       <span>{published.size} / {spec.cells.length} {tier} results published</span>
       {tier==='T3'
         ? <button type="button" className="ts-inline-link" onClick={()=>pickTier('T4')}>T4 open ({t4ClaimableCount} claimable) →</button>
-        : <a href={REPO_URL+'/issues/68'} target="_blank" rel="noreferrer">Vanilla MoE T4 awaiting #68 <ArrowUpRight size={12}/></a>}
+        : <a href="#contribute">{t4ClaimableCount} T4 cells open to claim <ArrowUpRight size={12}/></a>}
       <a href={REPO_FILE+'results/scaling/runs/dense_200b.json'} target="_blank" rel="noreferrer">Completed 4K reference <ArrowUpRight size={12}/></a>
     </div>
     <section className="ts-sweep" aria-labelledby="ts-sweep-title">
@@ -140,7 +142,7 @@ function Scaling() {
           <div className="ts-cell-status"><span>{measured
             ? <a href={REPO_FILE+'results/scaling/runs/'+measured.id+'.json'} target="_blank" rel="noreferrer">{measured.id===cell.id?'Published result ↗':'Published R4 result ↗'}</a>
             : blocked
-              ? <a href={REPO_URL+'/issues/68'} target="_blank" rel="noreferrer">Awaiting {blocked} ↗</a>
+              ? <a href={REPO_URL+'/issues/'+blocked.slice(1)} target="_blank" rel="noreferrer">Awaiting {blocked} ↗</a>
               : 'Formal result pending'}</span>
             <a href={measured||blocked?'#contribute':'#contribute?cell='+encodeURIComponent(cell.id)}>{measured?'Contribute to an open cell':blocked?'View open cells':'Contribute to '+cell.id} <ArrowUpRight size={12}/></a></div>
         </aside>
