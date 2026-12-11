@@ -188,6 +188,10 @@ It writes:
 - the configuration `moe/configs/<track>/<name>.json`;
 - the cost record `moe/evidence/costs/<track>/<name>.json`, which fingerprints `moe/{model,optim,plugins,compute,spec}.py` and the method's files.
 
+When a shared ledger change reproduces a published configuration's costs, the configuration points to a new proof
+under `moe/evidence/costs/<track>/reaudits/`. Its `reaudit_of` field links to the original measurement. The run audit
+checks that both proofs agree on all cost and model fields.
+
 ## Throughput standard
 
 `python -m moe.throughput` runs the trainer's own update on the real training rows:

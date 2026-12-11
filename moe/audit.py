@@ -14,6 +14,7 @@ FLOPs within 2% of the track anchor) and a throughput measurement. It never reco
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 import sys
 
@@ -278,9 +279,26 @@ def check_record(path):
         problems.append("protocol fingerprint differs")
     suffix = Path(track_name) / path.name
     config = json.loads((HERE / "configs" / suffix).read_text())
-    cost = json.loads((HERE / "evidence/costs" / suffix).read_text())
-    expected_cost = (Path("moe/evidence/costs") / suffix).as_posix()
-    if (config["calibration"]["status"] != "admitted" or config["calibration"]["cost_record"] != expected_cost
+    calibration = config["calibration"]
+    original_path = Path("evidence/costs") / suffix
+    original = json.loads((HERE / original_path).read_text())
+    cost = original
+    original_ref = (Path("moe") / original_path).as_posix()
+    if calibration["cost_record"] != original_ref:
+        digest = calibration["source_sha256"]
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            return ["invalid source fingerprint for the re-audited cost proof"]
+        versioned_path = original_path.parent / "reaudits" / f"{method}-{digest[:12]}.json"
+        if calibration["cost_record"] != (Path("moe") / versioned_path).as_posix():
+            return ["unexpected re-audited cost proof path"]
+        cost = json.loads((HERE / versioned_path).read_text())
+        metadata = {"source", "created", "reaudit_of", "measurement_input_tokens"}
+        original_values = {k: v for k, v in original.items() if k not in metadata}
+        current_values = {k: v for k, v in cost.items() if k not in metadata}
+        if (cost.get("reaudit_of") != original_ref or cost["source"]["sha256"] != digest
+                or current_values != original_values):
+            return ["re-audited cost proof differs from the published proof"]
+    if (calibration["status"] != "admitted"
             or cost.get("admitted") is not True or (cost.get("track"), cost.get("method")) != (track_name, method)
             or config["track_hash"] != track.fingerprint or config["model_hash"] != r.get("model_hash")
             or cost["model_hash"] != config["model_hash"] or config["model"] != r.get("model")):
