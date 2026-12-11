@@ -98,10 +98,10 @@
   "model_hash": "5cda3fbebc6b1eedc205027d9ac18d6c736ee8b4558b31492b492f9db61fe4b5",
   "calibration": {
     "status": "admitted",
-    "cost_record": "moe/evidence/costs/d1024-240tpp/hc.json",
+    "cost_record": "moe/evidence/costs/d1024-240tpp/reaudits/hc-69847f141a71.json",
     "flops_per_token": 1700505600.0,
     "relative_gap": 0.003509700623987033,
-    "source_sha256": "8a16f05cbc6058297ef2cad453efa96f9ee0c9b168e98f64a2a931d67d2f8f57",
+    "source_sha256": "69847f141a7105b144aa62caab919253c4d0f161f443dd661ca4f4860b47f15e",
     "torch": "2.9.1"
   }
 }

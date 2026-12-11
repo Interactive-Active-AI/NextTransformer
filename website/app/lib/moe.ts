@@ -13,7 +13,7 @@ export type MoeConfig = {
 type Parameters = {total: number; active: number; active_non_embedding: number};
 export type MoeCost = {
   admitted: boolean; method: string; track: string; model_hash: string;
-  parameters: Parameters; flops_per_token: number; formula: string;
+  parameters: Parameters; flops_per_token: number; formula: string; reaudit_of?: string;
 };
 export type MoeAudit = {
   passed: boolean; method: string; track: string; protocol_hash: string; track_hash: string;
@@ -55,10 +55,12 @@ export function buildMoeTracks(files: MoeFiles): MoeTrack[] {
   for (const [configPath, config] of Object.entries(files.configs)) {
     const track = config.track.name, key = config.model.method;
     const suffix = track + '/' + key + '.json';
-    const cost = files.costs['moe/evidence/costs/' + suffix];
+    const publishedCost = 'moe/evidence/costs/' + suffix;
+    const costPath = config.calibration.cost_record;
+    const cost = files.costs[costPath];
     if (configPath !== 'moe/configs/' + suffix || config.model.track !== track ||
         config.calibration.status !== 'admitted' || !cost?.admitted ||
-        config.calibration.cost_record !== 'moe/evidence/costs/' + suffix ||
+        (costPath !== publishedCost && cost.reaudit_of !== publishedCost) ||
         cost.track !== track || cost.method !== key || cost.model_hash !== config.model_hash) continue;
 
     const plugin = files.plugins['moe/methods/' + key + '/method.json'];

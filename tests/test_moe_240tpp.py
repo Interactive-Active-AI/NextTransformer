@@ -1,6 +1,7 @@
 """The public long-budget profiles, their admissions, and the first d768 run schema."""
 from dataclasses import asdict
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -83,15 +84,26 @@ def test_audit_preserves_the_initial_d768_run_identity(tmp_path):
 
 def test_published_moe_result_requires_matching_audit_and_complete_final_scores(tmp_path, monkeypatch):
     track_file = "d768-240tpp/baseline.json"
-    for section in ("configs", "evidence/costs", "evidence/audits", "results"):
-        source = audit.HERE / section / track_file
-        target = tmp_path / section / track_file
-        target.parent.mkdir(parents=True)
-        target.write_bytes(source.read_bytes())
+    config = json.loads((audit.HERE / "configs" / track_file).read_text())
+    active_cost = Path(config["calibration"]["cost_record"]).relative_to("moe")
+    files = [Path(section) / track_file for section in ("configs", "evidence/costs", "evidence/audits", "results")]
+    for relative in {*files, active_cost}:
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((audit.HERE / relative).read_bytes())
     monkeypatch.setattr(audit, "HERE", tmp_path)
     monkeypatch.setattr(audit, "AUDITS", tmp_path / "evidence/audits")
     result = tmp_path / "results" / track_file
     assert audit.check_record(result) == []
+
+    # A new ledger fingerprint cannot certify a change in the published operator counts.
+    cost_path = tmp_path / active_cost
+    original_cost = cost_path.read_text()
+    cost = json.loads(original_cost)
+    cost["matmul_per_token"] += 1
+    cost_path.write_text(json.dumps(cost))
+    assert "re-audited cost proof differs from the published proof" in audit.check_record(result)
+    cost_path.write_text(original_cost)
 
     evidence = audit.AUDITS / track_file
     original_audit = evidence.read_text()

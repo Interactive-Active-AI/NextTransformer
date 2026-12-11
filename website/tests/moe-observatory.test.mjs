@@ -10,10 +10,11 @@ const read=file=>JSON.parse(readFileSync(new URL('../../'+file,import.meta.url),
 function sample() {
   const files={configs:{}, costs:{}, audits:{}, results:{}, plugins:{}};
   for(const [track,key] of [[small,'baseline'],[small,'hc'],[large,'baseline']]){
-    for(const [bucket,area] of [['configs','configs'],['costs','evidence/costs']]){
-      const file=path(area,track,key);
-      files[bucket][file]=read(file);
-    }
+    const configPath=path('configs',track,key);
+    const config=read(configPath);
+    files.configs[configPath]=config;
+    const costPath=config.calibration.cost_record;
+    files.costs[costPath]=read(costPath);
   }
   for(const [bucket,area] of [['audits','evidence/audits'],['results','results']]){
     const file=path(area,small,'baseline');
