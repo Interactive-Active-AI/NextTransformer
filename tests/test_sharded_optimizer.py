@@ -1,4 +1,6 @@
 """Focused unit tests for ExperimentOptimizer intra-node sharding and zero-copy Muon staging."""
+from types import SimpleNamespace
+
 import pytest
 import torch
 import torch.distributed as dist
@@ -28,7 +30,7 @@ def test_intra_node_shard_info_fallbacks(monkeypatch):
     created = []
     world_sentinel = object()
     monkeypatch.setattr(sharded, "_LOCAL_GROUP_CACHE", None)
-    monkeypatch.setattr(dist.group, "WORLD", world_sentinel)
+    monkeypatch.setattr(dist, "group", SimpleNamespace(WORLD=world_sentinel))
     monkeypatch.setattr(dist, "get_rank", lambda: 11)
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
     monkeypatch.setenv("LOCAL_RANK", "3")
