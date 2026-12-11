@@ -341,7 +341,7 @@ def main(argv=None):
     if args.speedups:
         from nexttransformer.runtime import speedups
         speedups.install(args.speedups)
-        if speedups.active("data") and shares == 1:  # shared streams also skip rows on the CPU
+        if speedups.active("data") and device.type == "cuda":
             from nexttransformer.runtime.speedups.prefetch import PrefetchedStream
             stream = PrefetchedStream(stream)
     model = build_model(config, device, seed=p.seed)
