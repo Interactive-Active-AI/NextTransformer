@@ -25,3 +25,16 @@ each plugin's declaration links to the paper and fixes its options.
 
 The [d768-240tpp](../evidence/costs/d768-240tpp/) and [d1024-240tpp](../evidence/costs/d1024-240tpp/) cost
 records contain each measured configuration and its source hash.
+
+## 240 TPP hybrid linear/SSM comparison (`d768-240tpp`)
+
+These four plugins replace the six windowed short-attention layers (layers 1-3 and 5-7) with recurrent linear/SSM
+mixers while preserving full softmax attention on layers 4 and 8 and keeping the baseline router, MoE FFN, and
+single residual stream. Each method calibrates its routed `expert_width` to stay within the 1% FLOPs/token admission window.
+
+| Method | Short-layer sequence mixer | `d768-240tpp` expert width | `d768-240tpp` FLOPs/tok vs baseline |
+|---|---|---:|---:|
+| [Gated DeltaNet](gated_deltanet/) | Head-wise decay with shared scalar erase/write gate (rank-1 delta rule). | 448 | -0.3261% |
+| [GDN-2](gdn2/) | Key-channel decay with decoupled key-channel erase and value-channel write gates. | 352 | +0.3940% |
+| [KDA+](kda_plus/) | Channel-wise Kimi Delta Attention with decoupled erase/write gates and shared short conv. | 320 | -0.7392% |
+| [Mamba-3 SISO](mamba3_siso/) | Trapezoidal exponential-decay SSM with complex RoPE state transitions and BC bias. | 320 | -0.2789% |

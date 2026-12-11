@@ -1,0 +1,10 @@
+{
+  "name": "kda_plus",
+  "title": "KDA+ with decay-regulated residual writing",
+  "paper": {
+    "title": "KDA+: Understanding and Mitigating Recurrent State Instability",
+    "url": "https://arxiv.org/abs/2611.34051v3"
+  },
+  "options": {},
+  "calibrate": "expert_width"
+}

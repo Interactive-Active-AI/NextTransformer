@@ -1,0 +1,7 @@
+{
+  "name": "mamba3_siso",
+  "title": "Hybrid Mamba-3 SISO MoE",
+  "paper": {"title": "Mamba-3: Improved Sequence Modeling using State Space Principles", "url": "https://arxiv.org/abs/2603.15569"},
+  "options": {"expand": 2, "state_size": 128, "head_size": 64},
+  "calibrate": "expert_width"
+}
