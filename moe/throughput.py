@@ -59,8 +59,18 @@ def measure(method, track_name, resources, micro_batch, rank, world, device, *, 
     rows = Rows(directory(resources) / "train.bin", config.sequence_len)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
+    dynamic = hasattr(model, "cumulative_flops")
+    if dynamic:
+        if debug:
+            cost = model.measure_cost(config, tokens=4, seed=0)
+        else:
+            _, calibration = load_config(config_path(method, track_name))
+            from moe.spec import REPO
+            cost = json.loads((REPO / calibration["cost_record"]).read_text())
     times = []
     for step in range(warmup + steps):
+        if dynamic and step == warmup:
+            warmup_cost = model.cumulative_flops(warmup * rows_per_update * config.sequence_len, cost)
         started = time.perf_counter()
         update(model, opt, rows, step, schedule(step, track), rank, world, rows_per_update, micro_batch,
                accumulation, device, offload_activations=offload_activations)
@@ -75,6 +85,9 @@ def measure(method, track_name, resources, micro_batch, rank, world, device, *, 
         seconds = value.item()
     tokens = rows_per_update * config.sequence_len
     flops = compute.analytic(config)["total"] if method == "baseline" or debug else _recorded_flops(config)
+    if dynamic:
+        measured_cost = model.cumulative_flops((warmup+steps) * tokens, cost) - warmup_cost
+        flops = measured_cost / (steps * tokens)
     result = dict(method=method, track=track_name, admitted=admitted, model_hash=config.fingerprint,
                   seconds_per_update=seconds, tokens_per_second=tokens / seconds,
                   tokens_per_second_per_device=tokens / seconds / world, flops_per_token=flops,

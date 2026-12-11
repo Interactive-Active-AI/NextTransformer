@@ -1,0 +1,51 @@
+{
+  "matmul_per_token": 828346368.375,
+  "attention_per_token": 114847488.0,
+  "flops_per_token": 943193856.375,
+  "fixed_flops_per_token": 933228032.625,
+  "minimum_flops_per_token": 938476033.875,
+  "per_block": null,
+  "tokens_measured": 32,
+  "formula": "moe-active-causal-edges-v1",
+  "method": "mor",
+  "track": "d768-240tpp",
+  "model_hash": "d1aa2d90a22c278207d56b1be8f47e551bac8645a17407153af047f96e153f50",
+  "torch": "2.9.1",
+  "source": {
+    "files": {
+      "moe/model.py": "e5facb8a024ebac4d5b30bd320a0f381c76041589d1fe0e8e284def1ebb575c6",
+      "moe/optim.py": "ffe1e09b6a7f690b7058237e30774d2bcb0ede1c8a788a4deaf64537ce3515e7",
+      "moe/plugins.py": "4c39c26509a07cb866dd797ae483fb7a0554d7b08bb786416e0ae810d68eb2d5",
+      "moe/compute.py": "b5a170481e8b30ed214f7a0ef95f9cbd543b2596c9feb5fa60239cc04fbeaf57",
+      "moe/spec.py": "918161de04dd30cd62354ebdee12cabf2d54146075a8156e2873dd3c2c5f0f6c",
+      "moe/methods/mor/__init__.py": "a1cfd5d8786f49a2aab89b464ce6e05d5d567f2b6a636efc380994e721f5f1da",
+      "moe/methods/mor/calibrate.py": "c8835d0c7afc1ca3815aa44c704dd4c01ec9035e7d81a8b0c07f09bc71f1e802",
+      "moe/methods/mor/cost.py": "26d6a36c2b2f93013a5e1efe235dcc9eb6069e58dc2713144b41dc221ff2f0fe"
+    },
+    "sha256": "112f75b2bd896e991231272eafd9e9dc9fa71d5d4faf3cb3dc8ed1e4146904e5"
+  },
+  "parameters": {
+    "total": 1649188608,
+    "active": 199991040,
+    "embedding": 77070336,
+    "head": 77070336,
+    "active_non_embedding": 45850368,
+    "total_non_embedding": 1495047936
+  },
+  "anchor_flops_per_token": 936884736.0,
+  "knob": "expert_width",
+  "relative_gap": 0.006734147897356824,
+  "admitted": true,
+  "measured_width_intervals": {
+    "384": [
+      924320257.875,
+      929038080.375
+    ],
+    "416": [
+      938476033.875,
+      943193856.375
+    ]
+  },
+  "training_flops": 1.3274003635791004e+19,
+  "created": "2026-12-09"
+}

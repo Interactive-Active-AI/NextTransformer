@@ -25,3 +25,14 @@ each plugin's declaration links to the paper and fixes its options.
 
 The [d768-240tpp](../evidence/costs/d768-240tpp/) and [d1024-240tpp](../evidence/costs/d1024-240tpp/) cost
 records contain each measured configuration and its source hash.
+
+## 240 TPP looped and recursive MoE comparison (`d768-240tpp`)
+
+These three plugins test depth-wise weight sharing and per-token selective recursion against the eight-layer
+`d768-240tpp` baseline under the same 240 TPP budget.
+
+| Method | Depth recurrence / sharing | `d768-240tpp` expert width | `d768-240tpp` FLOPs/tok vs baseline |
+|---|---|---:|---:|
+| [Sparse Layers](looped_moe/) | Four distinct MoE blocks looped twice (`L=4`, `T=2`) for 8 logical layers. | 384 | +0.0000% |
+| [LoopMoE](loopmoe_full/) | Sandwich topology (2 outer + 2x2-layer looped MLA/MoE core + 2 outer) with pass-conditioned AdaLN modulation. | 384 | -0.3030% |
+| [MoR](mor/) | Sandwich topology with per-token sigmoid depth gates selecting 3/3, 2/3, and 1/3 tokens across 3 core recursions. | 416 | +0.6734% |
