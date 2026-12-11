@@ -13,9 +13,10 @@ from nexttransformer.runtime.speedups import _count
 from nexttransformer.runtime.speedups.embed import Lookup
 from nexttransformer.runtime.speedups.hyper import (HcReadMix, HyperWrite, MhcGatingSinkhorn, MhcReadMix,
                                                     NormDualProj, NormProj, SinkhornKnopp)
-from nexttransformer.runtime.speedups.kernels import (AddNorm, CappedCrossEntropy, DepthMix, DepthWeights, GradSum,
-                                                      MixNorm, Projections, ReluSquare, ResidualLinear, ResidualMix, RMSNorm,
-                                                      RopeNormScale, ValueResidual, WeightCast, WideLinear)
+from nexttransformer.runtime.speedups.kernels import (AddMixNorm, AddNorm, CappedCrossEntropy, DepthMix, DepthWeights,
+                                                      GradSum, MixNorm, Projections, ReluSquare, ResidualLinear,
+                                                      ResidualMix, RMSNorm, RopeNormScale, ValueResidual, WeightCast,
+                                                      WideLinear)
 
 MAX_ROW = 8192
 MAX_DEPTH_ROW = 8160  # ATen's single-warp vectorized BF16 sum(-1) limit: div_up(D, 32) < 256
@@ -48,13 +49,16 @@ def add_norm(x, d):
     return s, backbone.norm(s)
 
 
-def block_forward(self, x, ve, cos_sin, window_size, kv_cache, normed=None):
+def block_forward(self, x, ve, cos_sin, window_size, kv_cache, normed=None, split_residual=False):
     if kv_cache is not None: return ORIGINAL["block"](self, x, ve, cos_sin, window_size, kv_cache)
     s, y = add_norm(x, self.attn(backbone.norm(x) if normed is None else normed, ve, cos_sin, window_size, kv_cache))
     if MERGE[0] and type(self.mlp) in (backbone.MLP, lm.FlexibleMLP) and wide_row(y) and torch.is_grad_enabled():
         h = relu_square(self.mlp.c_fc(y))
         return ResidualLinear.apply(s, h, self.mlp.c_proj.weight, update_cast(self.mlp.c_proj, h))
-    return s+self.mlp(y)
+    m = self.mlp(y)
+    if split_residual:
+        return s, m
+    return s+m
 
 
 UPDATE = [0]  # counts optimizer updates; casts of an earlier update are stale
@@ -311,15 +315,30 @@ def fast_hc_read(self, streams):
     return ORIGINAL["hc_read"](self, streams)
 
 
-def mixed_block(self, layer, physical, x, x0, ve, cos_sin, window):
+def mixed_block(self, layer, physical, x, x0, ve, cos_sin, window, split_residual=False):
     """layer(residual_mix(x, x0), ...) with the mix and the layer's first norm in one pass."""
     if (type(layer) is backbone.Block and "block" in ORIGINAL and wide_row(x) and x0.is_contiguous() and x.shape == x0.shape
             and x0.data_ptr() % 16 == 0 and torch.is_grad_enabled()):
         _count("addnorm")
         if not hasattr(x0, "grad_sum"): x0.grad_sum = GradSum()
         s, y = MixNorm.apply(self.x0_lambdas[physical], x0, self.resid_lambdas[physical], x, x0.grad_sum)
-        return block_forward(layer, s, ve, cos_sin, window, None, y)
-    return layer(residual_mix(self, physical, x, x0), ve, cos_sin, window, None)
+        return block_forward(layer, s, ve, cos_sin, window, None, y, split_residual=split_residual)
+    out = layer(residual_mix(self, physical, x, x0), ve, cos_sin, window, None)
+    return (out, None) if split_residual else out
+
+
+def add_mixed_block(self, layer, physical, u, d, x0, ve, cos_sin, window, split_residual=False):
+    """Fused (u + d) -> residual_mix -> norm -> block, eliminating the inter-block residual add kernel."""
+    if d is None:
+        return mixed_block(self, layer, physical, u, x0, ve, cos_sin, window, split_residual=split_residual)
+    if (type(layer) is backbone.Block and "block" in ORIGINAL and not MERGE[0] and wide_row(u)
+            and bf16(d) and d.shape == u.shape and d.is_contiguous() and d.data_ptr() % 16 == 0
+            and x0.is_contiguous() and u.shape == x0.shape and x0.data_ptr() % 16 == 0 and torch.is_grad_enabled()):
+        _count("addnorm")
+        if not hasattr(x0, "grad_sum"): x0.grad_sum = GradSum()
+        s, y = AddMixNorm.apply(self.x0_lambdas[physical], x0, self.resid_lambdas[physical], u, d, x0.grad_sum)
+        return block_forward(layer, s, ve, cos_sin, window, None, y, split_residual=split_residual)
+    return mixed_block(self, layer, physical, u+d, x0, ve, cos_sin, window, split_residual=split_residual)
 
 
 def block(self, x, x0, idx, physical, virtual, total, alive=None):
@@ -379,11 +398,25 @@ def gpt_forward(self, idx, targets=None, kv_cache=None, loss_reduction="mean"):
     n_layer = self.config.n_layer
     backout_layer = n_layer // 2
     x_backout = None
+    pending = None
+    can_split = "block" in ORIGINAL and not MERGE[0]
     for i, layer in enumerate(self.transformer.h):
-        ve = self.value_embeds[str(i)](idx).to(x.dtype) if str(i) in self.value_embeds else None
-        x = mixed_block(self, layer, i, x, x0, ve, cos_sin, self.window_sizes[i])
-        if i == backout_layer:
-            x_backout = x
+        ve = self.value_embeds[str(i)](idx).to(x0.dtype) if str(i) in self.value_embeds else None
+        split_next = can_split and i < n_layer - 1 and i != backout_layer and type(layer) is backbone.Block
+        if pending is not None:
+            res = add_mixed_block(self, layer, i, pending[0], pending[1], x0, ve, cos_sin, self.window_sizes[i],
+                                  split_residual=split_next)
+        else:
+            res = mixed_block(self, layer, i, x, x0, ve, cos_sin, self.window_sizes[i],
+                              split_residual=split_next)
+        if split_next:
+            pending = res
+            x = None
+        else:
+            pending = None
+            x = res
+            if i == backout_layer:
+                x_backout = x
     if x_backout is not None:
         x = x - self.backout_lambda.to(x.dtype) * x_backout
     x = backbone.norm(x)

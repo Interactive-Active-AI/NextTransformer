@@ -174,6 +174,52 @@ def test_mix_norm_shared_x0():
     for p, q in zip(run(eager), run(fused)): identical(p, q)
 
 
+@pytest.mark.parametrize("scale", [1., 30., 1e-3])
+def test_add_mix_norm(scale):
+    torch.manual_seed(0)
+    u, d, x0 = ((torch.randn(4, 256, 1536, device="cuda")*scale).bfloat16().requires_grad_() for _ in range(3))
+    p, q = torch.tensor([1.1234, .9], device="cuda", requires_grad=True), torch.tensor([.1877, .05], device="cuda", requires_grad=True)
+    up = [torch.randn_like(u) for _ in range(2)]
+    def eager(a, b, uu, dd, xx0):
+        x = uu+dd
+        s = a[0]*x+b[0]*xx0
+        return s, F.rms_norm(s, (1536,))
+    fused = lambda a, b, uu, dd, xx0: K.AddMixNorm.apply(b[0], xx0, a[0], uu, dd)
+    for r, t in zip(pair_grads(eager, (p, q, u, d, x0), up), pair_grads(fused, (p, q, u, d, x0), up)): identical(r, t)
+
+
+def test_add_mix_norm_shared_x0():
+    """Layer 0 uses MixNorm over x0, subsequent layers fuse previous residual add via AddMixNorm with shared GradSum."""
+    torch.manual_seed(0)
+    root = torch.randn(2, 128, 1536, device="cuda").bfloat16().requires_grad_()
+    a = torch.tensor([1.1234, .9, 1.3], device="cuda", requires_grad=True)
+    b = torch.tensor([.1877, .05, .3], device="cuda", requires_grad=True)
+    up = torch.randn_like(root)
+    def run_eager():
+        x = x0 = root*1
+        for i in range(3):
+            s = a[i]*x+b[i]*x0
+            y = F.rms_norm(s, (1536,))
+            x = s+y.square()
+        return torch.autograd.grad(x, (root, a, b), up)
+    def run_fused():
+        x = x0 = root*1
+        x0.grad_sum = K.GradSum()
+        pending = None
+        for i in range(3):
+            if pending is None:
+                s, y = K.MixNorm.apply(b[i], x0, a[i], x, x0.grad_sum)
+            else:
+                s, y = K.AddMixNorm.apply(b[i], x0, a[i], pending[0], pending[1], x0.grad_sum)
+            m = y.square()
+            if i < 2:
+                pending = (s, m)
+            else:
+                x = s+m
+        return torch.autograd.grad(x, (root, a, b), up)
+    for r, t in zip(run_eager(), run_fused()): identical(r, t)
+
+
 def test_value_gate_sum_wide_range():
     """ATen's order only shows on values of very different size."""
     torch.manual_seed(0)

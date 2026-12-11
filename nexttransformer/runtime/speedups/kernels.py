@@ -177,7 +177,7 @@ def _add_rms_fwd(X, D, S, Y, RSTD, M, eps, N: tl.constexpr, L: tl.constexpr, ROU
         cols = c*4*L+tl.arange(0, 4*L)
         mask = live[:, None] & (cols < N)[None, :]
         offset = rows[:, None].to(tl.int64)*N+cols[None, :]
-        v = _bf(tl.load(X+offset, mask=mask, other=0.).to(tl.float32)+tl.load(D+offset, mask=mask, other=0.).to(tl.float32))
+        v = tl.load(S+offset, mask=mask, other=0.).to(tl.float32)
         tl.store(Y+offset, (rstd[:, None]*v).to(tl.bfloat16), mask=mask)
 
 
@@ -278,14 +278,53 @@ def _mix_rms_fwd(A, X, B_, X0, S, Y, RSTD, M, eps, N: tl.constexpr, L: tl.conste
 
 
 @triton.jit
-def _mix_rms_bwd(G, R, A, X, B_, X0, S, RSTD, DX, DX0, PX, PX0, M, N: tl.constexpr, L: tl.constexpr, ROUNDS: tl.constexpr,
+def _add_mix_rms_fwd(A, U, D, B_, X0, X, S, Y, RSTD, M, eps, N: tl.constexpr, L: tl.constexpr, ROUNDS: tl.constexpr,
+                     ROWS: tl.constexpr):
+    rows = tl.program_id(0)*ROWS+tl.arange(0, ROWS)
+    live = rows < M
+    a = _bf(tl.load(A)); b = _bf(tl.load(B_))
+    s = tl.zeros((ROWS, L), tl.float32)
+    for c in tl.static_range(ROUNDS):
+        cols = c*4*L+tl.arange(0, 4*L)
+        mask = live[:, None] & (cols < N)[None, :]
+        offset = rows[:, None].to(tl.int64)*N+cols[None, :]
+        x = _bf(tl.load(U+offset, mask=mask, other=0.).to(tl.float32)
+                +tl.load(D+offset, mask=mask, other=0.).to(tl.float32))
+        tl.store(X+offset, x.to(tl.bfloat16), mask=mask)
+        x0 = tl.load(X0+offset, mask=mask, other=0.).to(tl.float32)
+        v = _bf(_bf(a*x)+_bf(b*x0))
+        tl.store(S+offset, v.to(tl.bfloat16), mask=mask)
+        s = _sq_lanes(v, s, L)
+    rstd = libdevice.rsqrt(tl.div_rn(_block_tree(s, L), N*1.)+eps)
+    tl.store(RSTD+rows, rstd, mask=live)
+    for c in tl.static_range(ROUNDS):
+        cols = c*4*L+tl.arange(0, 4*L)
+        mask = live[:, None] & (cols < N)[None, :]
+        offset = rows[:, None].to(tl.int64)*N+cols[None, :]
+        v = tl.load(S+offset, mask=mask, other=0.).to(tl.float32)
+        tl.store(Y+offset, (rstd[:, None]*v).to(tl.bfloat16), mask=mask)
+
+
+@triton.jit
+def _mix_rms_bwd(G, R, A, X, B_, X0, RSTD, DX, DX0, PX, PX0, M, N: tl.constexpr, L: tl.constexpr, ROUNDS: tl.constexpr,
                  ROWS: tl.constexpr, PARTIAL: tl.constexpr, ACCUMULATE: tl.constexpr):
     rows = tl.program_id(0)*ROWS+tl.arange(0, ROWS)
     sa = 0.; sb = 0.
     live = rows < M
     a = _bf(tl.load(A)); b = _bf(tl.load(B_))
     rstd = tl.load(RSTD+rows, mask=live, other=0.)
-    stat = _norm_stat(G, S, rows, rstd, live, N, L, ROUNDS)
+    acc = tl.zeros((ROWS, L), tl.float32)
+    r = tl.broadcast_to(rstd[:, None], (ROWS, L))
+    for c in tl.static_range(ROUNDS):
+        cols = c*4*L+tl.arange(0, 4*L)
+        mask = live[:, None] & (cols < N)[None, :]
+        offset = rows[:, None].to(tl.int64)*N+cols[None, :]
+        g = tl.load(G+offset, mask=mask, other=0.).to(tl.float32)
+        x = tl.load(X+offset, mask=mask, other=0.).to(tl.float32)
+        x0 = tl.load(X0+offset, mask=mask, other=0.).to(tl.float32)
+        v = tl.where(mask, _bf(_bf(a*x)+_bf(b*x0)), 0.)
+        acc = _dot_lanes(g, v, r, acc, L)
+    stat = _block_tree(acc, L)
     fh: tl.constexpr = N*1.
     term = tl.div_rn(1., fh)*rstd
     for c in tl.static_range(ROUNDS):
@@ -293,11 +332,11 @@ def _mix_rms_bwd(G, R, A, X, B_, X0, S, RSTD, DX, DX0, PX, PX0, M, N: tl.constex
         mask = live[:, None] & (cols < N)[None, :]
         offset = rows[:, None].to(tl.int64)*N+cols[None, :]
         g = tl.load(G+offset, mask=mask, other=0.).to(tl.float32)
-        v = tl.load(S+offset, mask=mask, other=0.).to(tl.float32)
-        f = fh*g-libdevice.mul_rn(v*rstd[:, None], tl.broadcast_to(stat[:, None], (ROWS, 4*L)))
-        t = _bf(_bf(f*term[:, None])+tl.load(R+offset, mask=mask, other=0.).to(tl.float32))
         x = tl.load(X+offset, mask=mask, other=0.).to(tl.float32)
         x0 = tl.load(X0+offset, mask=mask, other=0.).to(tl.float32)
+        v = _bf(_bf(a*x)+_bf(b*x0))
+        f = fh*g-libdevice.mul_rn(v*rstd[:, None], tl.broadcast_to(stat[:, None], (ROWS, 4*L)))
+        t = _bf(_bf(f*term[:, None])+tl.load(R+offset, mask=mask, other=0.).to(tl.float32))
         tl.store(DX+offset, (t*a).to(tl.bfloat16), mask=mask)
         if ACCUMULATE:
             tl.store(DX0+offset, (tl.load(DX0+offset, mask=mask, other=0.).to(tl.float32)+_bf(t*b)).to(tl.bfloat16), mask=mask)
@@ -321,6 +360,24 @@ class GradSum:
         self.total, self.pending = None, 0
 
 
+def _mix_norm_backward(b, x0, a, x, rstd, shared, gs, gy):
+    x = x.contiguous(); x0 = x0.contiguous()
+    n = x.shape[-1]; m = x.numel()//n
+    lanes, rounds = _shape(n)
+    accumulate = shared is not None and shared.total is not None
+    dx, dx0 = torch.empty_like(x), shared.total if accumulate else torch.empty_like(x)
+    partial = MixNorm.partial_sums
+    grid = triton.cdiv(m, 2)
+    px, px0 = (torch.empty(grid, device=x.device, dtype=torch.float32) if partial else torch.empty_like(x) for _ in range(2))
+    _mix_rms_bwd[(grid,)](gy.contiguous(), gs.contiguous(), a, x, b, x0, rstd, dx, dx0, px, px0, m, N=n,
+                          L=lanes, ROUNDS=rounds, ROWS=2, PARTIAL=partial, ACCUMULATE=accumulate, num_warps=4)
+    if shared is not None:
+        shared.total = dx0; shared.pending -= 1
+        if shared.pending: dx0 = None
+    if partial: return px0.sum().bfloat16().float(), dx0, px.sum().bfloat16().float(), dx
+    return px0.sum().float(), dx0, px.sum().float(), dx
+
+
 class MixNorm(torch.autograd.Function):
     """ResidualMix followed by the block's first norm; returns both. Same argument order as ResidualMix.
 
@@ -341,27 +398,36 @@ class MixNorm(torch.autograd.Function):
         s = torch.empty_like(x); y = torch.empty_like(x); rstd = torch.empty(m, device=x.device, dtype=torch.float32)
         _mix_rms_fwd[(triton.cdiv(m, 2),)](a, x, b, x0, s, y, rstd, m, torch.finfo(torch.float32).eps, N=n, L=lanes,
                                            ROUNDS=rounds, ROWS=2, num_warps=4)
-        ctx.save_for_backward(b, x0, a, x, s, rstd)
+        ctx.save_for_backward(b, x0, a, x, rstd)
         return s, y
 
     @staticmethod
     def backward(ctx, gs, gy):
-        b, x0, a, x, s, rstd = ctx.saved_tensors
-        n = x.shape[-1]; m = x.numel()//n
+        b, x0, a, x, rstd = ctx.saved_tensors
+        db, dx0, da, dx = _mix_norm_backward(b, x0, a, x, rstd, ctx.shared, gs, gy)
+        return db, dx0, da, dx, None
+
+
+class AddMixNorm(torch.autograd.Function):
+    """Fused x = u + d followed by MixNorm(b, x0, a, x), eliminating the inter-block residual add kernel."""
+    @staticmethod
+    def forward(ctx, b, x0, a, u, d, shared=None):
+        n = u.shape[-1]; m = u.numel()//n
         lanes, rounds = _shape(n)
-        shared = ctx.shared
-        accumulate = shared is not None and shared.total is not None
-        dx, dx0 = torch.empty_like(x), shared.total if accumulate else torch.empty_like(x)
-        partial = MixNorm.partial_sums
-        grid = triton.cdiv(m, 2)
-        px, px0 = (torch.empty(grid, device=x.device, dtype=torch.float32) if partial else torch.empty_like(x) for _ in range(2))
-        _mix_rms_bwd[(grid,)](gy.contiguous(), gs.contiguous(), a, x, b, x0, s, rstd, dx, dx0, px, px0, m, N=n,
-                              L=lanes, ROUNDS=rounds, ROWS=2, PARTIAL=partial, ACCUMULATE=accumulate, num_warps=4)
-        if shared is not None:
-            shared.total = dx0; shared.pending -= 1
-            if shared.pending: dx0 = None
-        if partial: return px0.sum().bfloat16().float(), dx0, px.sum().bfloat16().float(), dx, None
-        return px0.sum().float(), dx0, px.sum().float(), dx, None
+        ctx.shared = shared
+        if shared is not None: shared.pending += 1
+        x = torch.empty_like(u); s = torch.empty_like(u); y = torch.empty_like(u)
+        rstd = torch.empty(m, device=u.device, dtype=torch.float32)
+        _add_mix_rms_fwd[(triton.cdiv(m, 2),)](a, u, d, b, x0, x, s, y, rstd, m, torch.finfo(torch.float32).eps,
+                                               N=n, L=lanes, ROUNDS=rounds, ROWS=2, num_warps=4)
+        ctx.save_for_backward(b, x0, a, x, rstd)
+        return s, y
+
+    @staticmethod
+    def backward(ctx, gs, gy):
+        b, x0, a, x, rstd = ctx.saved_tensors
+        db, dx0, da, dx = _mix_norm_backward(b, x0, a, x, rstd, ctx.shared, gs, gy)
+        return db, dx0, da, dx, dx, None
 
 
 @triton.jit
@@ -726,11 +792,11 @@ def _ce_fwd(L, T, TOP, LOGSUM, PICKED, inv, V: tl.constexpr, LANES: tl.constexpr
     base = L+row*V
     top = tl.full((W,), float("-inf"), tl.float32)
     for c in tl.static_range(V//W):
-        top = tl.maximum(top, tl.load(base+c*W+tl.arange(0, W)).to(tl.float32))
+        top = tl.maximum(top, tl.load(base+c*W+tl.arange(0, W), eviction_policy="evict_last").to(tl.float32))
     high, _ = _cap(tl.max(top, 0), inv)
     s = tl.zeros((1, LANES), tl.float32)
     for c in tl.static_range(V//W):
-        capped, _ = _cap(tl.load(base+c*W+tl.arange(0, W)).to(tl.float32), inv)
+        capped, _ = _cap(tl.load(base+c*W+tl.arange(0, W), eviction_policy="evict_first").to(tl.float32), inv)
         k0, k1, k2, k3 = _quad(tl.reshape(libdevice.exp(capped-high), (1, W)), LANES)
         s = s+k0; s = s+k1; s = s+k2; s = s+k3
     warps = _warp_tree(tl.reshape(s, (1, LANES//32, 32)))
@@ -742,19 +808,24 @@ def _ce_fwd(L, T, TOP, LOGSUM, PICKED, inv, V: tl.constexpr, LANES: tl.constexpr
 
 
 @triton.jit
-def _ce_bwd(L, T, GT, TOP, LOGSUM, D, V, inv, B: tl.constexpr):
+def _ce_bwd(L, T, GT, TOP, LOGSUM, D, V, inv, B: tl.constexpr, CHUNKS: tl.constexpr):
     """_cap_ce_bwd with the log probability recomputed from the logits instead of read back."""
     row = tl.program_id(0).to(tl.int64)
-    cols = tl.program_id(1)*B+tl.arange(0, B)
+    col_base = tl.program_id(1)*B*CHUNKS
     target = tl.load(T+row)
     g = tl.load(GT+row)
     total = tl.where(target == -1, 0., -g)
-    capped, z = _cap(tl.load(L+row*V+cols).to(tl.float32), inv)
-    o = capped-tl.load(TOP+row)-tl.load(LOGSUM+row)
-    grad = tl.where(cols == target, total, 0.)
-    d = libdevice.fma(-libdevice.exp(o), tl.broadcast_to(total, (B,)), grad)
-    d = (d*15.)*libdevice.fma(-z, z, 1.)
-    tl.store(D+row*V+cols, (d*inv).to(tl.bfloat16))
+    top = tl.load(TOP+row)
+    logsum = tl.load(LOGSUM+row)
+    row_base = row*V
+    for k in tl.static_range(CHUNKS):
+        cols = col_base+k*B+tl.arange(0, B)
+        capped, z = _cap(tl.load(L+row_base+cols, eviction_policy="evict_first").to(tl.float32), inv)
+        o = capped-top-logsum
+        grad = tl.where(cols == target, total, 0.)
+        d = libdevice.fma(-libdevice.exp(o), tl.broadcast_to(total, (B,)), grad)
+        d = (d*15.)*libdevice.fma(-z, z, 1.)
+        tl.store(D+row_base+cols, (d*inv).to(tl.bfloat16))
 
 
 ONE_PASS_VOCAB = 32768  # ATen's plain cunn_SoftMaxForward with 1024 threads, and a whole number of rounds
@@ -795,8 +866,8 @@ class CappedCrossEntropy(torch.autograd.Function):
         d = torch.empty_like(logits)
         rows = (g/ctx.count).expand(m).contiguous() if ctx.mean else g.contiguous().view(-1)
         if rest:
-            _ce_bwd[(m, triton.cdiv(v, 2048))](logits, targets.reshape(-1), rows, first, rest[0], d, v, INV_CAP, B=2048,
-                                               num_warps=4, enable_fp_fusion=False)
+            _ce_bwd[(m, triton.cdiv(v, 8192))](logits, targets.reshape(-1), rows, first, rest[0], d, v, INV_CAP, B=2048,
+                                               CHUNKS=4, num_warps=8, enable_fp_fusion=False)
         else:
             _cap_ce_bwd[(m, triton.cdiv(v, 8192))](first, logits, targets.reshape(-1), rows, d, v, INV_CAP, B=8192, num_warps=8)
         return d, None, None
