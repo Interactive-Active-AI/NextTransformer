@@ -52,6 +52,15 @@ description: 两个 MoE 赛道（d768、d1024）的固定契约：Marin recipe�
   - 数据是 Dolma 3 HQ（Marin 用 Nemotron-CC）。
   - 文档从 `<|endoftext|>` 分隔符开始。
 
+## 算力校准
+
+提交者可以选择预计最能保留方法性能的结构调整方式。例如，依赖路由专家容量的方法可以保留路由专家宽度，调整共享专家宽度。
+也可以调整路由专家宽度或层数，选用注意力投影秩等方法特有的维度，或组合调整多个维度。准入时，每个输入 token 的训练 FLOPs 与赛道基准的偏差须在 1% 以内。训练结束时，累计训练 FLOPs 与赛道总预算的偏差须在 2% 以内。
+
+标准校准工具可自动调整一个维度。在插件的 `method.json` 中，将 `calibrate` 设为 `expert_width`、`shared_expert_width` 或 `layers`。若已自行选定各维度，可设为 `none`，让工具测量该配置的算力。省略 `calibrate` 时，工具使用 `expert_width`。
+
+运行 `python -m moe.compute calibrate --method <name> --track <track>` 可生成算力记录，并保存通过准入的配置。
+
 ## 评测：MoE-CORE
 
 **MoE-CORE** 采用两层四能力簇（**STEM**、**Knowledge**、**General**、**Long-context**）的精度加权中心化准确率方案（`centered = (score − chance)/(1 − chance)`，簇内按逆标准误 `u_{d,t} ∝ SE_t^{-1}` 加权）。

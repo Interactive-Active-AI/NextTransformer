@@ -117,7 +117,9 @@ The flow is the dense track's ([plugins](../docs/src/content/docs/guides/plugins
 1. **Propose** it in an issue, then add a plugin `moe/methods/<name>/` with `method.json` and hooks (`router`,
    `ffn`, `mixer`, `block`, `model`, `init`, `check`; see [plugins.py](plugins.py)). Do not edit shared files
    (`moe/model.py`, `moe/train.py`, `moe/data.py`, `moe/compute.py`, `moe/evaluation/`, `moe/spec.py`).
-2. **Calibrate** on each track you enter. The method must land within 1% of the anchor:
+2. **Calibrate** on each track you enter. Choose the adjustment you expect will best preserve the method's performance
+   within the 1% FLOPs per token tolerance. [Calibration guidance](PROTOCOL.md#calibration)
+
    ```bash
    python -m moe.compute calibrate --method <name> --track d768 --track d1024
    ```

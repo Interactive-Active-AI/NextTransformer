@@ -182,11 +182,21 @@ Training FLOPs per input token = **measured matmul FLOPs** + **attention edges c
   not credited.
 - **Optimizer arithmetic is not charged.** This follows Marin's budget, and every method shares the same optimizer.
 
-`python -m moe.compute calibrate --method <name> --track <track>` measures a method and solves its declared knob for
-the anchor. The default knob is `expert_width`; `shared_expert_width`, `layers` or `none` can be declared instead.
-It writes:
-- the configuration `moe/configs/<track>/<name>.json`;
-- the cost record `moe/evidence/costs/<track>/<name>.json`, which fingerprints `moe/{model,optim,plugins,compute,spec}.py` and the method's files.
+### Calibration
+
+Choose the architectural adjustment you expect will best preserve your method's performance at the track's compute
+budget. For example, a method that relies on routed expert capacity can keep the routed width and adjust the shared
+expert width. Other options include adjusting the routed expert width, depth, a method-specific dimension such as
+an attention projection rank, or several dimensions together. Training FLOPs per input token must be within 1% of
+the track anchor at admission, and cumulative training FLOPs must be within 2% of the track budget at the end of the run.
+
+The standard calibrator can vary one dimension automatically. In the plugin's `method.json`, set `calibrate` to
+`expert_width`, `shared_expert_width` or `layers`. Use `none` to measure a configuration whose dimensions you have
+already chosen. If you omit `calibrate`, the tool uses `expert_width`.
+
+Run `python -m moe.compute calibrate --method <name> --track <track>` to write the cost record to
+`moe/evidence/costs/<track>/<name>.json`. The record fingerprints `moe/{model,optim,plugins,compute,spec}.py` and
+the method's files. The command saves admitted configurations to `moe/configs/<track>/<name>.json`.
 
 When a shared ledger change reproduces a published configuration's costs, the configuration points to a new proof
 under `moe/evidence/costs/<track>/reaudits/`. Its `reaudit_of` field links to the original measurement. The run audit
