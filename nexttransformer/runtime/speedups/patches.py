@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from nanochat.common import COMPUTE_DTYPE
 from nanochat.flash_attention import flash_attn
 from nexttransformer.models import backbone, lm, residual, sparse
-from nexttransformer.models.config import HYBRID, LINEAR, MLA, SPARSE
+from nexttransformer.models.config import HYBRID, LINEAR, LOOPED, MLA, SPARSE
 from nexttransformer.models.registry import PLUGIN_METHODS
 from nexttransformer.runtime.speedups import _count
 from nexttransformer.runtime.speedups.embed import Lookup
@@ -356,6 +356,49 @@ def block(self, x, x0, idx, physical, virtual, total, alive=None):
     return out
 
 
+def ordinary_hidden(self, idx):
+    """ReferenceLM._ordinary_hidden fusing each block's residual add into the next block's MixNorm."""
+    c = self.config
+    if (not (self.training and torch.is_grad_enabled()) or c.method == "deeploop"
+            or "block" not in ORIGINAL or MERGE[0]
+            or type(self)._block is not block):
+        return ORIGINAL["ordinary_hidden"](self, idx)
+    x = self._embed_reference(idx); x0 = x; cached = None
+    if c.method in LOOPED:
+        ids = [*range(c.pre_layers), *list(range(c.pre_layers, c.pre_layers+c.core_layers))*c.loops,
+               *range(c.pre_layers+c.core_layers, c.n_layer)]
+    else:
+        ids = list(range(c.n_layer))
+    total = len(ids)
+    backout = total // 2
+    cos_sin = self.cos[:, :idx.shape[1]], self.sin[:, :idx.shape[1]]
+    pending = None
+    for virtual, physical in enumerate(ids):
+        layer = self.transformer.h[physical]
+        ve = self.value_embeds[str(physical)](idx).to(x0.dtype) if str(physical) in self.value_embeds else None
+        window = self._window(virtual, total)
+        split_next = (virtual < total - 1 and virtual != backout and type(layer) is backbone.Block
+                      and type(self.transformer.h[ids[virtual + 1]]) is backbone.Block)
+        if pending is not None:
+            res = add_mixed_block(self, layer, physical, pending[0], pending[1], x0, ve, cos_sin, window,
+                                  split_residual=split_next)
+        else:
+            res = mixed_block(self, layer, physical, x, x0, ve, cos_sin, window, split_residual=split_next)
+        kind = c.layer_mixers[physical] if c.method in HYBRID else c.method
+        self._record("block", physical=physical, virtual=virtual, window=window[0],
+                     tokens=idx.numel(), sequence_len=idx.shape[1], ve=ve is not None,
+                     mixer=kind if kind in LINEAR | SPARSE | MLA | PLUGIN_METHODS else "softmax")
+        if split_next:
+            pending = res
+            x = None
+        else:
+            pending = None
+            x = res
+            if virtual == backout:
+                cached = x
+    return x, cached
+
+
 def lm_forward(self, idx, targets=None, kv_cache=None, loss_reduction="mean"):
     """Only a training forward that goes on to the loss may leave its logits uncapped."""
     self._fused_head = targets is not None and self.training and torch.is_grad_enabled() and kv_cache is None
@@ -467,6 +510,9 @@ def apply(names):
         lm.FlexibleMLP.forward = mlp_forward
     if "residual" in names:
         lm.ReferenceLM._block = block
+        if "addnorm" in names:
+            ORIGINAL["ordinary_hidden"] = lm.ReferenceLM._ordinary_hidden
+            lm.ReferenceLM._ordinary_hidden = ordinary_hidden
     else:
         globals()["residual_mix"] = lambda self, physical, x, x0: self.resid_lambdas[physical]*x+self.x0_lambdas[physical]*x0
     if "depth_attention" in names:
