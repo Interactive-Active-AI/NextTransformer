@@ -7,6 +7,9 @@ import torch.distributed as dist
 from nanochat.optim import MuonAdamW, adamw_step_fused, muon_step_fused
 
 _LOCAL_GROUP_CACHE = None
+# On multi-node NCCL, replicate AdamW states up to 256 MiB/param instead of all-gathering
+# them across the NVLink group, and defer their compute to overlap in-flight Muon all-gathers.
+_REPLICATED_ADAMW_MAX_BYTES = 256 * 1024 * 1024
 
 
 def _intra_node_shard_info(world_size):
@@ -73,15 +76,45 @@ class ExperimentOptimizer(MuonAdamW):
     # and parameter gathers, without a second gradient reduction.
     def _reduce_adamw(self, group, world_size):
         shard_group, shard_rank, shard_world = self._shard_info(world_size)
+        replicate_intra_node = shard_group is not None
         infos = {}
         for p in group['params']:
             if p.grad is None:
                 raise RuntimeError('missing gradient in the fixed training graph')
-            replicated = shard_world == 1 or p.numel() < 1024 or p.shape[0] % shard_world != 0
+            replicated = (shard_world == 1 or p.numel() < 1024 or p.shape[0] % shard_world != 0
+                          or (replicate_intra_node and p.numel() * p.element_size() <= _REPLICATED_ADAMW_MAX_BYTES))
             size = p.shape[0] // shard_world if not replicated else 0
             grad = p.grad if replicated else p.grad[shard_rank*size:(shard_rank+1)*size].contiguous()
             infos[p] = dict(future=None, grad_slice=grad, is_small=replicated)
         return dict(param_infos=infos, shard_group=shard_group, shard_rank=shard_rank, shard_world=shard_world)
+
+    def _run_adamw_param(self, group, p, pinfo, shard_rank, shard_world):
+        if pinfo['future'] is not None:
+            pinfo['future'].wait()
+        grad_slice = pinfo['grad_slice']
+        state = self.state[p]
+        if pinfo['is_small']:
+            p_slice = p
+        else:
+            rank_size = p.shape[0] // shard_world
+            p_slice = p[shard_rank * rank_size:(shard_rank + 1) * rank_size]
+        if not state:
+            state['step'] = 0
+            state['exp_avg'] = torch.zeros_like(p_slice)
+            state['exp_avg_sq'] = torch.zeros_like(p_slice)
+        state['step'] += 1
+        self._adamw_step_t.fill_(state['step'])
+        self._adamw_lr_t.fill_(group['lr'])
+        self._adamw_beta1_t.fill_(group['betas'][0])
+        self._adamw_beta2_t.fill_(group['betas'][1])
+        self._adamw_eps_t.fill_(group['eps'])
+        self._adamw_wd_t.fill_(group['weight_decay'])
+        adamw_step_fused(
+            p_slice, grad_slice, state['exp_avg'], state['exp_avg_sq'],
+            self._adamw_step_t, self._adamw_lr_t, self._adamw_beta1_t,
+            self._adamw_beta2_t, self._adamw_eps_t, self._adamw_wd_t,
+        )
+        return p_slice
 
     def _compute_adamw(self, group, info, gather_list, rank, world_size):
         shard_group = info.get('shard_group')
@@ -90,36 +123,34 @@ class ExperimentOptimizer(MuonAdamW):
         if shard_group is None:
             return super()._compute_adamw(group, info, gather_list, shard_rank, shard_world)
         param_infos = info['param_infos']
+        deferred = []
         for p in group['params']:
             pinfo = param_infos[p]
-            if pinfo['future'] is not None:
-                pinfo['future'].wait()
-            grad_slice = pinfo['grad_slice']
-            state = self.state[p]
             if pinfo['is_small']:
-                p_slice = p
-            else:
-                rank_size = p.shape[0] // shard_world
-                p_slice = p[shard_rank * rank_size:(shard_rank + 1) * rank_size]
-            if not state:
-                state['step'] = 0
-                state['exp_avg'] = torch.zeros_like(p_slice)
-                state['exp_avg_sq'] = torch.zeros_like(p_slice)
-            state['step'] += 1
-            self._adamw_step_t.fill_(state['step'])
-            self._adamw_lr_t.fill_(group['lr'])
-            self._adamw_beta1_t.fill_(group['betas'][0])
-            self._adamw_beta2_t.fill_(group['betas'][1])
-            self._adamw_eps_t.fill_(group['eps'])
-            self._adamw_wd_t.fill_(group['weight_decay'])
-            adamw_step_fused(
-                p_slice, grad_slice, state['exp_avg'], state['exp_avg_sq'],
-                self._adamw_step_t, self._adamw_lr_t, self._adamw_beta1_t,
-                self._adamw_beta2_t, self._adamw_eps_t, self._adamw_wd_t,
-            )
-            if not pinfo['is_small']:
-                future = dist.all_gather_into_tensor(p, p_slice, group=shard_group, async_op=True).get_future()
-                gather_list.append(dict(future=future, params=None))
+                deferred.append((p, pinfo))
+                continue
+            p_slice = self._run_adamw_param(group, p, pinfo, shard_rank, shard_world)
+            future = dist.all_gather_into_tensor(p, p_slice, group=shard_group, async_op=True).get_future()
+            gather_list.append(dict(future=future, params=None))
+        if deferred:
+            gather_list.append(dict(future=None, params=None,
+                                    deferred_adamw=(group, deferred, shard_rank, shard_world)))
+
+    def _finish_gathers(self, gather_list):
+        """Run deferred replicated AdamW updates while Muon all-gathers are in flight, then finalize gathers."""
+        for info in gather_list:
+            deferred = info.get("deferred_adamw")
+            if deferred is not None:
+                group, items, shard_rank, shard_world = deferred
+                for p, pinfo in items:
+                    self._run_adamw_param(group, p, pinfo, shard_rank, shard_world)
+        for info in gather_list:
+            if info.get("deferred_adamw") is not None:
+                continue
+            if info["future"] is not None:
+                info["future"].wait()
+            if info["params"] is not None:
+                torch._foreach_copy_(info["params"], list(info["stacked_params"][:len(info["params"])].unbind(0)))
 
     def _reduce_muon(self, group, world_size):
         if world_size == 1:

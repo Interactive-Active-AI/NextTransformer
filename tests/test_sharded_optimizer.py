@@ -75,6 +75,50 @@ def test_reduce_muon_slices_owned_and_checks_missing_grad(monkeypatch):
         opt._reduce_muon(group, 32)
 
 
+def test_replicated_deferred_adamw_overlaps_muon_gathers(monkeypatch):
+    p_small = torch.nn.Parameter(torch.randn(16, 128))  # 8 KB -> replicated on intra-node group
+    p_huge = torch.nn.Parameter(torch.randn(16, 256))   # > custom cap -> sharded
+    p_small.grad = torch.ones_like(p_small)
+    p_huge.grad = torch.full_like(p_huge, 2.0)
+    group = dict(kind="adamw", params=[p_small, p_huge], lr=0.01, betas=(0.8, 0.995), eps=1e-10, weight_decay=0.01)
+    opt = ExperimentOptimizer([group])
+
+    monkeypatch.setattr(sharded, "_REPLICATED_ADAMW_MAX_BYTES", p_small.numel() * p_small.element_size())
+    monkeypatch.setattr(opt, "_shard_info", lambda ws: ("pg_0", 1, 8))
+
+    info = opt._reduce_adamw(group, 32)
+    assert info["param_infos"][p_small]["is_small"] is True
+    assert info["param_infos"][p_small]["grad_slice"] is p_small.grad
+    assert info["param_infos"][p_huge]["is_small"] is False
+    assert info["param_infos"][p_huge]["grad_slice"].shape == (2, 256)
+
+    order = []
+
+    class FakeWork:
+        def __init__(self, tag):
+            self.tag = tag
+
+        def get_future(self):
+            return self
+
+        def wait(self):
+            order.append(f"wait:{self.tag}")
+
+    monkeypatch.setattr(sharded, "adamw_step_fused", lambda p_slice, *args: order.append(f"adamw:{tuple(p_slice.shape)}"))
+    monkeypatch.setattr(dist, "all_gather_into_tensor", lambda out, inp, group=None, async_op=False: FakeWork("huge"))
+
+    gathers = []
+    opt._compute_adamw(group, info, gathers, 1, 32)
+    # Only the sharded param ran during _compute_adamw; the replicated param is deferred to _finish_gathers.
+    assert order == ["adamw:(2, 256)"]
+    # Simulate an in-flight Muon gather appended after _compute_adamw.
+    gathers.append(dict(future=FakeWork("muon"), params=None))
+
+    opt._finish_gathers(gathers)
+    # Deferred replicated AdamW runs BEFORE waiting on any gather futures.
+    assert order == ["adamw:(2, 256)", "adamw:(16, 128)", "wait:huge", "wait:muon"]
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="optimizer fused kernels run on CUDA")
 def test_experiment_optimizer_single_gpu_matches_muon_adamw_bitwise():
     from nanochat.optim import MuonAdamW
