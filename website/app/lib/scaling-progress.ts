@@ -104,7 +104,7 @@ export function openCells(published: { has(id: string): boolean }, spec: TierSpe
   return spec.cells.filter(c => !published.has(c.id));
 }
 
-// Open cells whose family is not blocked on an earlier tier's merge (e.g., Vanilla MoE T4 awaiting #68).
+// A family can depend on a coordination issue before its runs open for claims.
 export function claimableCells(published: { has(id: string): boolean }, spec: TierSpec = t3) {
   const blocked = new Set(spec.families.filter(f => f.claimBlockedBy).map(f => f.id));
   return openCells(published, spec).filter(c => !blocked.has(c.family));

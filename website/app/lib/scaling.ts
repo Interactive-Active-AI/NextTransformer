@@ -2,7 +2,7 @@ import t3Spec from '../../../configs/scaling/t3.json' with { type: 'json' };
 import t4Spec from '../../../configs/scaling/t4.json' with { type: 'json' };
 
 export const t3 = t3Spec;
-export const t4 = t4Spec;
+export const t4: TierSpec = t4Spec;
 export const tiers = { T3: t3, T4: t4 } as const;
 export type Tier = keyof typeof tiers;
 export type TierSpec = {

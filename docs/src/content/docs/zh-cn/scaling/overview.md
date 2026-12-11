@@ -20,6 +20,6 @@ description: 从 T3 与 T4 开始比较四个架构家族，先登记预测，�
 
 ## 阶段顺序
 
-T3 扫描第一档的尺寸曲线（Dense、Hybrid KDA–DSA 与 Looped R4 均已完成，Vanilla MoE 待 `#68` 合并）。**T4（`2.30 × 10²⁰` FLOPs）现已向 Vanilla Dense、Hybrid KDA–DSA 与 Looped R4 开放**（Vanilla MoE T4 将在 `#68` 合并后开放认领），用于在两档算力上完善联合拟合。T5（`1.06 × 10²¹` FLOPs）检验基于 T3 与 T4 全部终点事前登记的预测；先给 T5 预测打分，再锁定四家的最终预测，在 C200 做独立盲测。
+T3 四个家族各有四个深度，16 个结果均已发布。**T4 已向全部四个家族开放。** 各家族在每次训练 `2.30 × 10²⁰` FLOPs 的预算下扫描三个深度，用两档算力的结果完善联合拟合。T5（`1.06 × 10²¹` FLOPs）检验基于 T3 与 T4 全部终点事前登记的预测。给 T5 预测打分后，再锁定四家的最终预测，在 C200 做独立盲测。
 
 历史 [4K Dense 记录](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/scaling/runs/dense_200b.json)提供算力参照。新 2K 拟合只接收本协议下的质量观测。详见[协议](../protocol/)与[参与方式](../contribute/)。
