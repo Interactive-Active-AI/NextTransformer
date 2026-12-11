@@ -77,9 +77,9 @@ export function buildMoeTracks(files: MoeFiles): MoeTrack[] {
         record.tokens === tokens && audit.input_tokens === tokens && audit.updates === updates &&
         Number.isFinite(record.final?.moe_core) && Number.isFinite(record.final?.val_macro_bpb)) {
       model.record = record;
-      model.name = record.name;
+      model.name = names[key] ?? record.name;
       model.run = {
-        id: model.id, methodId: model.id, name: record.name, cohort: track, status: 'finished', complete: true,
+        id: model.id, methodId: model.id, name: model.name, cohort: track, status: 'finished', complete: true,
         step: updates, source: recordPath, url: recordPath, protocol: record.protocol, proof: {total_steps: updates},
         trainingCompute: computeFromSummary(
           {training_flops_estimate: record.training_flops, input_tokens: record.tokens},

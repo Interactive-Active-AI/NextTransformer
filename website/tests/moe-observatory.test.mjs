@@ -57,7 +57,7 @@ test('a new published arm automatically joins its budget once its matching audit
   const f=sample(), hc=f.configs[path('configs',small,'hc')];
   const record=structuredClone(f.results[path('results',small,'baseline')]);
   const audit=structuredClone(f.audits[path('evidence/audits',small,'baseline')]);
-  Object.assign(record,{method:'hc',name:'HC',model_hash:hc.model_hash,audit:path('evidence/audits',small,'hc')});
+  Object.assign(record,{method:'hc',name:'Hyper-Connections',model_hash:hc.model_hash,audit:path('evidence/audits',small,'hc')});
   Object.assign(audit,{method:'hc',model_hash:hc.model_hash});
   record.final.moe_core+=0.01;
   f.results[path('results',small,'hc')]=record;
@@ -70,6 +70,9 @@ test('a new published arm automatically joins its budget once its matching audit
   const [s,l]=buildMoeTracks(f);
   const entries=leaderboardEntries(s.runs,'core','final',undefined,undefined,{finalStep:s.updates,separateFinalEvaluation:true});
   assert.equal(entries[0].run.methodId,'moe/'+small+'/hc');
+  assert.equal(entries[0].run.name, 'HC');
+  assert.equal(s.models.find(model => model.key === 'hc').name, 'HC');
+  assert.equal(record.name, 'Hyper-Connections');
   assert.equal(entries[1].run.id,s.baseline.id);
   assert.equal(l.runs.length,0);
   delete record.final.val_macro_bpb;

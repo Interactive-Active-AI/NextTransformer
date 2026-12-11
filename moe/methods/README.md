@@ -45,7 +45,7 @@ single residual stream. Each method calibrates its routed `expert_width` to stay
 
 | Method | Short-layer sequence mixer | `d768-240tpp` expert width | `d768-240tpp` FLOPs/tok vs baseline |
 |---|---|---:|---:|
-| [Gated DeltaNet](gated_deltanet/) | Head-wise decay with shared scalar erase/write gate (rank-1 delta rule). | 448 | -0.3261% |
+| [GDN](gated_deltanet/) | Gated DeltaNet uses head-wise decay with a shared scalar erase/write gate (rank-1 delta rule). | 448 | -0.3261% |
 | [GDN-2](gdn2/) | Key-channel decay with decoupled key-channel erase and value-channel write gates. | 352 | +0.3940% |
 | [KDA+](kda_plus/) | Channel-wise Kimi Delta Attention with decoupled erase/write gates and shared short conv. | 320 | -0.7392% |
-| [Mamba-3 SISO](mamba3_siso/) | Trapezoidal exponential-decay SSM with complex RoPE state transitions and BC bias. | 320 | -0.2789% |
+| [Mamba-3](mamba3_siso/) | Single-input, single-output (SISO) exponential-decay SSM with trapezoidal discretization, complex RoPE state transitions and BC bias. | 320 | -0.2789% |
