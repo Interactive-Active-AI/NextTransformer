@@ -7,7 +7,8 @@ export type MoeConfig = {
   track: {name: string; width: number; rows_per_update: number; updates: number; core_steps: number[]};
   track_hash: string;
   model_hash: string;
-  model: {method: string; track: string; layers: number; routed_experts: number; top_k: number; options: Record<string, number>};
+  model: {method: string; track: string; layers: number; routed_experts: number; top_k: number;
+    expert_width: number; shared_expert_width: number; options: Record<string, number>};
   calibration: {status: string; cost_record: string};
 };
 type Parameters = {total: number; active: number; active_non_embedding: number};

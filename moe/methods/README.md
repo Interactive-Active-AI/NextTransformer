@@ -41,11 +41,14 @@ These three plugins test depth-wise weight sharing and per-token selective recur
 
 These four plugins replace the six windowed short-attention layers (layers 1-3 and 5-7) with recurrent linear/SSM
 mixers while preserving full softmax attention on layers 4 and 8 and keeping the baseline router, MoE FFN, and
-single residual stream. Each method calibrates its routed `expert_width` to stay within the 1% FLOPs/token admission window.
+single residual stream. All four keep routed experts at width 384 and calibrate the shared expert to the same
+training budget. The [shared-width runs](../experiments/shared-width-20261212/) represent these methods on the
+[leaderboard](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp).
+The [earlier routed-width runs](../experiments/routed-width-pr117/) remain available for comparison.
 
-| Method | Short-layer sequence mixer | `d768-240tpp` expert width | `d768-240tpp` FLOPs/tok vs baseline |
+| Method | Short-layer sequence mixer | Shared expert width | FLOPs/tok vs baseline |
 |---|---|---:|---:|
-| [GDN](gated_deltanet/) | Gated DeltaNet uses head-wise decay with a shared scalar erase/write gate (rank-1 delta rule). | 448 | -0.3261% |
-| [GDN-2](gdn2/) | Key-channel decay with decoupled key-channel erase and value-channel write gates. | 352 | +0.3940% |
-| [KDA+](kda_plus/) | Channel-wise Kimi Delta Attention with decoupled erase/write gates and shared short conv. | 320 | -0.7392% |
-| [Mamba-3](mamba3_siso/) | Single-input, single-output (SISO) exponential-decay SSM with trapezoidal discretization, complex RoPE state transitions and BC bias. | 320 | -0.2789% |
+| [GDN](gated_deltanet/) | Gated DeltaNet uses head-wise decay with a shared scalar erase/write gate (rank-1 delta rule). | 1024 | -0.3261% |
+| [GDN-2](gdn2/) | Key-channel decay with decoupled key-channel erase and value-channel write gates. | 576 | -0.3615% |
+| [KDA+](kda_plus/) | Channel-wise Kimi Delta Attention with decoupled erase/write gates and shared short conv. | 576 | +0.0162% |
+| [Mamba-3](mamba3_siso/) | Single-input, single-output (SISO) exponential-decay SSM with trapezoidal discretization, complex RoPE state transitions and BC bias. | 512 | -0.2789% |

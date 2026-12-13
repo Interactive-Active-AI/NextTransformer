@@ -66,6 +66,8 @@ function ModelCard({model, onClose, onExplore}:{model:MoeModel;onClose:()=>void;
         <div><dt>Active per token</dt><dd>{number(model.cost.parameters.active)}</dd></div>
         <div><dt>Backbone</dt><dd>{shape.layers} layers · width {track.width}</dd></div>
         <div><dt>Routing</dt><dd>Top {shape.top_k} of {shape.routed_experts} experts</dd></div>
+        <div><dt>Routed expert width</dt><dd>{number(shape.expert_width)}</dd></div>
+        <div><dt>Shared expert width</dt><dd>{number(shape.shared_expert_width)}</dd></div>
         <div><dt>Calibrated FLOPs / token</dt><dd>{number(model.cost.flops_per_token)}</dd></div>
         {Object.entries(shape.options).map(([key,value])=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{value}</dd></div>)}
       </dl>

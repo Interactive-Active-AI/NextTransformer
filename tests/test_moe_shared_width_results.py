@@ -4,13 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from moe import audit, compute
+from moe import audit, compute, plugins
 from moe.model import MoEConfig
 from moe.spec import PROTOCOL, TRACKS
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = ROOT / "moe/experiments/shared-width-20261212/moe"
+ACTIVE = ROOT / "moe"
+ARCHIVE = ACTIVE / "experiments/routed-width-pr117/moe"
 TRACK = "d768-240tpp"
 METHODS = {"gated_deltanet": 1024, "gdn2": 576, "kda_plus": 576, "mamba3_siso": 512}
 
@@ -19,7 +20,7 @@ def load_json(path):
     return json.loads(path.read_text())
 
 
-def test_shared_width_archive_is_complete(monkeypatch):
+def test_previous_routed_width_archive_is_complete(monkeypatch):
     expected_names = {f"{method}.json" for method in METHODS}
     for category in ("configs", "evidence/costs", "evidence/audits", "results"):
         assert {path.name for path in (ARCHIVE / category / TRACK).glob("*.json")} == expected_names
@@ -31,23 +32,26 @@ def test_shared_width_archive_is_complete(monkeypatch):
 
 
 @pytest.mark.parametrize("method,shared_width", METHODS.items())
-def test_shared_width_record_preserves_identity_and_budget(method, shared_width, monkeypatch):
-    record_path = ARCHIVE / "results" / TRACK / f"{method}.json"
+def test_shared_width_record_preserves_identity_and_budget(method, shared_width):
+    suffix = Path(TRACK) / f"{method}.json"
+    record_path = ACTIVE / "results" / suffix
     record = load_json(record_path)
-    config = load_json(ARCHIVE / "configs" / TRACK / f"{method}.json")
-    cost = load_json(ARCHIVE / "evidence/costs" / TRACK / f"{method}.json")
-    run_audit = load_json(ARCHIVE / "evidence/audits" / TRACK / f"{method}.json")
-    published = load_json(ROOT / "moe/results" / TRACK / f"{method}.json")
+    config = load_json(ACTIVE / "configs" / suffix)
+    cost = load_json(ACTIVE / "evidence/costs" / suffix)
+    run_audit = load_json(ACTIVE / "evidence/audits" / suffix)
+    previous = load_json(ARCHIVE / "results" / suffix)
     track = TRACKS[TRACK]
 
-    monkeypatch.setattr(audit, "HERE", ARCHIVE)
-    monkeypatch.setattr(audit, "AUDITS", ARCHIVE / "evidence/audits")
+    assert cost["knob"] == plugins.declaration(method)["calibrate"] == "shared_expert_width"
+    assert previous["model"]["shared_expert_width"] == track.shared_expert_width
+    assert previous["model"]["expert_width"] != track.expert_width
+    assert record["model"] == dict(previous["model"], expert_width=track.expert_width, shared_expert_width=shared_width)
     assert audit.check_record(record_path) == []
     assert record["model"]["method"] == record["method"] == cost["method"] == method
     assert record["model"]["expert_width"] == 384
     assert record["model"]["shared_expert_width"] == shared_width
     assert MoEConfig(**record["model"]).fingerprint == record["model_hash"]
-    assert record["model_hash"] != published["model_hash"]
+    assert record["model_hash"] != previous["model_hash"]
     assert record["flops_per_token"] == cost["flops_per_token"] == config["calibration"]["flops_per_token"]
     assert record["tokens"] == run_audit["input_tokens"] == track.total_tokens
     assert run_audit["updates"] == track.updates

@@ -3,5 +3,5 @@
   "title": "Hybrid Gated DeltaNet MoE",
   "paper": {"title": "Gated Delta Networks: Improving Mamba2 with Delta Rule", "url": "https://arxiv.org/abs/2412.06464"},
   "options": {},
-  "calibrate": "expert_width"
+  "calibrate": "shared_expert_width"
 }

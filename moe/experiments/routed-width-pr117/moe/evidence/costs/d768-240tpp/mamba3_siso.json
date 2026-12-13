@@ -2,7 +2,7 @@
   "formula": "moe-matmul-measured-attention-rule-v1",
   "method": "mamba3_siso",
   "track": "d768-240tpp",
-  "model_hash": "fcdd0e30e68406e0cf6412bfa4097c095bb186fed47cf951f137969a3227d7c9",
+  "model_hash": "f39355a314ffcdb26d180c1aa77d918146818b525df150373eb0343671227d53",
   "torch": "2.9.1",
   "source": {
     "files": {
@@ -31,16 +31,16 @@
   ],
   "training_flops": 1.3148442222133248e+19,
   "parameters": {
-    "total": 2006335776,
+    "total": 1709064480,
     "active": 222708000,
     "embedding": 77070336,
     "head": 77070336,
     "active_non_embedding": 68567328,
-    "total_non_embedding": 1852195104
+    "total_non_embedding": 1554923808
   },
   "anchor_flops_per_token": 936884736.0,
   "relative_gap": -0.0027887486043960408,
   "admitted": true,
-  "knob": "shared_expert_width",
-  "created": "2026-12-11"
+  "knob": "expert_width",
+  "created": "2026-12-08"
 }

@@ -78,3 +78,36 @@ test('a new published arm automatically joins its budget once its matching audit
   delete record.final.val_macro_bpb;
   assert.equal(buildMoeTracks(f)[0].runs.length,1);
 });
+
+test('the four hybrid methods rank once each with their shared-width calibration and original IDs', () => {
+  const files = sample();
+  const hybrids = [
+    ['kda_plus', 'KDA+', 576, '25.38', '0.7638'],
+    ['gdn2', 'GDN-2', 576, '25.30', '0.7644'],
+    ['gated_deltanet', 'GDN', 1024, '24.72', '0.7671'],
+    ['mamba3_siso', 'Mamba-3', 512, '24.52', '0.7657'],
+  ];
+  for (const [key] of hybrids) {
+    const file = path('configs', small, key);
+    const config = files.configs[file] = read(file);
+    const cost = config.calibration.cost_record;
+    files.costs[cost] = read(cost);
+    const result = path('results', small, key);
+    const record = files.results[result] = read(result);
+    files.audits[record.audit] = read(record.audit);
+  }
+  const [track] = buildMoeTracks(files);
+  const rules = {finalStep: track.updates, separateFinalEvaluation: true};
+  const entries = leaderboardEntries(track.runs, 'core', 'final', undefined, undefined, rules);
+  for (const [key, name, shared, core, val] of hybrids) {
+    const id = 'moe/' + small + '/' + key;
+    const model = track.models.find(m => m.id === id);
+    assert.equal(model.config.model.expert_width, 384);
+    assert.equal(model.config.model.shared_expert_width, shared);
+    const rows = entries.filter(e => e.run.methodId === id);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].run.name, name);
+    assert.equal((rows[0].core * 100).toFixed(2), core);
+    assert.equal(rows[0].val.toFixed(4), val);
+  }
+});

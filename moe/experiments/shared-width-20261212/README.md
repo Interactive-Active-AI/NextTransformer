@@ -13,20 +13,20 @@ The throughput column is the standard update harness, not the training-log avera
 
 All runs completed 53,686 updates and 14,073,462,784 input tokens. Admission and cumulative compute gaps were respectively −0.3261% / −0.3261% for Gated DeltaNet, −0.3615% / −0.3615% for GDN2, +0.0162% / +0.0162% for KDA+, and −0.2789% / −0.2789% for Mamba-3 SISO. All are within the protocol's 1% admission and 2% cumulative windows.
 
-## Evidence and identity
+## Leaderboard and evidence
 
-The `moe/` subtree is a self-contained evidence root with four admitted configurations, four cost proofs, four passing official run audits and four complete exported result records. The original configurations and cost proofs are preserved without changing their method IDs, model hashes or numerical values. The records include the validation curves, four scheduled evaluations, final six-source BPB, 11-task MoE-CORE and diagnostic probes.
+All four runs from [PR #119](https://github.com/Interactive-Active-AI/NextTransformer/pull/119) now represent
+their methods on the [d768 leaderboard](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp).
+The same calibration choice applies to all four methods, including those whose final MoE-CORE decreased.
+The [previous runs](../routed-width-pr117/) preserve the comparison with a fixed shared width of 768.
 
-The runs were audited and exported using upstream `374bac9c677864dd0c65e90400caf5509f260c1b`; their cost-proof source fingerprints match that revision. The final throughput model hashes match these runs rather than the earlier configurations from #117.
+The [configurations](../../configs/d768-240tpp/), [cost proofs](../../evidence/costs/d768-240tpp/),
+[run audits](../../evidence/audits/d768-240tpp/) and [results](../../results/d768-240tpp/) are the original
+files from [the submission](https://github.com/Interactive-Active-AI/NextTransformer/tree/be05699b3fd1992bd65d95d9187c6e6487a2d961/moe/experiments/shared-width-20261212/moe).
+Their notes describe the archive at submission time. The model IDs, fingerprints and scores are unchanged.
+The runs were audited and exported using `374bac9c677864dd0c65e90400caf5509f260c1b`.
 
-References such as `moe/evidence/audits/d768-240tpp/gdn2.json` resolve **inside this experiment directory**, not to the earlier top-level published entries. Retaining the normal `moe/` layout avoids relabeling the actual training identity.
-
-This is an append-only experiment archive, **not a replacement leaderboard entry**. The top-level published configurations, costs, audits and results remain unchanged. The standard `python -m moe.audit --check` validates those top-level records; the archive has its own explicit check using the same unmodified record validator:
-
-```bash
-python -m pytest tests/test_moe_shared_width_results.py -q
-```
-
-The test binds the validator to this isolated evidence root, checks every record and its matching evidence, verifies the compute tolerances and confirms that the archived configurations differ from the existing published entries. It does not weaken or modify the validator.
+Run `python -m moe.audit --check` for the current leaderboard and
+`python -m pytest tests/test_moe_shared_width_results.py -q` to check both sets.
 
 There is one formal run and one short throughput measurement per configuration. These are point estimates, not evidence of statistical significance or uniformly better performance: for example, the GDN2 8K retrieval probe is lower than in #117 despite its higher aggregate MoE-CORE. No datasets, checkpoints, full logs, deployment scripts or private machine details are included.

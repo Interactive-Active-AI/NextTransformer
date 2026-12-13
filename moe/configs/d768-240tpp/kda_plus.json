@@ -72,8 +72,8 @@
     "head_dim": 128,
     "routed_experts": 256,
     "top_k": 4,
-    "expert_width": 320,
-    "shared_expert_width": 768,
+    "expert_width": 384,
+    "shared_expert_width": 576,
     "vocab_size": 100352,
     "sequence_len": 4096,
     "sliding_window": 2048,
@@ -91,12 +91,12 @@
     "options": {},
     "scale": "formal"
   },
-  "model_hash": "3cab733375a892104b954e0b74f2d9f2274e6802fd398230ca9062e6b044aef5",
+  "model_hash": "f5acdb21514cc5ff596e566259f7dc310238ac9e5bee21197c23f669ce3e0463",
   "calibration": {
     "status": "admitted",
     "cost_record": "moe/evidence/costs/d768-240tpp/kda_plus.json",
-    "flops_per_token": 929958912.0,
-    "relative_gap": -0.007392397094192815,
+    "flops_per_token": 937036800.0,
+    "relative_gap": 0.00016230811983253268,
     "source_sha256": "faadc1a6608a4aa34682ac8b3413c40f6110a7f321a9df91268968cf0816e70b",
     "torch": "2.9.1"
   }

@@ -72,8 +72,8 @@
     "head_dim": 128,
     "routed_experts": 256,
     "top_k": 4,
-    "expert_width": 384,
-    "shared_expert_width": 512,
+    "expert_width": 320,
+    "shared_expert_width": 768,
     "vocab_size": 100352,
     "sequence_len": 4096,
     "sliding_window": 2048,
@@ -95,7 +95,7 @@
     },
     "scale": "formal"
   },
-  "model_hash": "fcdd0e30e68406e0cf6412bfa4097c095bb186fed47cf951f137969a3227d7c9",
+  "model_hash": "f39355a314ffcdb26d180c1aa77d918146818b525df150373eb0343671227d53",
   "calibration": {
     "status": "admitted",
     "cost_record": "moe/evidence/costs/d768-240tpp/mamba3_siso.json",
