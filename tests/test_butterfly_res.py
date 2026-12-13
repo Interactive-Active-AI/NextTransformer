@@ -6,6 +6,7 @@ import pytest
 import torch
 from torch.nn import functional as F
 
+from nanochat.common import COMPUTE_DTYPE
 from nexttransformer.methods.butterfly_res import _butterfly_so8, frozen
 from nexttransformer.models.backbone import norm
 from nexttransformer.models.config import candidate_config, debug_config
@@ -132,13 +133,15 @@ def test_matches_independent_oracle_forward_and_all_gradients(layers):
     actual, backout = model._ordinary_hidden(tokens)
     expected = hidden_oracle(model, tokens)
     assert backout is None
-    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
+    fwd_tol = dict(rtol=2e-2, atol=2e-3) if COMPUTE_DTYPE == torch.bfloat16 else dict(rtol=1e-5, atol=1e-6)
+    bwd_tol = dict(rtol=2e-2, atol=2e-3) if COMPUTE_DTYPE == torch.bfloat16 else dict(rtol=1e-4, atol=1e-5)
+    torch.testing.assert_close(actual, expected, **fwd_tol)
     params = [p for p in model.parameters() if p.requires_grad and p is not model.lm_head.weight]
     actual_grad = torch.autograd.grad(actual.square().mean(), params, retain_graph=True)
     oracle_grad = torch.autograd.grad(expected.square().mean(), params)
     for a, b in zip(actual_grad, oracle_grad):
         assert torch.isfinite(a).all()
-        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-5)
+        torch.testing.assert_close(a, b, **bwd_tol)
 
 
 def test_initialization_optimizer_groups_frozen_and_gradients():
