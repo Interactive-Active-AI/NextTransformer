@@ -58,6 +58,7 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | [Huginn · Recurrent-depth](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/huginn.json) | 循环 | 0.7036 | +0.0365 | 27.26 | -5.84 | 4.649 |
 | [DeepLoop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/deeploop.json) | 循环 | 0.7172 | +0.0500 | 25.45 | -7.64 | 4.661 |
 | [ELU-Norm](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/elu_qknorm.json) | 线性 | 0.6998 | +0.0326 | 23.04 | -10.05 | 4.652 |
+| [RWKV-7 Goose · WKV7](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7.json) | 线性 | 0.8167 | +0.1495 | 13.66 | -19.43 | 4.675 |
 <!-- /generated:leaderboard -->
 
 所有运行均为单种子，所用机器和 rank 数可能不同。排名展示观测结果，不代表差异具有统计显著性。算力仅在相同标记下可直接比较：

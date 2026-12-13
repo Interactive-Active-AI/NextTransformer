@@ -62,6 +62,7 @@ ordered by CORE. Arena entries (auto-research) rank on CORE only; their validati
 | [Huginn · Recurrent-depth](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/huginn.json) | looped | 0.7036 | +0.0365 | 27.26 | -5.84 | 4.649 |
 | [DeepLoop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/deeploop.json) | looped | 0.7172 | +0.0500 | 25.45 | -7.64 | 4.661 |
 | [ELU-Norm](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/elu_qknorm.json) | linear | 0.6998 | +0.0326 | 23.04 | -10.05 | 4.652 |
+| [RWKV-7 Goose · WKV7](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7.json) | linear | 0.8167 | +0.1495 | 13.66 | -19.43 | 4.675 |
 <!-- /generated:leaderboard -->
 
 All runs are single-seed and were trained on different machines and rank counts; orderings are observations, not
