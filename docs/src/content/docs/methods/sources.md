@@ -88,6 +88,7 @@ accompany the code.
 | `elu_qknorm` (ELU-Norm) | [Linear Transformer](https://arxiv.org/abs/2006.16236) | Per-head RMSNorm and a fixed scale of 8 precede the positive feature map. The output uses per-head RMSNorm on the accumulated state readout. |
 | `gdn` | [Gated DeltaNet](https://arxiv.org/abs/2412.06464) | `S ← α(I − βkkᵀ)S + βkvᵀ`; scalar per-head decay before the delta update; output RMSNorm × gain × SiLU gate. K/V dimension 128. |
 | `rwkv7` | [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456) | `S ← S diag(w) − (S κ̂) ⊗ (a ⊙ κ̂) + v ⊗ k̃`; token shift, vector-valued in-context learning rate, decoupled removal/replacement keys, shared first-layer value residual, bonus and per-head readout norm. Plugin `nexttransformer/methods/rwkv7`. |
+| `rwkv7_adamw` | [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456) | The same WKV7 algebra as `rwkv7`, re-admitted with an official-style optimizer recipe: the low-rank decay/iclr/value/gate matrices and the bonus tensor train under the auxiliary AdamW group (small lr) instead of Muon, the x0 blending scalars are frozen and replaced by an auxiliary-AdamW copy, and the method clips its own auxiliary gradients at 1.0. Plugin `nexttransformer/methods/rwkv7_adamw`. |
 
 `elu_norm` follows the NormAttention idea: remove the denominator and apply a per-head output RMSNorm with a learned
 gain. `elu_qknorm` additionally applies a parameter-free FP32 RMSNorm to q and k **before** φ and multiplies by a fixed
@@ -119,6 +120,31 @@ parameter-free RMSNorm replaces the paper's LayerNorm pre-norms and `ln_out`, th
 smear, backout and logit softcap are retained, and the shell's value embeddings are dropped (RWKV-7 has no Value
 Embedding interface). The official initialization (layer-dependent token-shift profiles, orthonormal low-rank
 up-projections with zero down-projections, ξ/α/ρ biases) is reproduced in the plugin's `init` hook.
+
+`rwkv7_adamw` is a re-admission of RWKV-7 with an official-style optimizer recipe; the WKV7 forward is
+identical to `rwkv7` (a test maps weights between the two and checks the forward is unchanged). The
+published `rwkv7` run routed every 2D parameter to Muon (lr ≈ 0.0283), including the low-rank
+decay/iclr/value/gate matrices and the 2D bonus tensor `r_k`, while the shell's x0 blending scalars
+trained at AdamW lr ≈ 0.707 and the protocol applies no gradient clipping; that recipe mismatch
+produced chronic gradient explosion (norm peaked at 1.43×10¹³). Official RWKV-7 trains these auxiliary
+parameters with AdamW at small learning rates and clips gradients at 1.0. The variant expresses this
+without editing any shared file, using the optimizer's existing method-auxiliary AdamW namespace
+(the same mechanism `gated_attention` and `ngram_canon_attnres` use): the low-rank MLPs are named
+`decay_proj`/`beta_proj`/`branch_gate`/`output_gate`, the bonus `r_k` is stored flat so the non-matrix
+AdamW rule owns it, and the 1D token-shift/bias/norm parameters already train under that rule. The
+standard shell matrices, embeddings, `lm_head`, `resid_lambdas` and smear/backout stay on the repo's
+default path. The auxiliary AdamW lr is `adamw_lr·√2 ≈ 8.485×10⁻⁴` (betas 0.9/0.95, eps 1e-10, zero
+weight decay), the same order as the official RWKV-7 lr; the official per-parameter lr multipliers
+cannot be expressed inside the single shared auxiliary group, so every auxiliary parameter shares that
+lr (a documented adaptation). The shell's `x0_lambdas` are owned by the shared optimizer at `scalar_lr`
+and cannot be re-grouped by name, so, following the DeepLoop precedent, they are frozen (listed in
+`frozen`) and replaced by a method-owned `transformer.branch_gate.x0_lambdas` in the auxiliary AdamW
+group, initialized to the shell's x0 values; the forward mixing is unchanged. The protocol fixes the
+trainer's global `grad_clip` at 0 for every method, so the variant instead clips its own auxiliary
+gradients plugin-side via autograd hooks (per-parameter, per-microbatch, norm ≤ `aux_grad_clip`, default
+1.0, the official value; 0 disables) — the plugin-local analogue of the native Circle/LoopFormer
+per-group clipping, counted by the cost audit in the backward phase. A new formal run is required; no
+result is claimed.
 
 ## Full-attention Dense and Residual family
 
