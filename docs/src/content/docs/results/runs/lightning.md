@@ -32,8 +32,8 @@ are not part of this result.
 
 The published run used 8 ranks, micro-batch 8 and accumulation 8: 8 × 8 × 8 × 2048 = 1,048,576 tokens per update,
 the protocol's global batch unchanged. Halving the micro-steps per update roughly halved the step time to about
-5.47 s/step (about 191,600 tokens/s) in steady state, and micro-batch 8 fit in device memory with peak usage about
-70 GiB per GPU. Evaluation batch 4 kept evaluation memory identical to the micro-batch-4 plan. Training took about
+5.5–5.6 s/step (about 188,000–192,000 tokens/s) in steady state (an early post-warmup window averaged 5.47 s/step and 191,600 tokens/s), and micro-batch 8 fit in device memory with peak device usage about
+70 GiB per GPU (torch allocator peak 66.05 GiB). Evaluation batch 4 kept evaluation memory identical to the micro-batch-4 plan. Training took about
 75.3 hours plus about 7.5 hours of scheduled evaluation. There were no resumes: one provenance segment covers all
 46,875 updates.
 
