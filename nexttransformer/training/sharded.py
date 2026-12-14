@@ -20,34 +20,59 @@ def _intra_node_shard_info(world_size):
     all-gathering updated parameters within each node's local NVLink domain produces the same
     updates with faster intra-node all-gathers and less Muon group padding. Single-node, CPU/Gloo,
     and non-uniform process layouts fall back to the default world group.
+
+    The layout check is performed collectively once per process group and cached so every rank
+    either creates the exact same subgroups in the same order or takes the same fallback.
     """
     global _LOCAL_GROUP_CACHE
     if world_size <= 1 or not (dist.is_available() and dist.is_initialized()):
         return None, 0, 1
+    world_pg = dist.group.WORLD
+    if (_LOCAL_GROUP_CACHE is not None and _LOCAL_GROUP_CACHE[0] is world_pg
+            and _LOCAL_GROUP_CACHE[1] == world_size):
+        return _LOCAL_GROUP_CACHE[2]
     rank = dist.get_rank()
     try:
         backend = dist.get_backend()
     except Exception:
-        return None, rank, world_size
+        decision = (None, rank, world_size)
+        _LOCAL_GROUP_CACHE = (world_pg, world_size, decision)
+        return decision
     if backend != "nccl":
-        return None, rank, world_size
-    local_world = int(os.environ.get("LOCAL_WORLD_SIZE", "0"))
-    local_rank = int(os.environ.get("LOCAL_RANK", "-1"))
-    if (local_world <= 1 or local_world >= world_size or world_size % local_world != 0
-            or local_rank != rank % local_world):
-        return None, rank, world_size
-    world_pg = dist.group.WORLD
-    if (_LOCAL_GROUP_CACHE is not None and _LOCAL_GROUP_CACHE[0] is world_pg
-            and _LOCAL_GROUP_CACHE[1] == world_size and _LOCAL_GROUP_CACHE[2] == local_world):
-        return _LOCAL_GROUP_CACHE[3], _LOCAL_GROUP_CACHE[4], _LOCAL_GROUP_CACHE[2]
-    my_node = rank // local_world
+        decision = (None, rank, world_size)
+        _LOCAL_GROUP_CACHE = (world_pg, world_size, decision)
+        return decision
+    try:
+        local_world = int(os.environ.get("LOCAL_WORLD_SIZE", "0"))
+        local_rank = int(os.environ.get("LOCAL_RANK", "-1"))
+    except ValueError:
+        local_world, local_rank = 0, -1
+    gathered = [None] * world_size
+    dist.all_gather_object(gathered, (local_world, local_rank))
+    first_lw = gathered[0][0] if gathered and gathered[0] is not None else 0
+    valid = (
+        len(gathered) == world_size
+        and first_lw > 1
+        and first_lw < world_size
+        and world_size % first_lw == 0
+        and all(
+            entry is not None and entry[0] == first_lw and entry[1] == r % first_lw
+            for r, entry in enumerate(gathered)
+        )
+    )
+    if not valid:
+        decision = (None, rank, world_size)
+        _LOCAL_GROUP_CACHE = (world_pg, world_size, decision)
+        return decision
+    my_node = rank // first_lw
     my_group = None
-    for node in range(world_size // local_world):
-        pg = dist.new_group(ranks=list(range(node * local_world, (node + 1) * local_world)))
+    for node in range(world_size // first_lw):
+        pg = dist.new_group(ranks=list(range(node * first_lw, (node + 1) * first_lw)))
         if node == my_node:
             my_group = pg
-    _LOCAL_GROUP_CACHE = (world_pg, world_size, local_world, my_group, local_rank)
-    return my_group, local_rank, local_world
+    decision = (my_group, rank % first_lw, first_lw)
+    _LOCAL_GROUP_CACHE = (world_pg, world_size, decision)
+    return decision
 
 
 class ExperimentOptimizer(MuonAdamW):
@@ -73,6 +98,100 @@ class ExperimentOptimizer(MuonAdamW):
     def _shard_info(self, world_size):
         return _intra_node_shard_info(world_size)
 
+    def _current_world_size(self):
+        return dist.get_world_size() if (dist.is_available() and dist.is_initialized()) else 1
+
+    def _sharding_layout(self, world_size=None):
+        if world_size is None:
+            world_size = self._current_world_size()
+        shard_group, shard_rank, shard_world = self._shard_info(world_size)
+        intra_node = shard_group is not None
+        return dict(
+            intra_node=intra_node,
+            shard_world=shard_world,
+            shard_rank=shard_rank,
+            replicated_adamw_max_bytes=_REPLICATED_ADAMW_MAX_BYTES if intra_node else 0,
+        )
+
+    def _adamw_replicated(self, p, shard_world, intra_node, max_bytes):
+        return (
+            shard_world == 1
+            or p.numel() < 1024
+            or p.shape[0] % shard_world != 0
+            or (intra_node and p.numel() * p.element_size() <= max_bytes)
+        )
+
+    def _validate_state_shapes(self, state_dict, layout):
+        saved_state = state_dict.get("state", {})
+        saved_groups = state_dict.get("param_groups", [])
+        if not saved_state or len(saved_groups) != len(self.param_groups):
+            return
+        shard_world = layout["shard_world"]
+        intra_node = layout["intra_node"]
+        max_bytes = layout["replicated_adamw_max_bytes"]
+        for group, saved_group in zip(self.param_groups, saved_groups):
+            params = group["params"]
+            saved_pids = saved_group.get("params", [])
+            if len(params) != len(saved_pids):
+                continue
+            kind = group.get("kind")
+            if kind == "adamw":
+                for p, pid in zip(params, saved_pids):
+                    st = saved_state.get(pid)
+                    if not st:
+                        continue
+                    replicated = self._adamw_replicated(p, shard_world, intra_node, max_bytes)
+                    expected = tuple(p.shape) if replicated else (p.shape[0] // shard_world, *p.shape[1:])
+                    for key in ("exp_avg", "exp_avg_sq"):
+                        tensor = st.get(key)
+                        if torch.is_tensor(tensor) and tuple(tensor.shape) != expected:
+                            raise ValueError(
+                                f"optimizer checkpoint AdamW {key} shape {tuple(tensor.shape)} differs from "
+                                f"expected {expected} for current sharding layout {layout}"
+                            )
+            elif kind == "muon" and params:
+                st = saved_state.get(saved_pids[0])
+                if not st:
+                    continue
+                p0 = params[0]
+                shape = p0.shape
+                chunk_size = math.ceil(len(params) / shard_world)
+                expected_m = (chunk_size, *shape)
+                expected_v = (chunk_size, shape[-2], 1) if shape[-2] >= shape[-1] else (chunk_size, 1, shape[-1])
+                for key, expected in (("momentum_buffer", expected_m), ("second_momentum_buffer", expected_v)):
+                    tensor = st.get(key)
+                    if torch.is_tensor(tensor) and tuple(tensor.shape) != expected:
+                        raise ValueError(
+                            f"optimizer checkpoint Muon {key} shape {tuple(tensor.shape)} differs from "
+                            f"expected {expected} for current sharding layout {layout}"
+                        )
+
+    def state_dict(self):
+        sd = super().state_dict()
+        layout = self._sharding_layout()
+        # Keep default world-sharded (single-GPU / single-node) checkpoints schema-identical
+        # to upstream MuonAdamW, and record layout metadata whenever intra-node sharding is active.
+        if layout["intra_node"]:
+            sd["sharding_layout"] = layout
+        return sd
+
+    def load_state_dict(self, state_dict):
+        current = self._sharding_layout()
+        saved_layout = state_dict.get("sharding_layout")
+        if saved_layout is not None:
+            if saved_layout != current:
+                raise ValueError(
+                    f"optimizer checkpoint sharding layout {saved_layout} differs from current layout {current}"
+                )
+        elif current["intra_node"]:
+            raise ValueError(
+                f"optimizer checkpoint uses default world sharding, which differs from current "
+                f"intra-node sharding layout {current}"
+            )
+        self._validate_state_shapes(state_dict, current)
+        clean = {k: v for k, v in state_dict.items() if k != "sharding_layout"} if "sharding_layout" in state_dict else state_dict
+        return super().load_state_dict(clean)
+
     # DDP performs reduction before clipping. Preserve nanochat's state sharding
     # and parameter gathers, without a second gradient reduction.
     def _reduce_adamw(self, group, world_size):
@@ -82,8 +201,7 @@ class ExperimentOptimizer(MuonAdamW):
         for p in group['params']:
             if p.grad is None:
                 raise RuntimeError('missing gradient in the fixed training graph')
-            replicated = (shard_world == 1 or p.numel() < 1024 or p.shape[0] % shard_world != 0
-                          or (replicate_intra_node and p.numel() * p.element_size() <= _REPLICATED_ADAMW_MAX_BYTES))
+            replicated = self._adamw_replicated(p, shard_world, replicate_intra_node, _REPLICATED_ADAMW_MAX_BYTES)
             size = p.shape[0] // shard_world if not replicated else 0
             grad = p.grad if replicated else p.grad[shard_rank*size:(shard_rank+1)*size].contiguous()
             infos[p] = dict(future=None, grad_slice=grad, is_small=replicated)

@@ -9,40 +9,176 @@ from nexttransformer.training import sharded
 from nexttransformer.training.sharded import ExperimentOptimizer, _intra_node_shard_info
 
 
+def _mock_all_gather(entries):
+    def _fn(out, obj, group=None):
+        out[:] = list(entries)
+    return _fn
+
+
 def test_intra_node_shard_info_fallbacks(monkeypatch):
     # Without process group initialized -> (None, 0, 1)
     monkeypatch.setattr(dist, "is_initialized", lambda: False)
     assert _intra_node_shard_info(32) == (None, 0, 1)
 
-    # Gloo backend -> falls back to default world group
+    # Gloo backend -> falls back to default world group and caches decision
+    monkeypatch.setattr(sharded, "_LOCAL_GROUP_CACHE", None)
+    monkeypatch.setattr(dist, "group", SimpleNamespace(WORLD=object()))
     monkeypatch.setattr(dist, "is_initialized", lambda: True)
     monkeypatch.setattr(dist, "get_rank", lambda: 5)
     monkeypatch.setattr(dist, "get_backend", lambda: "gloo")
     assert _intra_node_shard_info(16) == (None, 5, 16)
 
     # Single-node NCCL (local_world == world_size) -> default world group
+    monkeypatch.setattr(sharded, "_LOCAL_GROUP_CACHE", None)
+    monkeypatch.setattr(dist, "group", SimpleNamespace(WORLD=object()))
     monkeypatch.setattr(dist, "get_backend", lambda: "nccl")
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
     monkeypatch.setenv("LOCAL_RANK", "5")
+    monkeypatch.setattr(dist, "all_gather_object", _mock_all_gather([(8, r) for r in range(8)]))
     assert _intra_node_shard_info(8) == (None, 5, 8)
 
     # Multi-node NCCL (world=32, local_world=8) -> creates 4 intra-node subgroups and caches them
     created = []
+    gather_calls = []
     world_sentinel = object()
     monkeypatch.setattr(sharded, "_LOCAL_GROUP_CACHE", None)
     monkeypatch.setattr(dist, "group", SimpleNamespace(WORLD=world_sentinel))
     monkeypatch.setattr(dist, "get_rank", lambda: 11)
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
     monkeypatch.setenv("LOCAL_RANK", "3")
+    monkeypatch.setattr(
+        dist,
+        "all_gather_object",
+        lambda out, obj, group=None: (gather_calls.append(obj), out.__setitem__(slice(None), [(8, r % 8) for r in range(32)])),
+    )
     monkeypatch.setattr(dist, "new_group", lambda ranks: created.append(list(ranks)) or f"pg_{ranks[0]}")
 
     pg, srank, sworld = _intra_node_shard_info(32)
     assert (pg, srank, sworld) == ("pg_8", 3, 8)
     assert created == [list(range(0, 8)), list(range(8, 16)), list(range(16, 24)), list(range(24, 32))]
+    assert len(gather_calls) == 1
 
-    # Second call hits cache without recreating groups
+    # Second call hits cache without repeating all_gather or recreating groups
     assert _intra_node_shard_info(32) == ("pg_8", 3, 8)
     assert len(created) == 4
+    assert len(gather_calls) == 1
+
+
+def test_intra_node_shard_info_interleaved_local_ranks_consensus_fallback(monkeypatch):
+    """Every rank (including ranks 0 and 7 whose local check would pass) must fall back together."""
+    interleaved = [(4, lr) for lr in (0, 0, 1, 1, 2, 2, 3, 3)]
+    monkeypatch.setattr(dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(dist, "get_backend", lambda: "nccl")
+
+    for rank, (lw, lr) in enumerate(interleaved):
+        created = []
+        gather_calls = []
+        monkeypatch.setattr(sharded, "_LOCAL_GROUP_CACHE", None)
+        monkeypatch.setattr(dist, "group", SimpleNamespace(WORLD=object()))
+        monkeypatch.setattr(dist, "get_rank", lambda r=rank: r)
+        monkeypatch.setenv("LOCAL_WORLD_SIZE", str(lw))
+        monkeypatch.setenv("LOCAL_RANK", str(lr))
+        monkeypatch.setattr(
+            dist,
+            "all_gather_object",
+            lambda out, obj, group=None: (gather_calls.append(obj), out.__setitem__(slice(None), list(interleaved))),
+        )
+        monkeypatch.setattr(dist, "new_group", lambda ranks: created.append(list(ranks)))
+
+        assert _intra_node_shard_info(8) == (None, rank, 8)
+        assert created == []
+        assert len(gather_calls) == 1
+        # Fallback decision is cached too, so subsequent calls do not re-run the collective.
+        assert _intra_node_shard_info(8) == (None, rank, 8)
+        assert len(gather_calls) == 1
+
+
+def test_intra_node_shard_info_inconsistent_local_world_consensus_fallback(monkeypatch):
+    """Mismatched LOCAL_WORLD_SIZE across ranks forces all ranks onto the WORLD fallback."""
+    entries = [(4, 0), (4, 1), (4, 2), (4, 3), (8, 4), (8, 5), (8, 6), (8, 7)]
+    monkeypatch.setattr(dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(dist, "get_backend", lambda: "nccl")
+
+    for rank, (lw, lr) in enumerate(entries):
+        created = []
+        monkeypatch.setattr(sharded, "_LOCAL_GROUP_CACHE", None)
+        monkeypatch.setattr(dist, "group", SimpleNamespace(WORLD=object()))
+        monkeypatch.setattr(dist, "get_rank", lambda r=rank: r)
+        monkeypatch.setenv("LOCAL_WORLD_SIZE", str(lw))
+        monkeypatch.setenv("LOCAL_RANK", str(lr))
+        monkeypatch.setattr(dist, "all_gather_object", _mock_all_gather(entries))
+        monkeypatch.setattr(dist, "new_group", lambda ranks: created.append(list(ranks)))
+
+        assert _intra_node_shard_info(8) == (None, rank, 8)
+        assert created == []
+
+
+def test_checkpoint_load_rejects_mismatched_sharding_layout_same_world(monkeypatch):
+    """Same world_size with changed subgroup layout (e.g. 2x4 -> 1x8 or 1x8 -> 2x4) fails fast on load."""
+    def make_opt(shard_info_tuple):
+        p_adam = torch.nn.Parameter(torch.randn(128, 64))
+        p_muon = [torch.nn.Parameter(torch.randn(8, 8)) for _ in range(5)]
+        groups = [
+            dict(kind="adamw", params=[p_adam], lr=0.01, betas=(0.8, 0.995), eps=1e-10, weight_decay=0.01),
+            dict(kind="muon", params=p_muon, lr=0.02, momentum=0.95, ns_steps=5, beta2=0.9, weight_decay=0.0),
+        ]
+        opt = ExperimentOptimizer(groups)
+        monkeypatch.setattr(opt, "_current_world_size", lambda: 8)
+        monkeypatch.setattr(opt, "_shard_info", lambda ws: shard_info_tuple)
+        return opt, p_adam, p_muon
+
+    # Simulate one step saved on 2x4 (intra-node subgroup of 4 -> AdamW replicated [128, 64], Muon chunk_size=2).
+    opt_2x4, p_adam_2x4, p_muon_2x4 = make_opt(("pg_0", 0, 4))
+    opt_2x4.state[p_adam_2x4] = dict(
+        step=1, exp_avg=torch.zeros(128, 64), exp_avg_sq=torch.zeros(128, 64)
+    )
+    opt_2x4.state[p_muon_2x4[0]] = dict(
+        momentum_buffer=torch.zeros(2, 8, 8), second_momentum_buffer=torch.zeros(2, 8, 1)
+    )
+    sd_2x4 = opt_2x4.state_dict()
+    assert sd_2x4["sharding_layout"] == dict(
+        intra_node=True, shard_world=4, shard_rank=0, replicated_adamw_max_bytes=sharded._REPLICATED_ADAMW_MAX_BYTES
+    )
+
+    # Restoring with the same 2x4 layout succeeds and preserves state shapes.
+    opt_2x4_resume, p_adam_r, p_muon_r = make_opt(("pg_0", 0, 4))
+    opt_2x4_resume.load_state_dict(sd_2x4)
+    assert opt_2x4_resume.state[p_adam_r]["exp_avg"].shape == (128, 64)
+    assert opt_2x4_resume.state[p_muon_r[0]]["momentum_buffer"].shape == (2, 8, 8)
+    # Caller's state_dict was not mutated.
+    assert "sharding_layout" in sd_2x4
+
+    # Restoring the same-world 2x4 checkpoint on 1x8 (default WORLD) raises ValueError before mutating state.
+    opt_1x8, p_adam_1x8, _ = make_opt((None, 0, 8))
+    with pytest.raises(ValueError, match="sharding layout"):
+        opt_1x8.load_state_dict(sd_2x4)
+    assert opt_1x8.state == {}
+
+    # Restoring on 4x2 (intra-node subgroup of 2) also raises ValueError.
+    opt_4x2, _, _ = make_opt(("pg_0", 0, 2))
+    with pytest.raises(ValueError, match="sharding layout"):
+        opt_4x2.load_state_dict(sd_2x4)
+
+    # Reverse direction: 1x8 checkpoint omits sharding_layout (upstream-compatible schema), and 2x4 rejects it.
+    opt_1x8.state[p_adam_1x8] = dict(step=1, exp_avg=torch.zeros(16, 64), exp_avg_sq=torch.zeros(16, 64))
+    sd_1x8 = opt_1x8.state_dict()
+    assert "sharding_layout" not in sd_1x8
+    with pytest.raises(ValueError, match="sharding layout"):
+        opt_2x4_resume.load_state_dict(sd_1x8)
+
+    # Even without sharding_layout metadata (e.g. a legacy checkpoint), shape mismatches fail fast on load.
+    legacy_bad = {k: v for k, v in sd_2x4.items() if k != "sharding_layout"}
+    opt_1x8_fresh, _, _ = make_opt((None, 0, 8))
+    with pytest.raises(ValueError, match="AdamW exp_avg shape"):
+        opt_1x8_fresh.load_state_dict(legacy_bad)
+
+    # Legacy Muon chunk_size mismatch (2 vs 1) also fails fast on load.
+    legacy_muon_bad = {
+        "param_groups": sd_2x4["param_groups"],
+        "state": {1: sd_2x4["state"][1]},
+    }
+    with pytest.raises(ValueError, match="Muon momentum_buffer shape"):
+        opt_1x8_fresh.load_state_dict(legacy_muon_bad)
 
 
 def test_reduce_muon_slices_owned_and_checks_missing_grad(monkeypatch):

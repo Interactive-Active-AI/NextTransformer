@@ -356,8 +356,7 @@ def main(argv=None):
         if world <= 1:
             return model
         ddp = DDP(model, device_ids=[device.index] if device.type == "cuda" else None,
-                  broadcast_buffers=False, gradient_as_bucket_view=True,
-                  bucket_cap_mb=90 if device.type == "cuda" else 25)
+                  broadcast_buffers=False, gradient_as_bucket_view=True)
         if device.type == "cuda":
             def _avg_hook(_state, bucket):
                 fut = dist.all_reduce(bucket.buffer(), op=dist.ReduceOp.AVG, async_op=True).get_future()
