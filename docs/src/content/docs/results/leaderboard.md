@@ -53,6 +53,7 @@ ordered by CORE. Arena entries (auto-research) rank on CORE only; their validati
 | [Universal Transformer · ACT](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/ut_act.json) | looped | 0.6894 | +0.0222 | 30.07 | -3.03 | 4.660 |
 | [Hybrid DeltaNet + MHA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/deltanet_hybrid.json) | hybrid | 0.6731 | +0.0059 | 29.90 | -3.19 | 4.675 |
 | [Qwen Sparse Attention · QSA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/qsa.json) | sparse | 0.6708 | +0.0036 | 29.82 | -3.27 | 4.628 |
+| [Lightning Attention · Lightning](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/lightning.json) | linear | 0.6750 | +0.0078 | 29.81 | -3.29 | 4.648 |
 | [RetNet · Retention](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/retnet.json) | linear | 0.6825 | +0.0153 | 29.36 | -3.73 | 4.630 |
 | [Circle Loop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/circle.json) | looped | 0.6912 | +0.0240 | 28.97 | -4.12 | 4.977¹ |
 | [DeltaNet](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/deltanet.json) | linear | 0.6787 | +0.0115 | 28.34 | -4.76 | 4.685² |

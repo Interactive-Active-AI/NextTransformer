@@ -2,7 +2,6 @@
  "id": "lightning",
  "name": "Lightning Attention · Lightning",
  "family": "linear",
- "status": "pending",
  "tagline": "Softmax-free linear attention tiled into a within-block and a between-block part.",
  "description": "The softmax-free linear attention of MiniMax-01 (NormAttention linearized to O = Norm(Q (K^T V))), divided exactly as the paper does: a within-block left product [(Q_t K_t^T) ⊙ M ⊙ D] V_t and a between-block right product (Q_t ⊙ d_q) (KV) over a running KV state (Algorithm 1), with the released model's per-head decay D[t,u] = exp(-s_h (t-u)). Q and K are RMS-normalized per head with RoPE and a 1/√d Q scale; the attention output is RMS-normalized over the full width before a SiLU output gate, and the KV state accumulates in FP32, as in the released MiniMax-01 code. The MiniMax hybrid ratio and MoE FFN are not reproduced.",
  "paperTitle": "MiniMax-01: Scaling Foundation Models with Lightning Attention",
@@ -12,7 +11,7 @@
   "Per-head decay (slope_rate): KV ← exp(-s_h B) KV + (K_t ⊙ d_k)^T V_t, O_inter = (Q_t ⊙ d_q) (KV), decay exp(-s_h (t-u)) per pair; FP32 KV accumulation",
   "RMS-normalized Q/K with RoPE and 1/√d Q scale; RMS-normalized attention output and a SiLU output gate"
  ],
- "limitations": "The pure Lightning Attention channel mixer, not the MiniMax-01 hybrid ratio (one softmax block every eight) or its MoE FFN. RoPE is applied to the full head dimension (the paper uses half). No formal run: the cost proof passes the theoretical preflight, but the 49B-token protocol run has not been performed. Single-seed 2K-context results do not establish statistical superiority.",
+ "limitations": "The pure Lightning Attention channel mixer, not the MiniMax-01 hybrid ratio (one softmax block every eight) or its MoE FFN. RoPE is applied to the full head dimension (the paper uses half). The completed 49.152B-token formal run lands in the normal linear-family range, below the strongest linear entries. Single-seed 2K-context results do not establish statistical superiority.",
  "diagram": "state",
  "blocks": 23,
  "ffn": 6144,
