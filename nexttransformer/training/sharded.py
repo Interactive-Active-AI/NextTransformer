@@ -75,6 +75,22 @@ def _intra_node_shard_info(world_size):
     return decision
 
 
+def _muon_chunk_sizes(num_params, world_size, shard_world):
+    """Return `(chunk_size, world_chunk)` for a Muon parameter group.
+
+    When intra-node sharding is active (`shard_world < world_size`), round `chunk_size` up to a
+    multiple of `world_chunk = ceil(num_params / world_size)` so every rank's ownership splits
+    into the exact same `(B, M, N)` sub-batches that upstream `1 x world_size` sharding passes
+    to `muon_step_fused` (preserving bitwise-identical Polar Express / Inductor kernels).
+    """
+    world_chunk = math.ceil(num_params / world_size)
+    if shard_world == world_size:
+        return world_chunk, world_chunk
+    raw_chunk = math.ceil(num_params / shard_world)
+    chunk_size = math.ceil(raw_chunk / world_chunk) * world_chunk
+    return chunk_size, world_chunk
+
+
 class ExperimentOptimizer(MuonAdamW):
     def step(self):
         # The extra conditioner/halter AdamW tensors add a finite set of shapes
@@ -108,6 +124,7 @@ class ExperimentOptimizer(MuonAdamW):
         intra_node = shard_group is not None
         return dict(
             intra_node=intra_node,
+            world_size=world_size,
             shard_world=shard_world,
             shard_rank=shard_rank,
             replicated_adamw_max_bytes=_REPLICATED_ADAMW_MAX_BYTES if intra_node else 0,
@@ -155,7 +172,7 @@ class ExperimentOptimizer(MuonAdamW):
                     continue
                 p0 = params[0]
                 shape = p0.shape
-                chunk_size = math.ceil(len(params) / shard_world)
+                chunk_size, _ = _muon_chunk_sizes(len(params), layout["world_size"], shard_world)
                 expected_m = (chunk_size, *shape)
                 expected_v = (chunk_size, shape[-2], 1) if shape[-2] >= shape[-1] else (chunk_size, 1, shape[-1])
                 for key, expected in (("momentum_buffer", expected_m), ("second_momentum_buffer", expected_v)):
@@ -254,7 +271,7 @@ class ExperimentOptimizer(MuonAdamW):
             return super()._reduce_muon(group, world_size)
         shard_group, shard_rank, shard_world = self._shard_info(world_size)
         params = group['params']
-        chunk_size = math.ceil(len(params) / shard_world)
+        chunk_size, world_chunk = _muon_chunk_sizes(len(params), world_size, shard_world)
         start_idx = shard_rank * chunk_size
         owned = params[start_idx:start_idx + chunk_size]
         for param in owned:
@@ -266,6 +283,7 @@ class ExperimentOptimizer(MuonAdamW):
             grad_chunk=grad_chunk,
             stacked_grads=None,
             chunk_size=chunk_size,
+            world_chunk=world_chunk,
             shard_group=shard_group,
             shard_rank=shard_rank,
             shard_world=shard_world,
@@ -304,12 +322,15 @@ class ExperimentOptimizer(MuonAdamW):
             self._muon_beta2_t.fill_(group["beta2"])
             self._muon_lr_t.fill_(group["lr"] * max(1.0, shape[-2] / shape[-1])**0.5)
             self._muon_wd_t.fill_(group["weight_decay"])
-            muon_step_fused(
-                grad_chunk, stacked_owned,
-                state["momentum_buffer"][:num_owned], state["second_momentum_buffer"][:num_owned],
-                self._muon_momentum_t, self._muon_lr_t, self._muon_wd_t, self._muon_beta2_t,
-                group["ns_steps"], red_dim,
-            )
+            sub_chunk = info.get("world_chunk", num_owned) if shard_group is not None else num_owned
+            for off in range(0, num_owned, sub_chunk):
+                end = min(off + sub_chunk, num_owned)
+                muon_step_fused(
+                    grad_chunk[off:end], stacked_owned[off:end],
+                    state["momentum_buffer"][off:end], state["second_momentum_buffer"][off:end],
+                    self._muon_momentum_t, self._muon_lr_t, self._muon_wd_t, self._muon_beta2_t,
+                    group["ns_steps"], red_dim,
+                )
 
         if num_owned == chunk_size:
             updated_params = stacked_owned

@@ -137,7 +137,8 @@ def test_checkpoint_load_rejects_mismatched_sharding_layout_same_world(monkeypat
     )
     sd_2x4 = opt_2x4.state_dict()
     assert sd_2x4["sharding_layout"] == dict(
-        intra_node=True, shard_world=4, shard_rank=0, replicated_adamw_max_bytes=sharded._REPLICATED_ADAMW_MAX_BYTES
+        intra_node=True, world_size=8, shard_world=4, shard_rank=0,
+        replicated_adamw_max_bytes=sharded._REPLICATED_ADAMW_MAX_BYTES,
     )
 
     # Restoring with the same 2x4 layout succeeds and preserves state shapes.
@@ -179,6 +180,37 @@ def test_checkpoint_load_rejects_mismatched_sharding_layout_same_world(monkeypat
     }
     with pytest.raises(ValueError, match="Muon momentum_buffer shape"):
         opt_1x8_fresh.load_state_dict(legacy_muon_bad)
+
+
+def test_compute_muon_aligns_subbatches_to_world_chunk(monkeypatch):
+    """Intra-node Muon splits owned params into exact upstream world_chunk sub-batches."""
+    class FakeWork:
+        def get_future(self):
+            return self
+
+        def wait(self):
+            pass
+
+    monkeypatch.setattr(dist, "all_gather_into_tensor", lambda *args, **kwargs: FakeWork())
+
+    for n_params, world_size, shard_world, rank_to_expected in [
+        (23, 32, 8, {0: [1, 1, 1], 7: [1, 1]}),
+        (92, 32, 8, {0: [3, 3, 3, 3], 7: [3, 3, 2]}),
+        (10, 8, 4, {0: [2, 2], 2: [2], 3: []}),
+    ]:
+        params = [torch.nn.Parameter(torch.randn(8, 8)) for _ in range(n_params)]
+        for i, p in enumerate(params):
+            p.grad = torch.full_like(p, float(i + 1))
+        group = dict(kind="muon", params=params, lr=0.02, momentum=0.95, ns_steps=5, beta2=0.9, weight_decay=0.0)
+        for srank, expected_batches in rank_to_expected.items():
+            opt = ExperimentOptimizer([group])
+            monkeypatch.setattr(opt, "_shard_info", lambda ws, sr=srank, sw=shard_world: ("pg_0", sr, sw))
+            seen = []
+            monkeypatch.setattr(sharded, "muon_step_fused", lambda g, p, m, v, *a: seen.append(g.shape[0]))
+            info = opt._reduce_muon(group, world_size)
+            gathers = []
+            opt._compute_muon(group, info, gathers, srank)
+            assert seen == expected_batches, (n_params, world_size, shard_world, srank, seen, expected_batches)
 
 
 def test_reduce_muon_slices_owned_and_checks_missing_grad(monkeypatch):
