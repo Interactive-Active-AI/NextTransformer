@@ -12,7 +12,7 @@ Test plugins in [`tests/moe_plugins/`](../../tests/moe_plugins) show a router an
 ## 240 TPP residual comparison (`d768-240tpp` and `d1024-240tpp`)
 
 The [d768-240tpp](../configs/d768-240tpp/) and [d1024-240tpp](../configs/d1024-240tpp/) configurations share the
-same attention, experts and routing within each track. The four plugins each carry four residual streams, and
+same attention, experts and routing within each track. The five plugins each carry four residual streams, and
 each plugin's declaration links to the paper and fixes its options.
 
 | Method | Residual computation | `d768-240tpp` FLOPs/tok vs baseline | `d1024-240tpp` FLOPs/tok vs baseline |
@@ -22,6 +22,7 @@ each plugin's declaration links to the paper and fixes its options.
 | [mHC](mhc/) | Constrained mixing with 20 Sinkhorn iterations per sublayer. | +0.9129% | +0.9253% |
 | [SimpleHC](simplehc/) | One group's read and write gates are computed at block entry for its two sublayers. | +0.3148% | +0.3191% |
 | [iHC](ihc/) | Each sublayer reads and writes four streams with scalar gates and identity residual transport. A learned read merges the final streams. | +0.2931% | +0.2944% |
+| [MoRE](more/) | Channel-grouped multi-stream read and write gates (`G=64, r=8` on `d768-240tpp`; `G=16, r=8` on `d1024-240tpp`) with centered static group biases and a low-rank dynamic offset on top of iHC. | +0.8558% | +0.8247% |
 
 The [d768-240tpp](../evidence/costs/d768-240tpp/) and [d1024-240tpp](../evidence/costs/d1024-240tpp/) cost
 records contain each measured configuration and its source hash.

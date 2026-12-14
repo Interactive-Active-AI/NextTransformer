@@ -111,3 +111,34 @@ test('the four hybrid methods rank once each with their shared-width calibration
     assert.equal(rows[0].val.toFixed(4), val);
   }
 });
+
+test('MoRE ranks on both 240 TPP tracks with its audited configurations', () => {
+  const files = sample();
+  for (const [trackName, expectedGroups, core, val] of [
+    [small, 64, '25.12', '0.7611'],
+    [large, 16, '35.99', '0.6902'],
+  ]) {
+    const cfgFile = path('configs', trackName, 'more');
+    const cfg = files.configs[cfgFile] = read(cfgFile);
+    const cost = cfg.calibration.cost_record;
+    files.costs[cost] = read(cost);
+    const resFile = path('results', trackName, 'more');
+    const rec = files.results[resFile] = read(resFile);
+    files.audits[rec.audit] = read(rec.audit);
+    assert.equal(cfg.model.options.groups, expectedGroups);
+    assert.equal((rec.final.moe_core * 100).toFixed(2), core);
+    assert.equal(rec.final.val_macro_bpb.toFixed(4), val);
+  }
+  const tracks = buildMoeTracks(files);
+  for (const [trackName, core, val] of [[small, '25.12', '0.7611'], [large, '35.99', '0.6902']]) {
+    const track = tracks.find(t => t.id === trackName);
+    const entries = leaderboardEntries(track.runs, 'core', 'final', undefined, undefined, {
+      finalStep: track.updates, separateFinalEvaluation: true,
+    });
+    const row = entries.find(e => e.run.methodId === 'moe/' + trackName + '/more');
+    assert.ok(row);
+    assert.equal(row.run.name, 'MoRE');
+    assert.equal((row.core * 100).toFixed(2), core);
+    assert.equal(row.val.toFixed(4), val);
+  }
+});

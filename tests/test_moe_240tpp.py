@@ -51,6 +51,7 @@ def test_240tpp_config_is_admitted(track_name, method):
     ("mhc", "attn_connection.projection"),
     ("simplehc", "gates.projection"),
     ("ihc", "attn_mapping.projection"),
+    ("more", "attn_mapping.correction.v_read"),
 ])
 def test_residual_plugins_train(track_name, method, parameter):
     config = plugins.config_for(method, track_name, debug=True)
