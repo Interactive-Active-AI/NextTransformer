@@ -5,8 +5,8 @@ description: Common training recipe, T3 and T4 size rules, cost accounting and f
 
 The public design is `nextt-scale-2k-v1`. Width is always 64 times executed depth `L`; attention head dimension is 128.
 
-- **T3 (`1.0 × 10²⁰` theoretical training FLOPs per cell)**: four executed depths (`16, 20, 28, 32`) across four families (16 planned runs). Dense, Hybrid KDA–DSA and Looped R4 are complete; Vanilla MoE is pending `#68`.
-- **T4 (`2.30 × 10²⁰` theoretical training FLOPs per cell, 2.3× T3)**: three executed depths (`20, 28, 36`) across four families (12 planned runs) to bracket the shifted optimum and refine the joint fit across two compute tiers. Dense, Hybrid KDA–DSA and Looped R4 are open now; Vanilla MoE T4 unlocks once `#68` merges. If an upper boundary (such as Dense `L36`) keeps declining at T4, `L40` can be added as an optional +4 boundary extension.
+- **T3** ran at `1.0 × 10²⁰` theoretical training FLOPs per cell. All four families have published results at depths `16, 20, 28, 32`, for a total of 16 cells.
+- **T4** uses `2.30 × 10²⁰` theoretical training FLOPs per cell (2.3× T3). All four families are open at depths `20, 28, 36`. These 12 planned runs bracket the shifted optimum and refine the joint fit across the two compute tiers. If validation BPB is still declining at the upper boundary (such as Dense `L36`), `L40` can be added as an optional +4 boundary extension.
 
 | Setting | T3 / T4 shared specification |
 |---|---|

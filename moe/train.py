@@ -205,6 +205,12 @@ def formal_checks(config, calibration, manifest_digest, args, world, track):
     record = json.loads((REPO / calibration["cost_record"]).read_text())
     if record["source"]["sha256"] != compute.source_digest(config.method)["sha256"]:
         raise ValueError("the cost record no longer matches the method's source files; recalibrate")
+    from moe.plugins import model_class
+    if hasattr(model_class(config.method), "measure_cost"):
+        if record.get("formula") != "moe-active-causal-edges-v1" or record.get("model_hash") != config.fingerprint:
+            raise ValueError("selective-depth training needs its matching active-edge cost proof")
+        if abs(record["minimum_flops_per_token"] / compute.anchor(config.track) - 1) > PROTOCOL.preflight_tolerance:
+            raise ValueError("the minimum selective-depth cost is outside the admission window")
     if record["torch"] != torch.__version__.split("+")[0]:
         raise ValueError(f"formal runs use the audited PyTorch build {record['torch']}")
     if abs(record["flops_per_token"] / compute.anchor(config.track) - 1) > PROTOCOL.preflight_tolerance:
@@ -254,6 +260,10 @@ def main(argv=None):
     flops_per_token = record["flops_per_token"] if record else compute.analytic(config)["total"]
 
     model = build_model(config, device)
+    dynamic_cost = hasattr(model, "cumulative_flops")
+    if dynamic_cost and not record:
+        record = model.measure_cost(config, tokens=4, seed=0)
+        flops_per_token = record["flops_per_token"]
     model = shard(model, device)
     opt = optimizer(model, track)
     rows = Rows(directory(args.resources) / "train.bin", config.sequence_len)
@@ -315,8 +325,11 @@ def main(argv=None):
         if (step + 1) % CHECKPOINT_EVERY == 0 or (step + 1) in eval_steps:
             save(model, opt, step + 1, args.output)
         consumed = (step + 1) * tokens_per_update
-        run.write("ledger.json", dict(updates=step + 1, input_tokens=consumed, flops_per_token=flops_per_token,
-                                      charged_flops=consumed * flops_per_token,
+        charged = model.cumulative_flops(consumed, record) if dynamic_cost else consumed * flops_per_token
+        if dynamic_cost:
+            flops_per_token = charged / consumed
+        run.write("ledger.json", dict(updates=step + 1, input_tokens=consumed, flops_per_token=charged / consumed,
+                                      charged_flops=charged,
                                       anchor_flops=anchor * consumed if anchor else None))
     if window:
         steady = sorted(window)[len(window) // 10: len(window) - len(window) // 10] or window
@@ -363,6 +376,9 @@ def update(model, opt, rows, step, multiplier, rank, world, rows_per_update, mic
         objective.backward()
         total += loss.detach() / accumulation
     balance_routers(model, world)
+    if hasattr(model, "finish_compute_update"):
+        model.finish_compute_update(world)
+    # Marin clips nothing; the norm is only logged (max_norm=inf leaves gradients unchanged)
     norm = torch.nn.utils.clip_grad_norm_(model.parameters(), float("inf"))
     opt.step()
     opt.zero_grad(set_to_none=True)

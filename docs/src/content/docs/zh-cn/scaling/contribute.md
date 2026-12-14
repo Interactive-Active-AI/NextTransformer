@@ -7,12 +7,12 @@ description: 选择计划点、核对实现与成本，并提交可复核的记�
 
 ## 四个家族的参考代码与开放状态
 
-[网站的 Contribute 入口](../../../../#contribute)列出当前所有仍开放的 T3 与 T4 配置，附带参考代码、配置文件路径、成本证明和协作 issue。已发布结果的配置自动关闭；已有协作 issue 的配置表示已被认领；Vanilla MoE 的 T4 单元需待 `#68` 合并后开放认领。Dense、Hybrid KDA–DSA 与 Looped R4 的 T3 正式运行已将训练与评测链路完整验证，这三个家族的 T4 开放单元均已附带现成配置与成本证明。
+[网站的 Contribute 入口](../../../../#contribute)列出 T4 单元的训练配置、成本证明和协作 issue。认领前请先查看是否已有协作 issue。已发布结果的单元会从列表中移除。
 
 | 家族 | 可复用的代码与配置 | 当前 T3 与 T4 状态 |
 | --- | --- | --- |
 | Vanilla Dense | [全注意力骨干](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/models/backbone.py) · [T4 配置（`t4_dense_l*.json`）](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/configs/scaling) | T3 四点已全部发布。**T4 已开放**（`dense-T4-L20`、`L28`、`L36`），直接复用 `nexttransformer.scaling.train`。 |
-| Vanilla MoE | [`RoutedFFN`](../../../../#contribute?cell=moe-T3-L20) · [Megatron-Core](https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/transformer/moe/moe_layer.py) · [T4 成本证明](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/evidence/costs/scaling-t4-experts-20261208) | T3 在 `#68` 推进中；**T4 单元（`moe-T4-L20`、`L28`、`L36`）**已完成预算核算与成本证明，待 `#68` 合并后开放认领。 |
+| Vanilla MoE | [T4 L20 配置](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/configs/scaling/t4_moe_l20.json) · [`train_moe`](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/scaling/train_moe.py) · [Megatron-Core](https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/transformer/moe/moe_layer.py) · [T4 成本证明](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/evidence/costs/scaling-t4-experts-20261208) | T3 四个深度的结果已在 [PR #116](https://github.com/Interactive-Active-AI/NextTransformer/pull/116) 发布。**T4 已开放认领**，三个单元为 `moe-T4-L20`、`moe-T4-L28`、`moe-T4-L36`。 |
 | Hybrid（以 KDA–DSA 为例） | [`KdaDsaGroup`](../../../../#contribute?cell=kda-dsa-T4-L20) · [T4 配置（`t4_kda_dsa_l*.json`）](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/configs/scaling) · [T4 成本证明](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/evidence/costs/scaling-t4-experts-20261208) | T3 四点已全部发布。**T4 已开放**（`kda-dsa-T4-L20`、`L28`、`L36`），含 burn-in 与稀疏两阶段算子级成本证明，直接复用 `nexttransformer.scaling.expert_train`。 |
 | Looped | [T4 R4 配置](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/configs/scaling/looped_r4_t4) · [T4 启动脚本](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/launch/scaling/looped_r4_t4.sh) · [专家并行训练器](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/scaling/train_moe.py) | T3 四个主尺度 R4 与两组对照均已发布（[#99](https://github.com/Interactive-Active-AI/NextTransformer/issues/99)）。**T4 已开放**（`looped-T4-L20` 对应 `l20-shell`、`L28`、`L36`，另附可选对照）。 |
 

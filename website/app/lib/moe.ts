@@ -7,13 +7,14 @@ export type MoeConfig = {
   track: {name: string; width: number; rows_per_update: number; updates: number; core_steps: number[]};
   track_hash: string;
   model_hash: string;
-  model: {method: string; track: string; layers: number; routed_experts: number; top_k: number; options: Record<string, number>};
+  model: {method: string; track: string; layers: number; routed_experts: number; top_k: number;
+    expert_width: number; shared_expert_width: number; options: Record<string, number>};
   calibration: {status: string; cost_record: string};
 };
 type Parameters = {total: number; active: number; active_non_embedding: number};
 export type MoeCost = {
   admitted: boolean; method: string; track: string; model_hash: string;
-  parameters: Parameters; flops_per_token: number; formula: string;
+  parameters: Parameters; flops_per_token: number; formula: string; reaudit_of?: string;
 };
 export type MoeAudit = {
   passed: boolean; method: string; track: string; protocol_hash: string; track_hash: string;
@@ -55,10 +56,12 @@ export function buildMoeTracks(files: MoeFiles): MoeTrack[] {
   for (const [configPath, config] of Object.entries(files.configs)) {
     const track = config.track.name, key = config.model.method;
     const suffix = track + '/' + key + '.json';
-    const cost = files.costs['moe/evidence/costs/' + suffix];
+    const publishedCost = 'moe/evidence/costs/' + suffix;
+    const costPath = config.calibration.cost_record;
+    const cost = files.costs[costPath];
     if (configPath !== 'moe/configs/' + suffix || config.model.track !== track ||
         config.calibration.status !== 'admitted' || !cost?.admitted ||
-        config.calibration.cost_record !== 'moe/evidence/costs/' + suffix ||
+        (costPath !== publishedCost && cost.reaudit_of !== publishedCost) ||
         cost.track !== track || cost.method !== key || cost.model_hash !== config.model_hash) continue;
 
     const plugin = files.plugins['moe/methods/' + key + '/method.json'];
@@ -75,9 +78,9 @@ export function buildMoeTracks(files: MoeFiles): MoeTrack[] {
         record.tokens === tokens && audit.input_tokens === tokens && audit.updates === updates &&
         Number.isFinite(record.final?.moe_core) && Number.isFinite(record.final?.val_macro_bpb)) {
       model.record = record;
-      model.name = record.name;
+      model.name = names[key] ?? record.name;
       model.run = {
-        id: model.id, methodId: model.id, name: record.name, cohort: track, status: 'finished', complete: true,
+        id: model.id, methodId: model.id, name: model.name, cohort: track, status: 'finished', complete: true,
         step: updates, source: recordPath, url: recordPath, protocol: record.protocol, proof: {total_steps: updates},
         trainingCompute: computeFromSummary(
           {training_flops_estimate: record.training_flops, input_tokens: record.tokens},

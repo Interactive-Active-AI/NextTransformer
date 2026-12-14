@@ -16,8 +16,8 @@ NextTransformer's [240 TPP budgets](PROTOCOL.md#240-tpp-comparison) keep these s
 
 | Admitted configurations | Updates | Input tokens |
 |---|---:|---:|
-| [d768 baseline, HC, mHC, SimpleHC and iHC](configs/d768-240tpp/) | 53,686 | 14,073,462,784 |
-| [d1024 baseline, HC, mHC, SimpleHC and iHC](configs/d1024-240tpp/) | 64,973 | 34,064,564,224 |
+| [d768 baseline, HC, mHC, SimpleHC, iHC and MoRE](configs/d768-240tpp/) | 53,686 | 14,073,462,784 |
+| [d1024 baseline, HC, mHC, SimpleHC, iHC and MoRE](configs/d1024-240tpp/) | 64,973 | 34,064,564,224 |
 
 The headline benchmark is **MoE-CORE**: a precision-weighted centered accuracy score over **11 final tasks** across four capability clusters (**STEM**, **Knowledge**, **General**, **Long-context**; priors `0.25 / 0.35 / 0.30 / 0.10` dampened by cluster precision $\mathrm{SE}_d^{-1/2}$ to effective weights `21.1% / 42.7% / 31.1% / 5.1%`), paired with a fast **6-task scheduled subset** at intermediate checkpoints and four unscored diagnostic probes (`RULER MK-NIAH-2 @ 4K`, `RULER S-NIAH-1 @ 8K`, `FDA Doc-F1`, `WinoGrande`).
 - **STEM (4):** MMLU-STEM (18 subjects, 5-shot cloze), ARC-E, ARC-C, SciQ.
@@ -81,7 +81,7 @@ A prepared d1024-240tpp stream also covers d768-240tpp. Rows overlap by one toke
 needs at least one more token than the training budget.
 
 ```bash
-# Choose d768-240tpp or d1024-240tpp with baseline, hc, mhc, simplehc or ihc.
+# Choose d768-240tpp or d1024-240tpp with baseline, hc, mhc, simplehc, ihc or more.
 track=d768-240tpp
 method=baseline
 python -m moe.data prepare --root "$RESOURCES" --track "$track"
@@ -117,7 +117,9 @@ The flow is the dense track's ([plugins](../docs/src/content/docs/guides/plugins
 1. **Propose** it in an issue, then add a plugin `moe/methods/<name>/` with `method.json` and hooks (`router`,
    `ffn`, `mixer`, `block`, `model`, `init`, `check`; see [plugins.py](plugins.py)). Do not edit shared files
    (`moe/model.py`, `moe/train.py`, `moe/data.py`, `moe/compute.py`, `moe/evaluation/`, `moe/spec.py`).
-2. **Calibrate** on each track you enter. The method must land within 1% of the anchor:
+2. **Calibrate** on each track you enter. Choose the adjustment you expect will best preserve the method's performance
+   within the 1% FLOPs per token tolerance. [Calibration guidance](PROTOCOL.md#calibration)
+
    ```bash
    python -m moe.compute calibrate --method <name> --track d768 --track d1024
    ```
@@ -149,10 +151,10 @@ The flow is the dense track's ([plugins](../docs/src/content/docs/guides/plugins
 - CPU tests: `tests/test_moe_track.py` and `tests/test_moe_240tpp.py`.
 - Validated on one 8-device node (141 GiB, torch 2.9.1+cu128): equivalence of FlexAttention vs SDPA, grouped GEMM vs
   the loop and CUDA vs CPU; a 40-update run with a resume; and the full evaluation (short tasks, RULER, FDA, SWDE).
-- Baseline configurations are admitted on all four tracks. Four residual plugins (HC, mHC, SimpleHC and iHC) are admitted on both d768-240tpp and d1024-240tpp.
+- Baseline configurations are admitted on all four tracks. Five residual plugins (HC, mHC, SimpleHC, iHC and MoRE) are admitted on both d768-240tpp and d1024-240tpp.
 - Measured baseline throughput, 8 devices: **d768 686k tokens/s (MFU 8.1%, 1.8 h)** and **d1024 536k tokens/s
   (MFU 11.5%, 4.4 h)**, both at micro-batch 8. Details in `references.json`.
-- **Published runs.** MoE Baseline, HC, mHC, SimpleHC and iHC have formal results at both 240 TPP budgets.
+- **Published runs.** MoE Baseline, HC, mHC, SimpleHC, iHC and MoRE have formal results at both 240 TPP budgets.
   Compare the [d768](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) and
   [d1024](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) leaderboards, or
   inspect the [exported results](results/) and [run audits](evidence/audits/).

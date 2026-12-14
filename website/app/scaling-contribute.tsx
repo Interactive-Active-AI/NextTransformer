@@ -31,8 +31,8 @@ const resourcesByTier: Record<Tier, Record<string, { next: string; links: [strin
       links: [['T4 manifest', 'configs/scaling/t4.json'], ['Dense scaling trainer', 'nexttransformer/scaling/train.py'], ['T4 Dense L20 config', 'configs/scaling/t4_dense_l20.json'], ['T4 Dense L36 config', 'configs/scaling/t4_dense_l36.json']],
     },
     moe: {
-      next: 'T4 Vanilla MoE specifications are published in t4.json; claiming opens once the T3 Vanilla MoE results and trainer (#68) merge.',
-      links: [['T4 manifest', 'configs/scaling/t4.json'], ['T3 Vanilla MoE · #68', 'https://github.com/Interactive-Active-AI/NextTransformer/issues/68']],
+      next: 'Claim the selected depth and run its pinned Vanilla MoE configuration with the expert-parallel trainer.',
+      links: [['Expert-parallel trainer', 'nexttransformer/scaling/train_moe.py']],
     },
     'kda-dsa': {
       next: 'Run the pinned T4 KDA–DSA configuration backed by the two-stage T4 operator cost proofs and export the completed record.',
@@ -55,7 +55,7 @@ const allEntries: Entry[] = [
 export default function ScalingContribute({ initialCell }: { initialCell: string | null }) {
   const openT3 = openCells(publishedT3, t3);
   const claimableT4 = claimableCells(publishedT4, t4);
-  const blockedT4 = openCells(publishedT4, t4).filter(c => !claimableT4.some(x => x.id === c.id));
+  const openT4 = openCells(publishedT4, t4);
   const defaultId = allEntries.find(e => e.cell.id === initialCell)?.cell.id
     ?? claimableT4[0]?.id ?? openT3[0]?.id ?? t3.cells[0].id;
   const [id, setId] = useState(defaultId);
@@ -64,8 +64,13 @@ export default function ScalingContribute({ initialCell }: { initialCell: string
   const publishedMap = tier === 'T4' ? publishedT4 : publishedT3;
   const published = publishedMap.get(id);
   const family = spec.families.find(f => f.id === cell.family)!;
-  const blocked = !published && Boolean(family.claimBlockedBy);
+  const blocked = published ? undefined : family.claimBlockedBy;
   const material = resourcesByTier[tier][cell.family];
+  const links = tier === 'T4' && cell.family === 'moe' ? [
+    [`L${cell.layers} training config`, `configs/scaling/t4_moe_l${cell.layers}.json`],
+    ['Cost proof', `evidence/costs/scaling-t4-experts-20261208/${cell.id}.json`],
+    ...material.links,
+  ] : material.links;
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     if (initialCell) {
@@ -78,31 +83,29 @@ export default function ScalingContribute({ initialCell }: { initialCell: string
   const existing = REPO_URL + '/issues?q=' + encodeURIComponent('is:issue is:open "' + id + '"');
   return <section ref={section} className="ts-join" aria-labelledby="ts-join-title">
     <div className="ts-section-heading"><div><h2 id="ts-join-title">Contribute to 2K scaling (T3 &amp; T4)</h2>
-      <p>Choose an open T3 or T4 configuration to find its reference code and contribution form. A published cell closes to new runs; {openT3.length} of {t3.cells.length} T3 cells and {claimableT4.length} of {t4.cells.length} T4 cells are open to claim ({blockedT4.length} T4 Vanilla MoE cells await #68).</p></div>
+      <p>{openT3.length} of {t3.cells.length} T3 cells and {claimableT4.length} of {t4.cells.length} T4 cells are open to claim. Select a cell to see its training resources and coordination issue form.</p></div>
       <a href="#scaling">View study <ArrowUpRight size={14}/></a></div>
     <label className="ts-join-select">Scaling configuration
       <select value={id} onChange={e=>setId(e.target.value)}>
         {published&&<option value={id}>{id} · published</option>}
         {t3.families.map(f=>{const cells=openT3.filter(c=>c.family===f.id);return cells.length?<optgroup key={'T3-'+f.id} label={'T3 · '+f.name}>{cells.map(c=><option key={c.id} value={c.id}>{c.id}</option>)}</optgroup>:null})}
         {t4.families.map(f=>{
-          const open=claimableT4.filter(c=>c.family===f.id);
-          const waiting=blockedT4.filter(c=>c.family===f.id);
-          if (!open.length && !waiting.length) return null;
-          const label = waiting.length ? `T4 · ${f.name} (awaiting ${f.claimBlockedBy})` : `T4 · ${f.name}`;
+          const cells = openT4.filter(c => c.family === f.id);
+          if (!cells.length) return null;
+          const label = f.claimBlockedBy ? `T4 · ${f.name} (awaiting ${f.claimBlockedBy})` : `T4 · ${f.name}`;
           return <optgroup key={'T4-'+f.id} label={label}>
-            {open.map(c=><option key={c.id} value={c.id}>{c.id}</option>)}
-            {waiting.map(c=><option key={c.id} value={c.id}>{c.id} · awaiting {f.claimBlockedBy}</option>)}
+            {cells.map(c=><option key={c.id} value={c.id}>{c.id}</option>)}
           </optgroup>;
         })}
       </select></label>
-    <div aria-live="polite"><p><strong>{published ? 'Result published. This cell is closed to new runs.' : blocked ? `Awaiting T3 Vanilla MoE (${family.claimBlockedBy}) before claiming opens.` : 'Open to claim.'}</strong>{' '}
+    <div aria-live="polite"><p><strong>{published ? 'Result published. This cell is closed to new runs.' : blocked ? `Claims open after ${blocked} is resolved.` : 'Open to claim.'}</strong>{' '}
       {published ? <a href={REPO_FILE+'results/scaling/runs/'+published.id+'.json'} target="_blank" rel="noreferrer">View the published record</a> : material.next}</p>
-      <div className="ts-reference-links" aria-label="Reference code">{material.links.map(([name,path])=><a key={path} href={path === example || path.startsWith('https://') ? path : REPO_FILE + path} download={path === example ? 'reference_blocks.py' : undefined} target="_blank" rel="noreferrer">{name} <ArrowUpRight size={12}/></a>)}</div>
+      <div className="ts-reference-links" aria-label="Reference code">{links.map(([name,path])=><a key={path} href={path === example || path.startsWith('https://') ? path : REPO_FILE + path} download={path === example ? 'reference_blocks.py' : undefined} target="_blank" rel="noreferrer">{name} <ArrowUpRight size={12}/></a>)}</div>
     </div>
     <div className="ts-join-actions">{published
       ? <span>Select an open configuration above to claim one.</span>
       : blocked
-        ? <a className="primary small" href={REPO_URL+'/issues/68'} target="_blank" rel="noreferrer">Track T3 Vanilla MoE (#68) <ArrowUpRight size={14}/></a>
+        ? <a className="primary small" href={REPO_URL+'/issues/'+blocked.slice(1)} target="_blank" rel="noreferrer">Track {blocked} <ArrowUpRight size={14}/></a>
         : <a className="primary small" href={issue.href} target="_blank" rel="noreferrer">Open a {tier} issue <ArrowUpRight size={14}/></a>}
       <a href={existing} target="_blank" rel="noreferrer">Find existing work</a>
       <a href={docs('scaling/contribute/')}>Scaling guide <BookOpen size={14}/></a></div>

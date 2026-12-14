@@ -24,6 +24,9 @@ def evaluate(model, val_dir, token_bytes, device, *, rows_per_source=PROTOCOL.va
     token_bytes = token_bytes.to(device)
     was_training = model.training
     model.eval()
+    visits = getattr(model, "eval_visits", None)
+    if visits is not None:
+        visits.zero_()
     per_source = {}
     try:
         for source in VALIDATION_SOURCES:
@@ -50,4 +53,9 @@ def evaluate(model, val_dir, token_bytes, device, *, rows_per_source=PROTOCOL.va
             per_source[source] = dict(rows=count, bpb=(sums[0] / (math.log(2) * sums[2])).item())
     finally:
         model.train(was_training)
-    return dict(sources=per_source, macro_bpb=sum(v["bpb"] for v in per_source.values()) / len(per_source))
+    result = dict(sources=per_source, macro_bpb=sum(v["bpb"] for v in per_source.values()) / len(per_source))
+    if visits is not None:
+        if world > 1:
+            dist.all_reduce(visits)
+        result["recursion_token_counts"] = visits.tolist()
+    return result

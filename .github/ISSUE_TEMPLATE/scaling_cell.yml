@@ -11,7 +11,7 @@ body:
     id: cell
     attributes:
       label: Cell ID
-      placeholder: dense-T4-L20, kda-dsa-T4-L28, or moe-T3-L20
+      placeholder: dense-T4-L20, kda-dsa-T4-L28, or moe-T4-L36
     validations:
       required: true
   - type: dropdown

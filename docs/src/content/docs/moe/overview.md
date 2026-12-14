@@ -16,7 +16,7 @@ schedule, quantile-balanced routing, context, batch and updates.
 
 The [240 TPP comparison](../protocol/#240-tpp-comparison) runs these backbones for longer. Both the d768
 track (14,073,462,784 input tokens) and the d1024 track (34,064,564,224 input tokens) admit baseline, HC, mHC,
-SimpleHC and iHC, keeping the global batch of their May reference tracks.
+SimpleHC, iHC and MoRE, keeping the global batch of their May reference tracks.
 
 - **Data.** Dolma 3 HQ (300B tokens, shuffled and cleaned), tokenized with the dolma2 tokenizer. Shards are read in a
   fixed order.

@@ -1,4 +1,5 @@
 """Validation tests for the T4 (2.30e20 FLOPs) manifest, configs, cost proofs and launcher."""
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -30,9 +31,7 @@ def test_t4_manifest_structure_and_gating():
 
     families = {f["id"]: f for f in MANIFEST["families"]}
     assert set(families) == {"dense", "moe", "kda-dsa", "looped"}
-    assert families["moe"]["claimBlockedBy"] == "#68"
-    for fid in ("dense", "kda-dsa", "looped"):
-        assert "claimBlockedBy" not in families[fid]
+    assert all("claimBlockedBy" not in family for family in families.values())
     assert families["looped"]["recipe"]["loops"] == 4
     assert families["looped"]["recipe"]["coreInput"] == "prelude"
     assert families["looped"]["recipe"]["shellRule"] == "4 + core x 4 + 4"
@@ -51,6 +50,19 @@ def test_t4_dense_configs_match_manifest_and_flops(depth):
     per_token = theoretical_training_flops(mc)
     assert round(T4_FLOPS / (per_token * tc.global_batch_tokens)) == tc.steps
     assert abs(per_token * tc.total_tokens - T4_FLOPS) / T4_FLOPS < 1e-4
+
+
+@pytest.mark.parametrize("depth", [20, 28, 36])
+def test_t4_moe_configs_match_manifest_proof_and_t3_training_recipe(depth):
+    cell_id = f"moe-T4-L{depth}"
+    config_dir = REPO / "configs/scaling"
+    model, train = load_moe_config(config_dir / f"t4_moe_l{depth}.json")
+    _, t3_train = load_moe_config(config_dir / "t3_moe_l20.json")
+    proof = json.loads((T4_PROOF_DIR / f"{cell_id}.json").read_text())
+
+    assert model == load_t3_recipe(cell_id)
+    assert train == replace(t3_train, total_tokens=proof["plan"]["tokens"])
+    assert train.steps == proof["plan"]["updates"]
 
 
 @pytest.mark.parametrize("depth", [20, 28, 36])

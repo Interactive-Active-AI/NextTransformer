@@ -20,6 +20,6 @@ Use the [observatory](https://interactive-active-ai.github.io/NextTransformer/#s
 
 ## Research sequence
 
-T3 samples the first size curve (Dense, Hybrid KDA–DSA and Looped R4 complete; Vanilla MoE pending #68). **T4 (`2.30 × 10²⁰` FLOPs) is now open** for Vanilla Dense, Hybrid KDA–DSA and Looped R4 (with Vanilla MoE T4 unlocking once #68 merges) to refine the joint fit across two compute tiers. T5 (`1.06 × 10²¹` FLOPs) checks preregistered predictions using all T3 and T4 endpoints. After scoring T5, freeze the final forecasts for all four families together and evaluate them independently at C200.
+All 16 T3 results are published, with four depths per family. **T4 is open for all four families.** Each family tests three depths at `2.30 × 10²⁰` FLOPs per run to refine the joint fit across the two compute tiers. T5 (`1.06 × 10²¹` FLOPs) checks preregistered predictions using all T3 and T4 endpoints. After scoring T5, freeze the final forecasts for all four families together and evaluate them independently at C200.
 
 The historical [4K Dense run](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/scaling/runs/dense_200b.json) supplies a compute reference. Its quality scores and the 49B leaderboard remain outside the 2K fit. See the [protocol](../protocol/) and [contribution guide](../contribute/).

@@ -1,0 +1,27 @@
+{
+  "name": "more",
+  "title": "Multi-channel Residual Enrichment",
+  "paper": {
+    "title": "On the Design of Enriching Residuals",
+    "url": "https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/"
+  },
+  "options": {
+    "streams": 4,
+    "gate_init": 0.01,
+    "init_std": 0.006,
+    "gate_eps": 1e-06,
+    "groups": 16,
+    "rank": 8,
+    "u_adam": 1,
+    "norm_z": 0,
+    "u_init_std": 0.006,
+    "group_gate_init": 0.01,
+    "group_head": 1
+  },
+  "debug_options": {
+    "streams": 2,
+    "groups": 4,
+    "rank": 4
+  },
+  "calibrate": "expert_width"
+}

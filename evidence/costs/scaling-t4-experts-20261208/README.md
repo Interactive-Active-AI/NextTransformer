@@ -2,7 +2,9 @@
 
 Cost proofs of the nine T4 cells of Vanilla MoE, Hybrid (KDA–DSA) and Looped (R4), written by
 `nexttransformer/scaling/expert_cost.py` from the models in `nexttransformer/scaling/expert_model.py`
-against `configs/scaling/t4.json`. `summary.json` collects the budgets; each `<cell>.json` holds the
+against the [T4 manifest used for the audit](https://github.com/Interactive-Active-AI/NextTransformer/blob/b566bf0307feb7726f6c34318782a4d52086f530/configs/scaling/t4.json).
+The `manifest_sha256` in each proof identifies that version. The subsequent release of Vanilla MoE
+for claims changed only the claim status in the manifest. `summary.json` collects the budgets; each `<cell>.json` holds the
 full operator record.
 
 ## What is counted
