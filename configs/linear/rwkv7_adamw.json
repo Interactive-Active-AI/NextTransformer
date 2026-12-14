@@ -97,11 +97,11 @@
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
     "method_source_hash": "f82051f94f02c28bacc41ec31b6868f181f9434c5322ea183ebe86a28244ed1f",
-    "torch": "2.9.1",
+    "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
     "flops_per_token": 4674632310.925583,
     "relative_error": 0.0004781239359592515,
     "cumulative_run_audit": "not_run",
-    "cost_record": "../../evidence/costs/rwkv7-adamw-20261210/rwkv7_adamw.json"
+    "cost_record": "../../evidence/costs/rwkv7-adamw-20261214/rwkv7_adamw.json"
   }
 }
