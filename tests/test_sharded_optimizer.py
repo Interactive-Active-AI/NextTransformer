@@ -173,10 +173,13 @@ def test_checkpoint_load_rejects_mismatched_sharding_layout_same_world(monkeypat
     with pytest.raises(ValueError, match="AdamW exp_avg shape"):
         opt_1x8_fresh.load_state_dict(legacy_bad)
 
-    # Legacy Muon chunk_size mismatch (2 vs 1) also fails fast on load.
+    # Legacy Muon chunk_size mismatch (2 vs 1) with valid AdamW state also fails fast on load.
     legacy_muon_bad = {
         "param_groups": sd_2x4["param_groups"],
-        "state": {1: sd_2x4["state"][1]},
+        "state": {
+            0: {"step": 1, "exp_avg": torch.zeros(16, 64), "exp_avg_sq": torch.zeros(16, 64)},
+            1: sd_2x4["state"][1],
+        },
     }
     with pytest.raises(ValueError, match="Muon momentum_buffer shape"):
         opt_1x8_fresh.load_state_dict(legacy_muon_bad)
@@ -319,3 +322,175 @@ def test_experiment_optimizer_single_gpu_matches_muon_adamw_bitwise():
         opt_cand.step()
     for pr, pc in zip(p_ref, p_cand):
         assert torch.equal(pr, pc)
+
+
+def test_init_resolves_layout_once_so_state_dict_is_local(monkeypatch):
+    """ExperimentOptimizer.__init__ caches the subgroup decision so state_dict/load_state_dict do no collective."""
+    gather_calls = []
+    world_sentinel = object()
+    monkeypatch.setattr(sharded, "_LOCAL_GROUP_CACHE", None)
+    monkeypatch.setattr(dist, "group", SimpleNamespace(WORLD=world_sentinel))
+    monkeypatch.setattr(dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(dist, "get_world_size", lambda: 8)
+    monkeypatch.setattr(dist, "get_rank", lambda: 2)
+    monkeypatch.setattr(dist, "get_backend", lambda: "nccl")
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "4")
+    monkeypatch.setenv("LOCAL_RANK", "2")
+    monkeypatch.setattr(
+        dist,
+        "all_gather_object",
+        lambda out, obj, group=None: (
+            gather_calls.append(obj),
+            out.__setitem__(slice(None), [(4, r % 4) for r in range(8)]),
+        ),
+    )
+    monkeypatch.setattr(dist, "new_group", lambda ranks: f"pg_{ranks[0]}")
+
+    p = torch.nn.Parameter(torch.randn(16, 16))
+    group = dict(kind="adamw", params=[p], lr=0.01, betas=(0.8, 0.995), eps=1e-10, weight_decay=0.0)
+    opt = ExperimentOptimizer([group])
+    assert len(gather_calls) == 1
+
+    # Fail if state_dict() or load_state_dict() ever attempts a collective again.
+    monkeypatch.setattr(
+        dist, "all_gather_object",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("unexpected collective in state_dict/load_state_dict")),
+    )
+    sd = opt.state_dict()
+    assert sd["sharding_layout"]["shard_world"] == 4
+    opt.load_state_dict(sd)
+
+
+def test_checkpoint_load_rejects_incomplete_or_malformed_state(monkeypatch):
+    """Missing moment keys, non-tensors, mismatched group metadata, and orphan state PIDs fail fast."""
+    p_adam = torch.nn.Parameter(torch.randn(128, 64))
+    p_muon = [torch.nn.Parameter(torch.randn(8, 8)) for _ in range(4)]
+    groups = [
+        dict(kind="adamw", params=[p_adam], parameter_names=["wte"], lr=0.01, betas=(0.8, 0.995), eps=1e-10, weight_decay=0.0),
+        dict(kind="muon", params=p_muon, parameter_names=[f"m{i}" for i in range(4)], lr=0.02, momentum=0.95, ns_steps=5, beta2=0.9, weight_decay=0.0),
+    ]
+    opt = ExperimentOptimizer(groups)
+    monkeypatch.setattr(opt, "_current_world_size", lambda: 1)
+    monkeypatch.setattr(opt, "_shard_info", lambda ws: (None, 0, 1))
+    opt.state[p_adam] = dict(step=1, exp_avg=torch.zeros(128, 64), exp_avg_sq=torch.zeros(128, 64))
+    opt.state[p_muon[0]] = dict(momentum_buffer=torch.zeros(4, 8, 8), second_momentum_buffer=torch.zeros(4, 8, 1))
+    valid_sd = opt.state_dict()
+
+    def fresh_opt():
+        o = ExperimentOptimizer(groups)
+        monkeypatch.setattr(o, "_current_world_size", lambda: 1)
+        monkeypatch.setattr(o, "_shard_info", lambda ws: (None, 0, 1))
+        return o
+
+    # Missing Muon second_momentum_buffer must fail instead of silently re-initializing to zero.
+    missing_v = {
+        "param_groups": valid_sd["param_groups"],
+        "state": {0: valid_sd["state"][0], 1: {"momentum_buffer": torch.zeros(4, 8, 8)}},
+    }
+    with pytest.raises(ValueError, match="second_momentum_buffer"):
+        fresh_opt().load_state_dict(missing_v)
+
+    # Missing AdamW exp_avg_sq or non-tensor value must fail.
+    missing_sq = {
+        "param_groups": valid_sd["param_groups"],
+        "state": {0: {"step": 1, "exp_avg": torch.zeros(128, 64), "exp_avg_sq": "not-a-tensor"}, 1: valid_sd["state"][1]},
+    }
+    with pytest.raises(ValueError, match="exp_avg_sq"):
+        fresh_opt().load_state_dict(missing_sq)
+
+    # Missing or invalid AdamW step must fail before load.
+    for bad_step_st in [
+        {"exp_avg": torch.zeros(128, 64), "exp_avg_sq": torch.zeros(128, 64)},
+        {"step": True, "exp_avg": torch.zeros(128, 64), "exp_avg_sq": torch.zeros(128, 64)},
+        {"step": -1, "exp_avg": torch.zeros(128, 64), "exp_avg_sq": torch.zeros(128, 64)},
+    ]:
+        with pytest.raises(ValueError, match="AdamW step"):
+            fresh_opt().load_state_dict({"param_groups": valid_sd["param_groups"], "state": {0: bad_step_st, 1: valid_sd["state"][1]}})
+
+    # Partial PID omission (missing Muon PID or missing AdamW PID) and extra orphan PID mixed with valid state must fail.
+    with pytest.raises(ValueError, match="state PIDs do not match"):
+        fresh_opt().load_state_dict({"param_groups": valid_sd["param_groups"], "state": {0: valid_sd["state"][0]}})
+    with pytest.raises(ValueError, match="state PIDs do not match"):
+        fresh_opt().load_state_dict({"param_groups": valid_sd["param_groups"], "state": {1: valid_sd["state"][1]}})
+    with pytest.raises(ValueError, match="state PIDs do not match"):
+        fresh_opt().load_state_dict({"param_groups": valid_sd["param_groups"], "state": {0: valid_sd["state"][0], 1: valid_sd["state"][1], 999: {"step": 1}}})
+
+    # Mismatched or omitted parameter_names, omitted/wrong kind, flipped expert flag, and duplicate PIDs must fail.
+    bad_names = {
+        "param_groups": [dict(valid_sd["param_groups"][0], parameter_names=["lm_head"]), valid_sd["param_groups"][1]],
+        "state": valid_sd["state"],
+    }
+    with pytest.raises(ValueError, match="parameter_names"):
+        fresh_opt().load_state_dict(bad_names)
+
+    missing_names = {
+        "param_groups": [{k: v for k, v in valid_sd["param_groups"][0].items() if k != "parameter_names"}, valid_sd["param_groups"][1]],
+        "state": valid_sd["state"],
+    }
+    with pytest.raises(ValueError, match="parameter_names"):
+        fresh_opt().load_state_dict(missing_names)
+
+    bad_kind = {
+        "param_groups": [dict(valid_sd["param_groups"][0], kind="muon"), valid_sd["param_groups"][1]],
+        "state": valid_sd["state"],
+    }
+    with pytest.raises(ValueError, match="kind"):
+        fresh_opt().load_state_dict(bad_kind)
+
+    missing_kind = {
+        "param_groups": [{k: v for k, v in valid_sd["param_groups"][0].items() if k != "kind"}, valid_sd["param_groups"][1]],
+        "state": valid_sd["state"],
+    }
+    with pytest.raises(ValueError, match="kind"):
+        fresh_opt().load_state_dict(missing_kind)
+
+    bad_expert = {
+        "param_groups": [valid_sd["param_groups"][0], dict(valid_sd["param_groups"][1], expert=True)],
+        "state": valid_sd["state"],
+    }
+    with pytest.raises(ValueError, match="expert flag"):
+        fresh_opt().load_state_dict(bad_expert)
+
+    dup_pids = {
+        "param_groups": [dict(valid_sd["param_groups"][0], params=[0]), dict(valid_sd["param_groups"][1], params=[0, 2, 3, 4])],
+        "state": valid_sd["state"],
+    }
+    with pytest.raises(ValueError, match="duplicate parameter IDs"):
+        fresh_opt().load_state_dict(dup_pids)
+
+    # Non-empty state with bogus PIDs not matching any group must fail.
+    orphan = {"param_groups": valid_sd["param_groups"], "state": {999: {"step": 1}}}
+    with pytest.raises(ValueError, match="do not match"):
+        fresh_opt().load_state_dict(orphan)
+
+
+def test_expert_optimizer_checkpoint_round_trip_and_replica_mismatch(monkeypatch):
+    """ExpertOptimizer 3D expert banks validate against flattened (chunk, m, n) shapes and reject replica mismatches."""
+    from nexttransformer.scaling.expert_optimizer import ExpertOptimizer
+
+    banks = [torch.nn.Parameter(torch.randn(4, 6, 10)) for _ in range(3)]
+    group = dict(kind="muon", expert=True, params=banks, lr=0.02, initial_lr=0.02,
+                 momentum=0.95, ns_steps=5, beta2=0.9, weight_decay=0.1, initial_weight_decay=0.1)
+    opt = ExpertOptimizer([group])
+    for b in banks:
+        b.grad = torch.randn_like(b)
+    opt.step()
+    sd = opt.state_dict()
+    assert sd["state"][0]["momentum_buffer"].shape == (12, 6, 10)
+    assert sd["state"][0]["second_momentum_buffer"].shape == (12, 1, 10)
+
+    # Single-replica round-trip succeeds cleanly.
+    restored = ExpertOptimizer([dict(group, params=[torch.nn.Parameter(b.detach().clone()) for b in banks])])
+    restored.load_state_dict(sd)
+    assert torch.equal(restored.state[restored.param_groups[0]["params"][0]]["momentum_buffer"],
+                       sd["state"][0]["momentum_buffer"])
+
+    # Loading a 1-replica checkpoint (chunk=12) onto a 2-replica ExpertOptimizer (chunk=6) fails fast.
+    fake_rg = object()
+    monkeypatch.setattr(dist, "get_world_size", lambda g=None: 2 if g is fake_rg else 1)
+    monkeypatch.setattr(dist, "get_rank", lambda g=None: 0)
+    opt_2rep = ExpertOptimizer([dict(group, params=[torch.nn.Parameter(b.detach().clone()) for b in banks])],
+                               replica_group=fake_rg)
+    with pytest.raises(ValueError, match="Muon momentum_buffer shape"):
+        opt_2rep.load_state_dict(sd)
+    assert opt_2rep.state == {}

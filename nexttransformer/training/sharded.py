@@ -32,12 +32,7 @@ def _intra_node_shard_info(world_size):
             and _LOCAL_GROUP_CACHE[1] == world_size):
         return _LOCAL_GROUP_CACHE[2]
     rank = dist.get_rank()
-    try:
-        backend = dist.get_backend()
-    except Exception:
-        decision = (None, rank, world_size)
-        _LOCAL_GROUP_CACHE = (world_pg, world_size, decision)
-        return decision
+    backend = dist.get_backend()
     if backend != "nccl":
         decision = (None, rank, world_size)
         _LOCAL_GROUP_CACHE = (world_pg, world_size, decision)
@@ -92,6 +87,13 @@ def _muon_chunk_sizes(num_params, world_size, shard_world):
 
 
 class ExperimentOptimizer(MuonAdamW):
+    def __init__(self, param_groups):
+        super().__init__(param_groups)
+        # Resolve and cache the intra-node subgroup layout collectively during initialization
+        # so later `state_dict()` / `load_state_dict()` calls stay strictly local.
+        if dist.is_available() and dist.is_initialized() and dist.get_world_size() > 1:
+            self._shard_info(dist.get_world_size())
+
     def step(self):
         # The extra conditioner/halter AdamW tensors add a finite set of shapes
         # to upstream's shape-specialized fused kernel. Its default limit of 8
@@ -138,48 +140,106 @@ class ExperimentOptimizer(MuonAdamW):
             or (intra_node and p.numel() * p.element_size() <= max_bytes)
         )
 
+    def _expected_muon_shapes(self, group, layout):
+        p0 = group["params"][0]
+        shape = p0.shape
+        chunk_size, _ = _muon_chunk_sizes(len(group["params"]), layout["world_size"], layout["shard_world"])
+        expected_m = (chunk_size, *shape)
+        expected_v = (chunk_size, shape[-2], 1) if shape[-2] >= shape[-1] else (chunk_size, 1, shape[-1])
+        return expected_m, expected_v
+
     def _validate_state_shapes(self, state_dict, layout):
-        saved_state = state_dict.get("state", {})
-        saved_groups = state_dict.get("param_groups", [])
-        if not saved_state or len(saved_groups) != len(self.param_groups):
-            return
+        saved_state = state_dict.get("state")
+        saved_groups = state_dict.get("param_groups")
+        if not isinstance(saved_state, dict) or not isinstance(saved_groups, list):
+            raise ValueError("optimizer checkpoint must contain dict 'state' and list 'param_groups'")
+        if len(saved_groups) != len(self.param_groups):
+            raise ValueError(
+                f"optimizer checkpoint has {len(saved_groups)} param groups; expected {len(self.param_groups)}"
+            )
         shard_world = layout["shard_world"]
         intra_node = layout["intra_node"]
         max_bytes = layout["replicated_adamw_max_bytes"]
+        all_saved_pids = []
+        expected_state_pids = set()
+        for gi, (group, saved_group) in enumerate(zip(self.param_groups, saved_groups)):
+            params = group["params"]
+            saved_pids = saved_group.get("params") if isinstance(saved_group, dict) else None
+            if not isinstance(saved_pids, (list, tuple)) or len(params) != len(saved_pids):
+                raise ValueError(
+                    f"optimizer checkpoint param group {gi} size differs from current model"
+                )
+            if saved_group.get("kind") != group.get("kind"):
+                raise ValueError(
+                    f"optimizer checkpoint param group {gi} kind {saved_group.get('kind')!r} "
+                    f"differs from expected {group.get('kind')!r}"
+                )
+            if bool(saved_group.get("expert", False)) != bool(group.get("expert", False)):
+                raise ValueError(
+                    f"optimizer checkpoint param group {gi} expert flag {saved_group.get('expert')!r} "
+                    f"differs from expected {group.get('expert')!r}"
+                )
+            if "parameter_names" in group:
+                if ("parameter_names" not in saved_group
+                        or list(saved_group["parameter_names"]) != list(group["parameter_names"])):
+                    raise ValueError(
+                        f"optimizer checkpoint param group {gi} parameter_names differ from current model"
+                    )
+            all_saved_pids.extend(saved_pids)
+            kind = group.get("kind")
+            if kind == "adamw":
+                expected_state_pids.update(saved_pids)
+            elif kind == "muon" and saved_pids:
+                expected_state_pids.add(saved_pids[0])
+        if len(all_saved_pids) != len(set(all_saved_pids)):
+            raise ValueError("optimizer checkpoint contains duplicate parameter IDs across param groups")
+        if not saved_state:
+            return
+        actual_state_pids = set(saved_state.keys())
+        if actual_state_pids != expected_state_pids:
+            missing = sorted(expected_state_pids - actual_state_pids, key=str)
+            extra = sorted(actual_state_pids - expected_state_pids, key=str)
+            raise ValueError(
+                f"optimizer checkpoint state PIDs do not match current parameter groups "
+                f"(missing={missing[:5]}, extra={extra[:5]})"
+            )
         for group, saved_group in zip(self.param_groups, saved_groups):
             params = group["params"]
-            saved_pids = saved_group.get("params", [])
-            if len(params) != len(saved_pids):
-                continue
+            saved_pids = saved_group["params"]
             kind = group.get("kind")
             if kind == "adamw":
                 for p, pid in zip(params, saved_pids):
-                    st = saved_state.get(pid)
-                    if not st:
-                        continue
+                    st = saved_state[pid]
+                    if not isinstance(st, dict):
+                        raise ValueError(f"optimizer checkpoint AdamW state for param {pid} must be a dict")
+                    step_val = st.get("step")
+                    if not isinstance(step_val, int) or isinstance(step_val, bool) or step_val < 0:
+                        raise ValueError(
+                            f"optimizer checkpoint AdamW step for param {pid} must be a non-negative int, "
+                            f"got {step_val!r}"
+                        )
                     replicated = self._adamw_replicated(p, shard_world, intra_node, max_bytes)
                     expected = tuple(p.shape) if replicated else (p.shape[0] // shard_world, *p.shape[1:])
                     for key in ("exp_avg", "exp_avg_sq"):
                         tensor = st.get(key)
-                        if torch.is_tensor(tensor) and tuple(tensor.shape) != expected:
+                        if not torch.is_tensor(tensor) or tuple(tensor.shape) != expected:
+                            actual = tuple(tensor.shape) if torch.is_tensor(tensor) else type(tensor).__name__
                             raise ValueError(
-                                f"optimizer checkpoint AdamW {key} shape {tuple(tensor.shape)} differs from "
+                                f"optimizer checkpoint AdamW {key} shape {actual} differs from "
                                 f"expected {expected} for current sharding layout {layout}"
                             )
             elif kind == "muon" and params:
-                st = saved_state.get(saved_pids[0])
-                if not st:
-                    continue
-                p0 = params[0]
-                shape = p0.shape
-                chunk_size, _ = _muon_chunk_sizes(len(params), layout["world_size"], shard_world)
-                expected_m = (chunk_size, *shape)
-                expected_v = (chunk_size, shape[-2], 1) if shape[-2] >= shape[-1] else (chunk_size, 1, shape[-1])
+                pid0 = saved_pids[0]
+                st = saved_state[pid0]
+                if not isinstance(st, dict):
+                    raise ValueError(f"optimizer checkpoint Muon state for param {pid0} must be a dict")
+                expected_m, expected_v = self._expected_muon_shapes(group, layout)
                 for key, expected in (("momentum_buffer", expected_m), ("second_momentum_buffer", expected_v)):
                     tensor = st.get(key)
-                    if torch.is_tensor(tensor) and tuple(tensor.shape) != expected:
+                    if not torch.is_tensor(tensor) or tuple(tensor.shape) != expected:
+                        actual = tuple(tensor.shape) if torch.is_tensor(tensor) else type(tensor).__name__
                         raise ValueError(
-                            f"optimizer checkpoint Muon {key} shape {tuple(tensor.shape)} differs from "
+                            f"optimizer checkpoint Muon {key} shape {actual} differs from "
                             f"expected {expected} for current sharding layout {layout}"
                         )
 

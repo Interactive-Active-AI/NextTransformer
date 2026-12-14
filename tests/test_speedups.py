@@ -962,3 +962,40 @@ def test_hyper_connection_probes_prewarm_and_oom_fallback(monkeypatch):
         for c, s in zip(caches, saved):
             c.clear()
             c.update(s)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="GradSum backward runs on CUDA")
+def test_grad_sum_double_backward_raises():
+    """Calling backward twice on a shared GradSum raises BEFORE mutating shared.total, even when pending > 0."""
+    from nexttransformer.runtime.speedups.kernels import AddMixNorm, GradSum
+
+    dev = torch.device("cuda")
+    b = torch.tensor(0.3, device=dev, dtype=torch.float32, requires_grad=True)
+    a = torch.tensor(0.7, device=dev, dtype=torch.float32, requires_grad=True)
+    x0 = torch.randn(2, 8, 64, device=dev, dtype=torch.bfloat16, requires_grad=True)
+    u = torch.randn(2, 8, 64, device=dev, dtype=torch.bfloat16, requires_grad=True)
+    d = torch.randn(2, 8, 64, device=dev, dtype=torch.bfloat16, requires_grad=True)
+
+    # Case 1: single forward -> second backward hits pending == 0 and leaves shared.total untouched.
+    shared = GradSum()
+    s, y = AddMixNorm.apply(b, x0, a, u, d, shared)
+    loss = (s.float().sum() + y.float().sum())
+    loss.backward(retain_graph=True)
+    assert shared.pending == 0
+    total_before = shared.total.detach().clone()
+    with pytest.raises(RuntimeError, match="GradSum backward called more times than forward"):
+        loss.backward()
+    assert torch.equal(shared.total.view(torch.uint8), total_before.view(torch.uint8))
+
+    # Case 2: two forwards share one GradSum (pending == 2) -> repeating backward on the same branch raises before mutating.
+    shared2 = GradSum()
+    s1, y1 = AddMixNorm.apply(b, x0, a, u, d, shared2)
+    s2, y2 = AddMixNorm.apply(b, x0, a, u, d, shared2)
+    loss1 = (s1.float().sum() + y1.float().sum())
+    loss1.backward(retain_graph=True)
+    assert shared2.pending == 1
+    total2_before = shared2.total.detach().clone()
+    with pytest.raises(RuntimeError, match="GradSum backward called more times than forward"):
+        loss1.backward()
+    assert shared2.pending == 1
+    assert torch.equal(shared2.total.view(torch.uint8), total2_before.view(torch.uint8))

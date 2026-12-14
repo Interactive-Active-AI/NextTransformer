@@ -66,10 +66,18 @@ def _drain(ready):
 def _shutdown_producer(stop_event, ready, thread_box):
     stop_event.set()
     _drain(ready)
+    try:
+        ready.put_nowait(None)
+    except queue.Full:
+        pass
     thread = thread_box[0]
     if thread is not None and thread.is_alive() and thread is not threading.current_thread():
         thread.join(timeout=10.0)
     _drain(ready)
+    try:
+        ready.put_nowait(None)
+    except queue.Full:
+        pass
 
 
 def _produce(stream, spec, device, ready, stop_event, error_box):
@@ -122,6 +130,8 @@ class PrefetchedStream:
         self._thread_box = [None]
         self._error = [None]
         self._stop = threading.Event()
+        self._closed = False
+        self._in_period = False
         self.ready = queue.Queue(depth)
         self.consumed = _snapshot(stream)
         self._finalizer = weakref.finalize(self, _shutdown_producer, self._stop, self.ready, self._thread_box)
@@ -131,6 +141,24 @@ class PrefetchedStream:
 
     @property
     def error(self): return self._error[0]
+
+    def _check_ready_to_read(self):
+        if self._closed:
+            raise RuntimeError("prefetched stream is closed")
+        if self._error[0] is not None and self.ready.empty():
+            raise RuntimeError("row prefetch failed") from self._error[0]
+        if self._in_period:
+            raise RuntimeError("previous share_batches() period was not exhausted")
+
+    def _get_item(self):
+        item = self.ready.get()
+        if self._closed:
+            raise RuntimeError("prefetched stream is closed")
+        if item is None:
+            if self._error[0] is not None:
+                raise RuntimeError("row prefetch failed") from self._error[0]
+            raise RuntimeError("prefetched stream stopped unexpectedly")
+        return item
 
     def _start(self, spec, device):
         if device.type != "cuda":
@@ -149,35 +177,45 @@ class PrefetchedStream:
             raise RuntimeError("the prefetched stream serves one fixed batch layout")
 
     def batch(self, batch_size, device):
+        self._check_ready_to_read()
         self._start(("batch", batch_size), device)
-        item = self.ready.get()
-        if item is None: raise RuntimeError("row prefetch failed") from self._error[0]
-        x, y, self.consumed = item
+        x, y, self.consumed = self._get_item()
         return x.to(device, non_blocking=True), y.to(device, non_blocking=True)
 
     def share_batches(self, batch, period, share, shares, device):
         own, rest = divmod(period, shares)
         if rest or own % batch:
             raise ValueError("rank share must contain complete batches")
+        self._check_ready_to_read()
         self._start(("share", batch, period, share, shares), device)
-        item = self.ready.get()
-        if item is None:
-            raise RuntimeError("row prefetch failed") from self._error[0]
-        period_batches, end_snapshot = item
+        period_batches, end_snapshot = self._get_item()
+        self._in_period = True
         for x, y, snap in period_batches:
+            if self._closed:
+                raise RuntimeError("prefetched stream is closed")
             self.consumed = snap
             yield x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+            if self._closed:
+                raise RuntimeError("prefetched stream is closed")
         self.consumed = end_snapshot
+        self._in_period = False
 
     def close(self):
+        self._closed = True
         self._finalizer()
+        if self.thread is not None and self.thread.is_alive():
+            raise RuntimeError("prefetch producer thread did not exit within timeout")
 
     def state_dict(self):
+        if self._in_period:
+            raise RuntimeError("cannot snapshot a shared PrefetchedStream mid-period; exhaust share_batches() first")
         state = self.consumed
         return dict(identity=state['identity'], cursor=dict(state['cursor']),
                     buffer=pack_buffer(state['buffer']), rows=state['rows'])
 
     def load_state_dict(self, state):
+        if self._closed:
+            raise RuntimeError("prefetched stream is closed")
         if self.thread is not None: raise RuntimeError("load the stream state before training starts")
         self.stream.load_state_dict(state)
         self.consumed = _snapshot(self.stream)

@@ -361,6 +361,8 @@ class GradSum:
 
 
 def _mix_norm_backward(b, x0, a, x, rstd, shared, gs, gy):
+    if shared is not None and shared.pending <= 0:
+        raise RuntimeError("GradSum backward called more times than forward (retain_graph double-backward is unsupported)")
     x = x.contiguous(); x0 = x0.contiguous()
     n = x.shape[-1]; m = x.numel()//n
     lanes, rounds = _shape(n)
@@ -394,6 +396,7 @@ class MixNorm(torch.autograd.Function):
         n = x.shape[-1]; m = x.numel()//n
         lanes, rounds = _shape(n)
         ctx.shared = shared
+        ctx._grad_sum_consumed = False
         if shared is not None: shared.pending += 1
         s = torch.empty_like(x); y = torch.empty_like(x); rstd = torch.empty(m, device=x.device, dtype=torch.float32)
         _mix_rms_fwd[(triton.cdiv(m, 2),)](a, x, b, x0, s, y, rstd, m, torch.finfo(torch.float32).eps, N=n, L=lanes,
@@ -403,6 +406,10 @@ class MixNorm(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, gs, gy):
+        if ctx.shared is not None:
+            if ctx._grad_sum_consumed or ctx.shared.pending <= 0:
+                raise RuntimeError("GradSum backward called more times than forward (retain_graph double-backward is unsupported)")
+            ctx._grad_sum_consumed = True
         b, x0, a, x, rstd = ctx.saved_tensors
         db, dx0, da, dx = _mix_norm_backward(b, x0, a, x, rstd, ctx.shared, gs, gy)
         return db, dx0, da, dx, None
@@ -415,6 +422,7 @@ class AddMixNorm(torch.autograd.Function):
         n = u.shape[-1]; m = u.numel()//n
         lanes, rounds = _shape(n)
         ctx.shared = shared
+        ctx._grad_sum_consumed = False
         if shared is not None: shared.pending += 1
         x = torch.empty_like(u); s = torch.empty_like(u); y = torch.empty_like(u)
         rstd = torch.empty(m, device=u.device, dtype=torch.float32)
@@ -425,6 +433,10 @@ class AddMixNorm(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, gs, gy):
+        if ctx.shared is not None:
+            if ctx._grad_sum_consumed or ctx.shared.pending <= 0:
+                raise RuntimeError("GradSum backward called more times than forward (retain_graph double-backward is unsupported)")
+            ctx._grad_sum_consumed = True
         b, x0, a, x, rstd = ctx.saved_tensors
         db, dx0, da, dx = _mix_norm_backward(b, x0, a, x, rstd, ctx.shared, gs, gy)
         return db, dx0, da, dx, dx, None

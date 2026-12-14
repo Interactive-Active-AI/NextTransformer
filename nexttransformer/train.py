@@ -276,6 +276,22 @@ def parse(argv=None):
     return args
 
 
+def _wrap_ddp(model, device, world):
+    if world <= 1:
+        return model
+    ddp = DDP(model, device_ids=[device.index] if device.type == "cuda" else None,
+              broadcast_buffers=False, gradient_as_bucket_view=True)
+    # NCCL ReduceOp.AVG scales by a pre-rounded BF16 1/world factor, which is exact for
+    # powers of two (2, 4, 8, 16, 32, ...) but can differ by 1 ULP for non-power-of-two
+    # world sizes compared to PyTorch DDP's higher-precision reciprocal scaling.
+    if device.type == "cuda" and (world & (world - 1)) == 0:
+        def _avg_hook(_state, bucket):
+            fut = dist.all_reduce(bucket.buffer(), op=dist.ReduceOp.AVG, async_op=True).get_future()
+            return fut.then(lambda f: f.value()[0])
+        ddp.register_comm_hook(state=None, hook=_avg_hook)
+    return ddp
+
+
 def main(argv=None):
     args = parse(argv)
     p, train_config = Protocol(), NativeTrainConfig()
@@ -353,16 +369,7 @@ def main(argv=None):
     model.set_training_stage(start_step)
 
     def wrap():
-        if world <= 1:
-            return model
-        ddp = DDP(model, device_ids=[device.index] if device.type == "cuda" else None,
-                  broadcast_buffers=False, gradient_as_bucket_view=True)
-        if device.type == "cuda":
-            def _avg_hook(_state, bucket):
-                fut = dist.all_reduce(bucket.buffer(), op=dist.ReduceOp.AVG, async_op=True).get_future()
-                return fut.then(lambda f: f.value()[0])
-            ddp.register_comm_hook(state=None, hook=_avg_hook)
-        return ddp
+        return _wrap_ddp(model, device, world)
 
     wrapped = wrap()
     optimizer = build_optimizer(model, train_config)
@@ -387,6 +394,8 @@ def main(argv=None):
         if changed: raise ValueError(f"resume software differs from checkpoint: {changed}")
         state, state["software"] = previous, software
         state["mode"] = mode
+        if previous["step"] > 0 and not optimizer.state:
+            raise ValueError("resumed optimizer checkpoint at step > 0 has empty optimizer state")
         if stream.rows*stream_world*config.sequence_len != state["input_tokens"]:
             raise ValueError("checkpoint token count differs from the exact data cursor")
         del saved
@@ -501,8 +510,6 @@ def main(argv=None):
         warm_up()
         gate_built = config.method == "ouro" and state["step"] >= gate_boundary(config)
         window = []
-        opt_start_ev = torch.cuda.Event(enable_timing=True) if device.type == "cuda" else None
-        opt_end_ev = torch.cuda.Event(enable_timing=True) if device.type == "cuda" else None
         gc_was_enabled = gc.isenabled()
         if world > 1 or device.type == "cuda":
             gc.collect()
@@ -540,25 +547,22 @@ def main(argv=None):
                 t = time.perf_counter()
                 if next(batches, None) is not None: raise RuntimeError("micro batches do not cover the stream's rows")
                 data_seconds += time.perf_counter()-t
-                grads = [param.grad for param in model.parameters() if param.grad is not None]
-                grad_norm = torch.nn.utils.get_total_norm(grads, norm_type=2.0, error_if_nonfinite=False)
                 totals_work = dist.all_reduce(totals, async_op=True) if dist.is_initialized() else None
-                if device.type == "cuda":
-                    opt_start_ev.record()
-                    optimizer.step()
-                    opt_end_ev.record()
-                    if totals_work is not None: totals_work.wait()
-                    synchronize(device)
-                    optimizer_seconds = opt_start_ev.elapsed_time(opt_end_ev) / 1000.0
-                else:
-                    optimizer_start = time.perf_counter()
-                    optimizer.step()
-                    optimizer_seconds = time.perf_counter()-optimizer_start
-                    if totals_work is not None: totals_work.wait()
-                lm, aux, tokens = totals.tolist()
-                grad_norm_val = float(grad_norm)
+                try:
+                    grads = [param.grad for param in model.parameters() if param.grad is not None]
+                    grad_norm = torch.nn.utils.get_total_norm(grads, norm_type=2.0, error_if_nonfinite=False)
+                    del grads
+                    grad_norm_val = float(grad_norm)
+                finally:
+                    if totals_work is not None:
+                        totals_work.wait()
                 if not math.isfinite(grad_norm_val):
                     raise RuntimeError("The total norm of order 2.0 for gradients from `parameters` is non-finite, so it cannot be clipped.")
+                optimizer_start = time.perf_counter()
+                optimizer.step()
+                synchronize(device)
+                optimizer_seconds = time.perf_counter()-optimizer_start
+                lm, aux, tokens = totals.tolist()
                 if int(tokens) != step_tokens: raise RuntimeError("training input-token budget drift")
                 cost, _ = stage_cost(proof, config, step)
                 if full_batch: budget.advance(step_tokens, cost)

@@ -247,3 +247,70 @@ sys.exit(0)
     assert r.returncode == 0, f"rc={r.returncode} stdout={r.stdout[-500:]} stderr={r.stderr[-1000:]}"
     assert "CLEAN_OK" in r.stdout
 
+
+def test_prefetched_stream_guards_close_error_and_mid_period(tmp_path):
+    """Reading after close() or repeated error raises immediately; mid-period state_dict/re-entry raises."""
+    _write_shards(tmp_path)
+    tok = _Tokenizer()
+    base = BestFitStream(tmp_path, tok, "train", 0, 1, 16, buffer_size=12, tokenizer_batch_size=5)
+    pref = PrefetchedStream(base, depth=2)
+
+    # 1. Close -> immediate RuntimeError on batch(), share_batches(), and load_state_dict() (no hang on ready.get).
+    pref.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        pref.batch(2, torch.device("cuda", 0))
+    with pytest.raises(RuntimeError, match="closed"):
+        next(pref.share_batches(2, 8, 0, 2, torch.device("cuda", 0)))
+    with pytest.raises(RuntimeError, match="closed"):
+        pref.load_state_dict(base.state_dict())
+
+    # 2. Producer error -> repeated reads fail immediately without blocking on an empty queue.
+    pref2 = PrefetchedStream(BestFitStream(tmp_path, tok, "train", 0, 1, 16, buffer_size=12, tokenizer_batch_size=5), depth=2)
+    pref2._error[0] = ValueError("simulated producer failure")
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="row prefetch failed"):
+            pref2.batch(2, torch.device("cuda", 0))
+    pref2.close()
+
+    # 3. Mid-period abandoned share_batches() -> state_dict() and new reads raise immediately.
+    pref3 = PrefetchedStream(BestFitStream(tmp_path, tok, "train", 0, 1, 16, buffer_size=12, tokenizer_batch_size=5), depth=2)
+    pref3._in_period = True
+    with pytest.raises(RuntimeError, match="mid-period"):
+        pref3.state_dict()
+    with pytest.raises(RuntimeError, match="not exhausted"):
+        next(pref3.share_batches(2, 8, 0, 2, torch.device("cuda", 0)))
+    pref3.close()
+
+
+    # 4. Concurrent close() unblocks a consumer waiting in _get_item() immediately.
+    pref4 = PrefetchedStream(BestFitStream(tmp_path, tok, "train", 0, 1, 16, buffer_size=12, tokenizer_batch_size=5), depth=2)
+    closer = threading.Timer(0.05, pref4.close)
+    closer.start()
+    try:
+        with pytest.raises(RuntimeError, match="closed"):
+            pref4._get_item()
+    finally:
+        closer.join(timeout=2.0)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="PrefetchedStream serves CUDA batches")
+def test_prefetched_stream_real_mid_period_abandon_raises(tmp_path):
+    """Abandoning a real CUDA share_batches() generator mid-period blocks state_dict(), re-entry, and post-close next()."""
+    _write_shards(tmp_path)
+    tok = _Tokenizer()
+    pref = PrefetchedStream(BestFitStream(tmp_path, tok, "train", 0, 1, 16, buffer_size=12, tokenizer_batch_size=5), depth=2)
+    try:
+        gen = pref.share_batches(2, 8, 0, 2, torch.device("cuda", 0))
+        next(gen)  # consumes 1 of 2 batches in the period
+        with pytest.raises(RuntimeError, match="mid-period"):
+            pref.state_dict()
+        with pytest.raises(RuntimeError, match="not exhausted"):
+            next(pref.share_batches(2, 8, 0, 2, torch.device("cuda", 0)))
+        snap_before_close = dict(pref.consumed)
+        pref.close()
+        with pytest.raises(RuntimeError, match="closed"):
+            next(gen)
+        assert pref.consumed == snap_before_close
+    finally:
+        pref.close()
+
