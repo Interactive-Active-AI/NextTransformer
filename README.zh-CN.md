@@ -35,6 +35,7 @@ AI agent 也可以在完全相同的规则下研究新架构。
 
 ## 新闻
 
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-15** · **[NextTransformer 0.2.0](#pypi-与-hugging-face)** 已在 [PyPI](https://pypi.org/project/nexttransformer/0.2.0/) 发布。可在 [Hugging Face](https://huggingface.co/spaces/NextTransformer/Methods) 浏览 65 种方法，复制 PyTorch 或 Transformers 示例。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-14** · **[MoRE](moe/methods/more/)**（多通道残差丰富化）上线 [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) 与 [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) 两档 MoE 榜单，配套研究笔记 [On the Design of Enriching Residuals](https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/)。由 [@Selen-Suyue](https://github.com/Selen-Suyue) 和 [@Enderfga](https://github.com/Enderfga) 共同提交。
 - <img src="https://img.shields.io/badge/BLOG-F6D7AB?style=flat-square" alt="博客" height="18"> **2026-12-09** · 博客新文章：[走进 Arena v2](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/zh/) 介绍 Arena v2 的设计、首批三个全自主会话的结果，以及它们暴露出的四个基准问题和 Arena v3 的改进方向。文章附带三个会话的[研究轨迹](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/zh/trace/)。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-02** · [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) 补齐 **mHC、SimpleHC、HC**。两档 MoE 的五种基线均已发布正式结果与审计。本次结果由 [@Selen-Suyue](https://github.com/Selen-Suyue) 和 [@Enderfga](https://github.com/Enderfga) 共同提交。
@@ -72,9 +73,35 @@ AI agent 也可以在完全相同的规则下研究新架构。
 [完整排行榜](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/leaderboard/) · [训练回放](https://interactive-active-ai.github.io/NextTransformer/#leaderboard)
 <!-- /generated:leaderboard -->
 
+## PyPI 与 Hugging Face
+
+[NextTransformer 0.2.0](https://pypi.org/project/nexttransformer/0.2.0/) 提供 **52 个 Dense 方法和 13 个 MoE 方法**。在独立的 Python 3.10–3.13 环境中选择一条安装命令，即可在 CPU 上运行随机初始化的小模型，无需克隆仓库、准备数据或下载权重。
+
+| 想做什么 | 安装命令 |
+|---|---|
+| 用 PyTorch 构建[完整模型](nexttransformer/library/README.md)或复用[独立组件](nexttransformer/layers/README.md) | `pip install nexttransformer` |
+| 在 Python 中查询 [Hub 方法目录](https://huggingface.co/spaces/NextTransformer/Methods) | `pip install 'nexttransformer[hf]'` |
+| 使用 [Transformers 的 AutoClass 和单设备 Trainer](nexttransformer/hf/README.md) | `pip install 'nexttransformer[transformers]'` |
+
+```python
+import torch
+from nexttransformer import library as nt
+
+ids = torch.arange(1, 9).unsqueeze(0)
+for name in ("dense/mhc", "moe/more"):
+    model = nt.create_model(name)
+    print(name, model(ids).shape)
+```
+
+Dense 小模型默认关闭标准值嵌入（VE）。传入 `value_embeddings="native"` 可沿用该方法的原始策略。
+
+NextTransformer 已[注册为 Hugging Face Hub 第三方模型库](https://github.com/huggingface/huggingface.js/pull/3066)。Transformers 支持由本包提供，导入 `nexttransformer.hf` 后在当前 Python 进程生效。
+
+[查看安装、训练和版本更新示例 →](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/)
+
 ## 快速开始
 
-想在 CPU 上试用随机初始化的 Dense 或 MoE 模型，可以直接使用[架构库](nexttransformer/library/README.md)。下方训练流程仍使用原有实验配置。
+以下步骤使用仓库中的参考配置进行 GPU 训练。在 CPU 上试用架构可直接跳到 [PyPI 与 Hugging Face](#pypi-与-hugging-face)。
 
 **1. 安装**（Linux、NVIDIA GPU、[uv](https://docs.astral.sh/uv/)）：
 
@@ -227,7 +254,7 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 - **2K Scaling**：先做 [T3 尺寸扫描](https://interactive-active-ai.github.io/NextTransformer/#scaling)，再完善拟合、校验预测，最终在 C200 盲测。
 - **MoE 赛道**：[240 TPP 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp)随正式记录更新。
 - **Hybrid GDN + QSA：** 正式结果、累计审计与[运行说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/runs/qsa_hybrid/)已发布。
-- **计划中：** 在 Hugging Face Hub 上发布检查点和分词器。
+- **模型发布** · 在 [Hugging Face Hub](https://huggingface.co/NextTransformer/models) 查看已公开的权重和分词器，在[方法目录](https://huggingface.co/spaces/NextTransformer/Methods) 查看已发布的架构。
 
 详见[路线图](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/roadmap/)。
 

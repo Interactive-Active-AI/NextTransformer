@@ -1,13 +1,15 @@
 ---
 title: 安装
-description: 安装用于 GPU 训练或 CPU 开发的 NextTransformer。
+description: 在独立环境中使用 PyPI 架构库，或从源码安装研究环境。
 ---
 
-NextTransformer 是一个 Python 包（`nexttransformer`），以及它所基于的 nanochat 运行时。项目使用
-[uv](https://docs.astral.sh/uv/) 和锁定的环境（`uv.lock`），因此每台机器解析出的版本都相同。
+在自己的项目里试用 Dense 或 MoE 架构，请按 [PyPI 与 Hugging Face 指南](../library/) 安装。
+其中的小模型示例可以在 CPU 上完成前向、反向传播和单步训练。
 
-**要求：** 训练需要带 NVIDIA GPU 的 Linux（单机 8 卡，或跨节点 16 / 32 卡）、Python 3.10–3.13 和 uv。纯 CPU
-机器可以构建和测试模型，但不能训练。
+## 从源码安装
+
+复现实验或开发方法时，请另建环境，使用 [uv](https://docs.astral.sh/uv/) 和仓库中的 `uv.lock`。
+研究环境需要 Python 3.10–3.13。正式训练使用配备 NVIDIA GPU 的 Linux 机器，支持单机 8 卡或跨节点 16 / 32 卡。
 
 ## GPU 训练环境
 

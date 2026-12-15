@@ -36,6 +36,7 @@ result is an audited, file-backed record, and AI agents can research new archite
 
 ## News
 
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-15** · **[NextTransformer 0.2.0](#pypi-and-hugging-face)** is on [PyPI](https://pypi.org/project/nexttransformer/0.2.0/). Browse 65 methods on [Hugging Face](https://huggingface.co/spaces/NextTransformer/Methods) and copy a PyTorch or Transformers example.
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-14** · **[MoRE](moe/methods/more/)** (Multi-channel Residual Enrichment) joins both [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) and [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) MoE leaderboards, accompanied by the research note [On the Design of Enriching Residuals](https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/). Contributed by [@Selen-Suyue](https://github.com/Selen-Suyue) and [@Enderfga](https://github.com/Enderfga).
 - <img src="https://img.shields.io/badge/BLOG-F6D7AB?style=flat-square" alt="Blog" height="18"> **2026-12-09** · New blog post: [Inside Arena v2](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/) covers how Arena v2 works, what the first three fully autonomous sessions produced, and the four problems they exposed in the benchmark, which Arena v3 sets out to fix. It comes with a [research trace](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/trace/) of all three sessions.
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-02** · **mHC, SimpleHC and HC** complete the [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) MoE comparison. All five baselines now have audited results at both widths. Contributed by [@Selen-Suyue](https://github.com/Selen-Suyue) and [@Enderfga](https://github.com/Enderfga).
@@ -74,9 +75,39 @@ your browser.
 [Full leaderboard](https://interactive-active-ai.github.io/NextTransformer/docs/results/leaderboard/) · [Training replay](https://interactive-active-ai.github.io/NextTransformer/#leaderboard)
 <!-- /generated:leaderboard -->
 
+## PyPI and Hugging Face
+
+[NextTransformer 0.2.0](https://pypi.org/project/nexttransformer/0.2.0/) includes **52 Dense and 13 MoE methods**.
+Choose one command in a fresh Python 3.10–3.13 environment. You can run a small, randomly initialized model
+on CPU without cloning the repository, preparing data or downloading weights.
+
+| Goal | Install |
+|---|---|
+| Build [PyTorch models](nexttransformer/library/README.md) or reuse [individual layers](nexttransformer/layers/README.md) | `pip install nexttransformer` |
+| Query the [Hub catalog](https://huggingface.co/spaces/NextTransformer/Methods) from Python | `pip install 'nexttransformer[hf]'` |
+| Use [Transformers AutoClasses and single-device Trainer](nexttransformer/hf/README.md) | `pip install 'nexttransformer[transformers]'` |
+
+```python
+import torch
+from nexttransformer import library as nt
+
+ids = torch.arange(1, 9).unsqueeze(0)
+for name in ("dense/mhc", "moe/more"):
+    model = nt.create_model(name)
+    print(name, model(ids).shape)
+```
+
+Tiny Dense models omit standard value embeddings (VE) by default. Pass `value_embeddings="native"`
+to use the method's original policy.
+
+NextTransformer is [registered as a third-party model library on the Hugging Face Hub](https://github.com/huggingface/huggingface.js/pull/3066).
+The package provides a local Transformers adapter. Import `nexttransformer.hf` to register it in your Python process.
+
+[Installation, training and upgrade examples →](https://interactive-active-ai.github.io/NextTransformer/docs/getting-started/library/)
+
 ## Quick start
 
-To try a randomly initialized Dense or MoE model on CPU, see the [architecture library](nexttransformer/library/README.md). The [Transformers adapter](nexttransformer/hf/README.md) adds local AutoClasses and a Trainer callback. The [PyTorch layers](nexttransformer/layers/README.md) expose HC, mHC, AttnRes and causal self-attention for reuse. The training instructions below use the reference configurations.
+The steps below train a reference configuration on GPUs. To try a model on CPU, start with [PyPI and Hugging Face](#pypi-and-hugging-face).
 
 **1. Install** (Linux, NVIDIA GPUs, [uv](https://docs.astral.sh/uv/)):
 
@@ -242,7 +273,7 @@ Community projects that extend NextTransformer.
 - **2K scaling:** start with the [T3 size sweep](https://interactive-active-ai.github.io/NextTransformer/#scaling), refine the fits, check preregistered forecasts, then hold out C200 for the final test.
 - **MoE track:** the [240 TPP leaderboard](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) updates with each published run.
 - **Hybrid GDN + QSA:** completed formal results, cumulative audit and [run notes](https://interactive-active-ai.github.io/NextTransformer/docs/results/runs/qsa_hybrid/).
-- **Planned:** checkpoints and the tokenizer on the Hugging Face Hub.
+- **Model releases** · Find published weights and tokenizers on the [Hugging Face Hub](https://huggingface.co/NextTransformer/models) and released architectures in the [method catalog](https://huggingface.co/spaces/NextTransformer/Methods).
 
 More on the [roadmap](https://interactive-active-ai.github.io/NextTransformer/docs/roadmap/).
 

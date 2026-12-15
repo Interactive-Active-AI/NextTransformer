@@ -3,6 +3,8 @@ title: Quick start
 description: Train a registered method under the protocol on one node or several.
 ---
 
+For a small CPU example without training data, see [PyPI and Hugging Face](../library/).
+
 This page trains a registered method, for example the Dense Baseline, under the full protocol: 49.152B tokens and
 46,875 updates. On one node of eight current data-center GPUs this takes about two to four days for a model of
 roughly 1.4B parameters, plus a few hours of evaluation.
