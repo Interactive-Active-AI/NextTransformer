@@ -21,7 +21,7 @@ uv pip install --python "$work/tools/bin/python" build twine
 "$work/tools/bin/python" -I release/check.py "$work/src" "$work/dist" > "$work/SHA256SUMS"
 uv venv --python 3.11 "$work/clean"
 py="$work/clean/bin/python"
-uv pip install --python "$py" torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+uv pip install --python "$py" --no-deps torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
 uv pip install --python "$py" "$work"/dist/*.whl pytest
 uv pip check --python "$py"
 "$py" -I release/catalog.py --source "$work/source.json"
