@@ -36,7 +36,7 @@ description: 按模型族浏览已注册的架构、论文和结果状态。
 | 残差 | AttnRes-Canon (`attnres_full_canon_abcd`) | [Physics of Language Models: Part 4.1, Architecture Design and the Magic of Canon Layers](https://arxiv.org/abs/2512.17351) | 已发布 |
 | 残差 | SimpleHC (`simplehc`) | [On the Design of Hyper-Connections: Simplification, Stability, and Scalability](https://arxiv.org/abs/2611.05984) | 已发布 |
 | 残差 | N-gram AttnRes-Canon (`ngram_canon_attnres`) | [Conditional Memory via Scalable Lookup: A New Axis of Sparsity for Large Language Models](https://arxiv.org/abs/2601.07372) | 仅竞技场 |
-| 残差 | ButterflyRes (`butterfly_res`) | [ButterflyRes: Orthogonal Multi-Stream Residual Working Memory](https://github.com/yanghu819/butterflyres) | 待发布 |
+| 残差 | ButterflyRes (`butterfly_res`) | [ButterflyRes: Orthogonal Multi-Stream Residual Working Memory](https://github.com/yanghu819/butterflyres) | 已发布 |
 | 混合 | Hybrid GDN + MHA 3:1 (`gdn_hybrid`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | 已发布 |
 | 混合 | Hybrid GDN + MHA 1:1 (`gdn_hybrid_swa`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | 已发布 |
 | 混合 | Hybrid GDN + SWA (`gdn_hybrid_swa512`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | 已发布 |

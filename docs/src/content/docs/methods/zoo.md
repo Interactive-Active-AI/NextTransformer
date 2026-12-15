@@ -39,7 +39,7 @@ shown in the [arena](https://interactive-active-ai.github.io/NextTransformer/#ar
 | Residual | AttnRes-Canon (`attnres_full_canon_abcd`) | [Physics of Language Models: Part 4.1, Architecture Design and the Magic of Canon Layers](https://arxiv.org/abs/2512.17351) | published |
 | Residual | SimpleHC (`simplehc`) | [On the Design of Hyper-Connections: Simplification, Stability, and Scalability](https://arxiv.org/abs/2611.05984) | published |
 | Residual | N-gram AttnRes-Canon (`ngram_canon_attnres`) | [Conditional Memory via Scalable Lookup: A New Axis of Sparsity for Large Language Models](https://arxiv.org/abs/2601.07372) | arena only |
-| Residual | ButterflyRes (`butterfly_res`) | [ButterflyRes: Orthogonal Multi-Stream Residual Working Memory](https://github.com/yanghu819/butterflyres) | coming soon |
+| Residual | ButterflyRes (`butterfly_res`) | [ButterflyRes: Orthogonal Multi-Stream Residual Working Memory](https://github.com/yanghu819/butterflyres) | published |
 | Hybrid | Hybrid GDN + MHA 3:1 (`gdn_hybrid`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | published |
 | Hybrid | Hybrid GDN + MHA 1:1 (`gdn_hybrid_swa`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | published |
 | Hybrid | Hybrid GDN + SWA (`gdn_hybrid_swa512`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | published |

@@ -24,11 +24,10 @@
  "params": 1354727688,
  "flops": 4.713379608637284,
  "error": 0.8770930972693991,
- "codeUrl": "https://github.com/yanghu819/NextTransformer/blob/butterfly-res/nexttransformer/methods/butterfly_res/__init__.py",
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/butterfly_res/__init__.py",
  "cohort": "reference-v1",
  "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#full-attention-dense-and-residual-family",
  "costModel": "reference-aten-math-v2",
  "owner": "yanghu819",
- "order": 56,
- "status": "pending"
+ "order": 56
 }
