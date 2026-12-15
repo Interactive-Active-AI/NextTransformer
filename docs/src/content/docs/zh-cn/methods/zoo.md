@@ -16,7 +16,7 @@ description: 按模型族浏览已注册的架构、论文和结果状态。
 | 循环 | Mixture-of-Recursions · MoR (`mor`) | [Mixture-of-Recursions: Learning Dynamic Recursive Depths for Adaptive Token-Level Computation](https://arxiv.org/abs/2507.10524) | 已发布 |
 | 循环 | LoopFormer-Fixed2 (`loopformer`) | [LoopFormer: Elastic-Depth Looped Transformers for Latent Reasoning via Shortcut Modulation](https://arxiv.org/abs/2602.11451) | 已发布 |
 | 循环 | Circle Loop (`circle`) | Circle Loop · method specification | 已发布 |
-| 循环 | Hyperloop (`hyperloop`) | [Hyperloop Transformers](https://arxiv.org/abs/2604.21254) | 已注册 |
+| 循环 | Hyperloop (`hyperloop`) | [Hyperloop Transformers](https://arxiv.org/abs/2604.21254) | 已发布 |
 | 稀疏 | DeepSeek Sparse Attention · DSA (`dsa`) | [DeepSeek-V3.2-Exp · DeepSeek Sparse Attention](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/DeepSeek_V3_2.pdf) | 已发布 |
 | 稀疏 | Qwen Sparse Attention · QSA (`qsa`) | [Qwen3.8-Next technical report · §2.1.2 QSA](https://arxiv.org/html/2608.30320v1#S2.SS1.SSS2) | 已发布 |
 | 稀疏 | Native Sparse Attention · NSA (`nsa`) | [Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention](https://arxiv.org/abs/2502.11089) | 已发布 |
