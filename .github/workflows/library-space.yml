@@ -1,0 +1,77 @@
+name: HF method catalog
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/library-space.yml"
+      - "release/space/**"
+  workflow_run:
+    workflows: ["Python distribution"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hf-method-catalog
+  cancel-in-progress: false
+
+jobs:
+  catalog:
+    if: >-
+      github.repository == 'Interactive-Active-AI/NextTransformer' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch != 'main'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Require a verified release from this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I release/space/resolve.py
+      - name: Verify the wheel and generate a versioned method catalog
+        env:
+          OMP_NUM_THREADS: "1"
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          source "$RUNNER_TEMP/clean/bin/activate"
+          python -m pip download --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.9.1
+          python -m pip download --no-deps --only-binary=:all: --require-hashes -r wheel.txt
+          python -m pip install ./torch-*.whl ./nexttransformer-*.whl
+          python -m pip check
+          python -I release/space/build.py release.json public
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: catalog
+          path: public/
+          if-no-files-found: error
+  sync:
+    needs: catalog
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: catalog
+          path: public/
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install huggingface-hub==1.28.0
+      - name: Publish the catalog to the static Space
+        env:
+          HF_OIDC_RESOURCE: spaces/NextTransformer/Methods
+        run: hf upload NextTransformer/Methods public . --type space --commit-message "Sync the verified Python architecture catalog"

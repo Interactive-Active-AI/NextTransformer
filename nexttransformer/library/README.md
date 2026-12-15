@@ -1,11 +1,19 @@
 # Architecture library
 
 Build a randomly initialized model from either registry without a dataset, tokenizer, or checkpoint.
-Use Python 3.10–3.13 and PyTorch 2.9.1. In a fresh environment, install a
-[verified distribution](https://github.com/Interactive-Active-AI/NextTransformer/actions/workflows/publish.yml)
-with `python -m pip install /path/to/nexttransformer-<version>-py3-none-any.whl`.
-The [standalone package](../../release/README.md) includes both registries and reference presets.
-See [build instructions](../../release/RELEASING.md) to prepare a wheel from source.
+Install the [PyPI package](https://pypi.org/project/nexttransformer/) in a fresh environment
+with Python 3.10–3.13 and PyTorch 2.9.1.
+
+```bash
+python -m pip install nexttransformer
+```
+
+Explore the [method library on Hugging Face](https://huggingface.co/spaces/NextTransformer/Methods).
+The [catalog](https://huggingface.co/spaces/NextTransformer/Methods/resolve/main/methods.json) describes the latest
+verified release. Each version also has its own [JSON file](https://huggingface.co/spaces/NextTransformer/Methods/tree/main/versions)
+with the wheel digest, source revision, CPU shapes and reference presets. The installed registry stays local.
+Use `python -m pip install --upgrade nexttransformer` and restart Python to get new implementations.
+Pin the version to reproduce an older setup. See [build instructions](../../release/RELEASING.md) to build from source.
 
 For research, run `python -m pip install .` in a separate environment at the repository root.
 The original experiment and training commands are unchanged.

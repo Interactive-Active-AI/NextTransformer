@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NextTransformer · Method library</title>
+<style>
+:root{--ink:#343e48;--text:#494e52;--muted:#656f7a;--accent:#526b85;--soft:#f0f4f8;--rule:#dfe5eb;--paper:#fff;--violet:#74638c;--red:#965c66}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+h1,h2,h3,p,pre{margin:0}h1,h2,h3{color:var(--ink);font-weight:600}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre,.mono,output{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:13px}
+button,input,select{font:inherit;color:inherit}button,a,select{touch-action:manipulation}button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{cursor:default}button:hover:not(:disabled){color:var(--accent)}
+.wrap{width:min(1120px,93%);margin:auto}
+header,.line,.brand,nav,.actions,.status,.total,.control{display:flex;align-items:center;gap:14px}
+header,.line{justify-content:space-between}
+header{padding:22px 0;border-bottom:1px solid var(--rule)}
+.brand{font-weight:650;letter-spacing:-.4px;color:var(--ink);font-size:19px;gap:10px}
+.brand svg{color:var(--accent)}
+.version,.badge{font-weight:550;font-size:12px;border-radius:6px;padding:3px 8px;letter-spacing:0;background:var(--soft);color:var(--accent)}
+nav,.actions{font-size:14px;gap:20px}
+.intro{padding:30px 0 24px;align-items:flex-end;flex-wrap:wrap}
+h1{font-size:clamp(26px,3vw,34px);letter-spacing:-1px;line-height:1.2;margin-bottom:7px}
+.sub{color:var(--muted);font-size:14px}
+.install{display:flex;align-items:center;gap:18px;border:1px solid var(--rule);border-radius:9px;padding:10px 14px;flex-wrap:wrap;color:var(--accent)}
+.copy{display:flex;gap:6px;align-items:center;color:var(--accent);font-size:13px;font-weight:550}
+.copy:before{content:"";width:9px;height:11px;border:1.5px solid;border-radius:2px;box-shadow:-3px -3px 0 -1px var(--soft),-4px -4px 0 -1px var(--accent);margin:2px 1px 0 4px}
+main{display:grid;grid-template-columns:minmax(246px,28%) minmax(0,1fr);gap:clamp(22px,4vw,50px);align-items:start}
+aside{position:sticky;top:12px;padding:2px 20px 0 2px;border-right:1px solid var(--rule)}
+.search{width:100%;border:1px solid #ced6df;background:white;border-radius:8px;padding:9px 12px;font-size:14px}
+.tabs{display:flex;gap:3px;padding:4px;background:#f4f5f7;border-radius:8px;margin:12px 0}
+.tabs button{flex:1;white-space:nowrap;padding:6px;border-radius:6px;font-size:13px;color:var(--muted)}
+.tabs button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #33415520;color:var(--ink);font-weight:600}
+#list{overflow:auto;height:clamp(300px,64vh,715px);padding-right:4px;scrollbar-width:thin}
+#list button{width:100%;display:flex;gap:6px;align-items:center;justify-content:space-between;text-align:left;border-radius:7px;padding:9px 10px;margin-bottom:2px;overflow-wrap:anywhere}
+#list button:hover,#list button[aria-current=true]{background:var(--soft);color:#3f5f7e}
+#list button[aria-current=true]{font-weight:650}
+.kind{font:500 11px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--accent)}
+.moe{color:var(--violet)}.badge.moe{background:#f4f1f8}
+.top{display:flex;gap:10px;align-items:center;margin:2px 0 6px}
+h2{font-size:clamp(25px,3vw,31px);letter-spacing:-.8px;overflow-wrap:anywhere;line-height:1.35}
+h3{font-size:16px;letter-spacing:-.2px}
+.control{font-size:13px;gap:7px;flex-wrap:wrap}
+.switch{display:flex;gap:3px;background:var(--soft);padding:3px;border-radius:7px}
+.switch button{font-size:13px;padding:5px 12px;color:var(--accent);border-radius:5px}
+.switch button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 3px #33415520;font-weight:600}
+.heading{flex-wrap:wrap;gap:10px}
+.stats{display:grid;grid-template-columns:1.4fr 1fr 1fr 1.5fr;padding:18px 0;gap:12px;border-block:1px solid var(--rule);margin:20px 0 12px}
+.stats div{display:flex;flex-direction:column;gap:4px}
+.stats small{color:var(--muted);font-size:13px}
+.stats strong{font-weight:580;color:var(--ink);font-size:clamp(17px,2.2vw,23px);letter-spacing:-.7px;font-variant-numeric:tabular-nums;line-height:1.35}
+.status{font-size:13px;gap:6px;color:var(--accent);align-items:start}.status svg{flex-shrink:0;margin-top:2px}
+#policy{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.block{margin-top:24px}
+.snippet{background:#f5f7fa;border-radius:10px;margin-top:11px;padding:16px 18px;overflow:auto}
+pre{color:#394f66;font-size:13px;line-height:1.65;tab-size:4}
+.actions{gap:15px;font-size:13px}
+#refs{margin-top:8px;border-collapse:collapse;width:100%;text-align:left;font-size:13px}
+td,th{padding:9px 6px;border-bottom:1px solid var(--rule);font-variant-numeric:tabular-nums}
+th{font-weight:500;color:var(--muted)}
+td:last-child,th:last-child{text-align:right}td:first-child,th:first-child{padding-left:0}
+details{margin:14px 0 0;font-size:13px;color:var(--muted)}summary{cursor:pointer;color:var(--accent)}details p{margin:8px 0}
+footer{border-top:1px solid var(--rule);margin-top:32px;padding:18px 0 28px;display:flex;gap:15px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+#error{color:var(--red)}[hidden]{display:none!important}
+@media(max-width:760px){
+header{padding:15px 0;flex-wrap:wrap}.brand{font-size:17px}nav{gap:12px;font-size:13px}
+main{grid-template-columns:1fr;gap:22px}aside{position:static;border-right:0;padding:0;border-bottom:1px solid var(--rule)}
+#list{height:152px;margin-bottom:9px}#list button{padding:6px 10px}
+.intro{padding:22px 0 18px}.stats{grid-template-columns:1fr 1fr}.install{font-size:12px;padding:9px 10px;gap:9px;justify-content:space-between;width:100%}
+.install code{font-size:12px}.line{flex-wrap:wrap}.actions{gap:12px}.snippet{padding:12px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+ <div class="brand"><svg width="25" height="28" viewBox="0 0 26 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m2 8 11-6 11 6-11 6Z"/><path d="m2 14 11 6 11-6" opacity=".76"/><path d="m2 20 11 6 11-6" opacity=".5"/></svg>NextTransformer <a class="version" id="version" target="_blank" rel="noopener">PyPI</a></div>
+ <nav><a href="https://github.com/Interactive-Active-AI/NextTransformer" target="_blank" rel="noopener">GitHub ↗</a><a id="docs" target="_blank" rel="noopener">API guide ↗</a></nav>
+</header>
+<section class="line intro">
+ <div><h1>Method library</h1><p id="summary" class="sub" aria-live="polite">Loading the verified catalog…</p></div>
+ <div class="install"><code id="install"></code><button class="copy" data-copy="install">Copy</button></div>
+</section>
+<p id="error" role="alert" hidden></p>
+<main id="main" hidden>
+ <aside aria-label="Methods">
+   <input class="search" type="search" id="query" aria-label="Search methods" placeholder="Search methods or families">
+   <div id="tabs" class="tabs" role="group" aria-label="Architecture type"></div>
+   <div id="list"></div>
+ </aside>
+ <article id="detail" aria-live="polite">
+   <div class="top"><span id="family" class="badge"></span><span class="sub">Tiny preset · CPU</span></div>
+   <div class="line heading"><h2 id="name"></h2>
+    <div class="control" id="ve">Value embeddings
+     <div class="switch" role="group" aria-label="Standard value embeddings">
+      <button id="off" aria-pressed="true">Off</button><button id="native" aria-pressed="false">Native</button>
+     </div>
+    </div>
+   </div>
+   <div class="stats">
+    <div><small>Tiny parameters</small><strong id="params"></strong></div>
+    <div><small>Width</small><strong id="width"></strong></div>
+    <div><small>Layers</small><strong id="layers"></strong></div>
+    <div><small>Logits shape</small><strong id="shape"></strong></div>
+   </div>
+   <p class="status"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="7"/><path d="m4.5 8 2.3 2.5 4.8-5"/></svg>Verified on CPU · Forward pass, loss and gradients</p>
+   <p id="policy"></p>
+   <section class="block">
+    <div class="line"><h3>Run locally</h3><div class="actions"><a id="script" download>Download .py</a><button class="copy" data-copy="code">Copy code</button></div></div>
+    <div class="snippet"><pre id="code"></pre></div>
+    <details><summary>How to reproduce this check</summary><p>Install the pinned version above in a fresh Python 3.10–3.13 environment. Run the script on CPU with seed 42. It creates random weights and shifts the targets by one token. No checkpoint or tokenizer is required.</p>
+    <p>Metrics on this page were generated at release time. The script runs on your machine. Use the reported shapes and gradient checks to verify your setup. Model quality requires a trained checkpoint.</p></details>
+   </section>
+   <section class="block"><h3>Reference architecture</h3>
+    <p class="sub">Original configurations, measured on the meta device without allocating weights.</p>
+    <table id="refs"><thead><tr><th>Preset</th><th>Parameters</th></tr></thead><tbody id="tracks"></tbody></table>
+    <details><summary>Inspect the original structure in Python</summary><div class="snippet"><pre id="refcode"></pre></div></details>
+   </section>
+ </article>
+</main>
+<footer><span id="verified"></span><a id="run" target="_blank" rel="noopener">Verification run ↗</a><a id="json" download>Versioned JSON ↓</a><a href="./methods.json" download>Latest JSON ↓</a></footer>
+</div>
+<script>
+const el=id=>document.getElementById(id),fmt=n=>n.toLocaleString('en-US');
+const repo='https://github.com/Interactive-Active-AI/NextTransformer';
+const labels={dense:'Dense',moe:'MoE',all:'All'};
+const show=(id,value)=>{el(id).textContent=value};
+const press=(btn,value)=>btn.setAttribute('aria-pressed',String(value));
+let catalog,names,selected,filter='all',native=false,download;
+function select(name,keep=false){
+ selected=name;
+ const item=catalog.methods[name],kind=name.split('/')[0],dense=kind==='dense';
+ if(!keep || !dense) native=false;
+ const cfg=native?item.native:item.tiny;
+ show('name',name);show('family',labels[kind]+(dense?' · '+item.family:''));
+ el('family').className='badge '+kind;
+ el('ve').hidden=!dense;
+ press(el('off'),!native);press(el('native'),native);
+ for(const b of el('list').querySelectorAll('button')) b.setAttribute('aria-current',String(b.dataset.name===name));
+ show('params',fmt(cfg.parameters));show('width',cfg.width);show('layers',cfg.layers);show('shape',cfg.logits.join(' × '));
+ const delta=dense?item.native.parameters-item.tiny.parameters:0;
+ show('policy',dense?(delta?(native?'Native VE adds ':'Disabling standard VE saves ')+fmt(delta)+' parameters at this size.':'This method has no standard VE parameters at this size.'):'This preset uses the native MoE routing and expert configuration.');
+ const option=native?', value_embeddings="native"':'';
+ const code=['import torch','from nexttransformer import library as nt','',
+  'model = nt.create_model("'+name+'"'+option+')',
+  'tokens = torch.arange(1, 10).unsqueeze(0)',
+  'x, targets = tokens[:, :-1], tokens[:, 1:]',
+  'logits = model(x)','loss = model(x, targets=targets)','loss.backward()',
+  'print(logits.shape, loss.item())'].join('\n');
+ show('code',code);
+ if(download) URL.revokeObjectURL(download);
+ download=URL.createObjectURL(new Blob([code+'\n'],{type:'text/plain'}));
+ el('script').href=download;el('script').download=name.replace('/','_')+(native?'_native':'')+'.py';
+ el('tracks').replaceChildren();
+ const ref=['from nexttransformer import library as nt',''];
+ for(const [track,data] of Object.entries(item.references)){
+  const row=el('tracks').insertRow();
+  row.insertCell().textContent=dense?'Dense reference':track;
+  row.insertCell().textContent=fmt(data.parameters);
+  ref.push('cfg = nt.reference_config("'+name+'"'+(dense?'':', track="'+track+'"')+')',
+    'model = nt.create_model(cfg, device="meta")','print(cfg.name, sum(p.numel() for p in model.parameters()))','');
+ }
+ show('refcode',ref.join('\n').trimEnd());
+}
+function render(){
+ const query=el('query').value.trim().toLowerCase(),list=el('list');
+ const matches=names.filter(n=>(filter==='all'||n.startsWith(filter+'/'))&&
+   (n+' '+catalog.methods[n].family).toLowerCase().includes(query));
+ list.replaceChildren();
+ for(const b of el('tabs').children) press(b,b.dataset.kind===filter);
+ for(const name of matches){
+  const [kind,id]=name.split('/'),b=document.createElement('button'),s=document.createElement('span');
+  b.className='mono';b.dataset.name=name;b.textContent=id;s.className='kind '+kind;s.textContent=labels[kind];
+  b.append(s);b.onclick=()=>select(name);list.append(b);
+ }
+ el('detail').hidden=!matches.length;
+ if(!matches.length){list.textContent='No matches. Try another name or family.';return}
+ select(matches.includes(selected)?selected:matches[0],matches.includes(selected));
+ const current=list.querySelector('[aria-current=true]');
+ const distance=current.getBoundingClientRect().top-list.getBoundingClientRect().top;
+ if(distance<0||distance+current.offsetHeight>list.clientHeight) list.scrollTop+=distance-40;
+}
+for(const button of document.querySelectorAll('[data-copy]')){
+ const target=el(button.dataset.copy),label=button.textContent;
+ button.onclick=async()=>{
+  try{await navigator.clipboard.writeText(target.textContent);button.textContent='Copied'}
+  catch{const r=document.createRange();r.selectNodeContents(target);const s=getSelection();s.removeAllRanges();s.addRange(r);button.textContent='Selected'}
+  setTimeout(()=>button.textContent=label,1800);
+ };
+}
+async function start(){
+ const response=await fetch('./methods.json',{cache:'no-cache'});
+ if(!response.ok) throw Error('Catalog unavailable');
+ catalog=await response.json();names=Object.keys(catalog.methods);
+ if(catalog.schema!==1||!names.length||!/^\d+\.\d+\.\d+$/.test(catalog.version)) throw Error('Invalid catalog');
+ const v=catalog.version;
+ show('version','v'+v);el('version').href='https://pypi.org/project/nexttransformer/'+v+'/';
+ el('docs').href=repo+'/blob/'+catalog.revision+'/nexttransformer/library/README.md';
+ show('install','pip install nexttransformer=='+v);
+ show('verified','Source '+catalog.revision.slice(0,7)+' · PyTorch '+catalog.torch);
+ el('json').href='./versions/'+v+'.json';el('run').href=repo+'/actions/runs/'+catalog.run_id;
+ const total=names.reduce((sum,n)=>sum+Object.keys(catalog.methods[n].references).length,0);
+ show('summary',names.length+' methods · '+total+' reference configurations · No weights required');
+ for(const kind of ['all','dense','moe']){
+  const b=document.createElement('button');b.dataset.kind=kind;
+  b.textContent=labels[kind]+' '+names.filter(n=>kind==='all'||n.startsWith(kind+'/')).length;
+  b.onclick=()=>{filter=kind;render()};el('tabs').append(b);
+ }
+ el('query').oninput=render;
+ el('off').onclick=()=>{native=false;select(selected,true)};
+ el('native').onclick=()=>{native=true;select(selected,true)};
+ selected=names.includes('dense/dense_full')?'dense/dense_full':names[0];
+ el('main').hidden=false;render();
+}
+start().catch(()=>{show('summary','Catalog temporarily unavailable');el('error').hidden=false;
+ show('error','Reload this page or download the latest JSON below.');el('main').hidden=true;});
+</script>
+</body>
+</html>
