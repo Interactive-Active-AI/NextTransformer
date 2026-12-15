@@ -72,6 +72,7 @@ DSA、QSA 和 Seer 均从随机初始化开始，在总计 46,875 次更新中�
 | `retnet` | [RetNet](https://arxiv.org/abs/2307.08621) | 固定的逐头衰减、旋转位置、retention 更新与输出门。以原生逐头 RMSNorm 替代论文的 GroupNorm。 |
 | `elu_qknorm`（ELU-Norm） | [Linear Transformer](https://arxiv.org/abs/2006.16236) | 逐头 RMSNorm 和固定缩放系数 8 位于正特征映射之前，累积状态的读出再经逐头 RMSNorm。 |
 | `gdn` | [Gated DeltaNet](https://arxiv.org/abs/2412.06464) | `S ← α(I − βkkᵀ)S + βkvᵀ`，delta 更新前按头施加标量衰减。输出经 RMSNorm、增益和 SiLU 门；K/V 维度 128。 |
+| `lightning` | [Lightning Attention (MiniMax-01)](https://arxiv.org/abs/2501.08313) §2.2.1、Algorithm 1；[已发布的 MiniMax-Text-01 代码](https://huggingface.co/MiniMaxAI/MiniMax-Text-01) | NormAttention 线性化为 `O = Norm(Q (Kᵀ V))`，按论文 Algorithm 1 分块为块内左积 `[(Q_t K_tᵀ) ⊙ M ⊙ D] V_t` 与块间右积 `(Q_t ⊙ d_q) (KV)`，使用已发布模型的逐头衰减 `D[t,u] = exp(-s_h (t-u))` 和 `KV ← exp(-s_h B) KV + (K_t ⊙ d_k)ᵀ V_t`，KV 以 FP32 累积。Q/K 做 RMS 归一化，加 RoPE 与 `1/√d` 的 Q 缩放；注意力输出在全宽度上做 RMS 归一化后经 SiLU 输出门（论文的 "SiLU and gating"），与已发布代码一致。MiniMax 的混合比例（每八个块一个 softmax 块）与 MoE FFN 未复现。插件位于 `nexttransformer/methods/lightning`。 |
 
 `elu_norm` 按 NormAttention 的思路去除分母，对每个头的输出做带可学习增益的 RMSNorm。ELU-Norm（`elu_qknorm`）还在 φ **之前**对 q/k 做无参数 FP32 RMSNorm，并乘以固定的 τ = 8，取自早期 pilot 的稳定尺度。这与 [ReBased](https://arxiv.org/abs/2402.10644) 的核前归一化有关，未使用它的可学习仿射变换或二次核。
 
