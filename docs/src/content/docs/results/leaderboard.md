@@ -38,6 +38,7 @@ ordered by CORE. Arena entries (auto-research) rank on CORE only; their validati
 | [Grouped-Query Attention · GQA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gqa.json) | others | 0.6741 | +0.0069 | 32.62 | -0.47 | 4.687 |
 | [Multi-head Latent Attention · MLA + QK-norm](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mla_qknorm.json) | others | 0.6759 | +0.0087 | 32.53 | -0.56 | 4.670 |
 | [Fixed Recursive](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/fixed_recursive.json) | looped | 0.6784 | +0.0112 | 32.45 | -0.65 | 4.663 |
+| [Hyperloop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json) | looped | 0.6765 | +0.0094 | 32.14 | -0.96 | 4.666 |
 | [LoopFormer-Fixed2](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/loopformer.json) | looped | 0.6792 | +0.0121 | 32.03 | -1.06 | 4.776¹ |
 | [Multi-Query Attention · MQA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mqa.json) | others | 0.6769 | +0.0098 | 31.96 | -1.13 | 4.664 |
 | [Standard Residual](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/residual_standard.json) | residual | 0.6740 | +0.0068 | 31.95 | -1.14 | 4.674 |

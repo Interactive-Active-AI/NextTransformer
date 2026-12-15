@@ -21,6 +21,7 @@ description: 对照原论文及锁定的参考代码，说明各方法在统一�
 | [mHC](https://arxiv.org/html/2512.24880v2) | arXiv v2，式 7–9、附录表 5（n = 4，门尺度 0.01，20 次迭代） |
 | [Attention Residuals](https://arxiv.org/abs/2603.15031v1) | arXiv v1，第 3 节、图 2； [官方仓库](https://github.com/MoonshotAI/Attention-Residuals/tree/85e22310fe5ee860b4a023de312d791de8a5a5e6) |
 | [lucidrains/hyper-connections](https://github.com/lucidrains/hyper-connections/blob/e89e30357d1f79945b0d3558e6721451ff68789a/hyper_connections/manifold_constrained_hyper_connections.py) | 仅用于核对 mHC 的静态偏置初始化 |
+| [Hyperloop Transformers](https://github.com/azeitoun/hyperloop-transformer/tree/0fc076739de5f4be2ef062eef1a3fe9a325eb063) | `0fc076739de5f4be2ef062eef1a3fe9a325eb063`；Apache-2.0；`litgpt_model.py`（PreMapping / PostMapping / DiagonalGateResMapping、逐轮位置嵌入、残差流均值合并） |
 
 除下文注明来源的 MSAR 内核依赖外，数学参考实现独立编写。CUDA 线性注意力训练调用 MIT 许可的 `fla-core==0.5.2`，版本及哈希锁定在 `requirements/linear.txt`。
 
@@ -39,8 +40,11 @@ description: 对照原论文及锁定的参考代码，说明各方法在统一�
 | `huginn` | [Recurrent depth v2](https://arxiv.org/html/2502.05171v2)：采样深度、状态、输入注入和截断反传 | 每步按路由种子与步数采样一次截断的泊松–对数正态深度，最多循环 4 次，仅最后 2 次反传。初始状态噪声按种子和全局行确定。拼接状态和前置表示并投影，使用夹心式 RMSNorm。 |
 | `ouro` | [Ouro v1](https://arxiv.org/html/2510.25741v1)：多深度目标、熵奖励、门控专训 | 每轮运行后置层和输出头，联合目标为退出概率加权 CE 减 0.1 倍熵。最后 1,024 步仅训练停止门，使用分离梯度的下一轮 CE 改善量。评测在累计退出概率达到 0.5 时选 logits，参考实现仍执行所有候选。 |
 | `deeploop` | [DeepLoop v2](https://arxiv.org/abs/2607.13491v2)：共享深度的 α/β 稳定化 | 完整堆栈执行两遍。注意力和 MLP 子层使用 `RMSNorm(α·x + F(RMSNorm(x)))`，α = √(2N)。V/O 与两组 FFN 矩阵的 Xavier 增益 β = 1/√(8N)，Q/K 沿用原初始化。关闭原生残差/x0 混合，额外 VE 路径也乘 β。 |
+| `hyperloop` | [Hyperloop Transformers](https://arxiv.org/abs/2604.21254)（Zeitoun、Torroba-Hennigen、Kim；Apache-2.0 [代码](https://github.com/azeitoun/hyperloop-transformer)）：在循环中间块外包裹超连接——sigmoid 读门（偏置 1/n）、2·sigmoid 写门（偏置 0）、对角 sigmoid 残差门（偏置 1）、门尺度 α = 0.01、可学习的逐轮位置嵌入，以及对残差流取均值合并 | 前置堆栈运行一次，输出复制到 `streams` 路残差流；共享中间堆栈循环 `loops` 次，内部沿用普通跳连。每轮经 sigmoid PreMapping 读取一路分支输入，运行整个中间块，加上该轮位置嵌入，再经 `HyperConnection.write` 写回：对角 sigmoid 残差门缩放旧流，2·sigmoid PostMapping 加入新分支输出；进入后置堆栈前对各路取均值。采用论文的 `diagonal_gate` 混合（非 mHC 的 Sinkhorn 投影）与均值合并（`average_fin_res_proj`）。算力对齐布局——前置/后置固定、中间块按 SSSL 算力锚点取小——而非论文按比例的前/中/后划分；投影与位置嵌入按本仓库约定 std 从零初始化。外壳保留 VE、backout、SSSL 窗口及块内可学习残差/x0 标量。缓存生成不在参考契约内（仅全序列训练/评测）。 |
 
 Ouro 门的 logits 表示**退出**。门 t 使用 `CE(t) − CE(t+1)`，下一轮改善越大，越倾向继续。最后一轮接收剩余概率。阶段切换时保留门的 Adam 动量、更新步、数据游标及 DDP 语义。即使没有梯度，后置层和输出头仍计入算力。
+
+Hyperloop 仅当中间深度为窗口模式长度的整数倍时，各物理中间层在每轮循环中才保持同一窗口类型（准入的 4 块中间层配 SSSL 满足该条件）；`check()` 对未对齐的非 debug 布局给出警告。其配置中的描述性 `pre_layers`/`core_layers`/`post_layers`/`loops` 字段与插件从 `options` 读取的真实 6/4/6、loops=3 布局一致。成本摘要的 `core_layers` 列由共享的 `protocol/calibrate.py` 读取该配置字段生成，而非读取插件 options——这是需要向维护者反映的共享代码问题；插件不得为改动它而修改共享校准器。
 
 ## 稀疏注意力
 
