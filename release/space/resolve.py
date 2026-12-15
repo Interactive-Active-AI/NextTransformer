@@ -23,25 +23,37 @@ def verified_run(revision):
     raise RuntimeError("no verified PyPI release for this commit")
 
 
-if __name__ == "__main__":
-    with urlopen("https://pypi.org/pypi/nexttransformer/json", timeout=30) as response:
-        info = json.load(response)
-    version = info["info"]["version"]
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise ValueError("expected a stable version")
-    revision = subprocess.check_output(
-        ["git", "rev-parse", "--verify", f"refs/tags/v{version}^{{commit}}"], text=True
-    ).strip()
-    run_id = verified_run(revision)
+def latest_version(tags):
+    """Compare stable tags numerically. An unverified tag must never promote an older wheel."""
+    versions = [tag[1:] for tag in tags if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)]
+    if not versions:
+        raise ValueError("no stable release tags")
+    return max(versions, key=lambda value: tuple(map(int, value.split("."))))
+
+
+def verified_wheel(version, info):
+    if info["info"]["version"] != version:
+        raise ValueError("PyPI version differs from the release tag")
     name = f"nexttransformer-{version}-py3-none-any.whl"
     wheel, = (f for f in info["urls"] if f["filename"] == name and not f["yanked"])
     digest = wheel["digests"]["sha256"]
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("expected the published wheel digest")
-    # The simple index can lag behind the release API on a fresh upload.
     url = wheel["url"]
     if not re.fullmatch(r"https://files\.pythonhosted\.org/packages/[a-f0-9/]+/" + re.escape(name), url):
         raise ValueError("unexpected PyPI wheel URL")
+    return url, digest
+
+
+if __name__ == "__main__":
+    # During propagation both the project JSON and the simple index can still show the last release.
+    version = latest_version(subprocess.check_output(["git", "tag", "--list", "v*"], text=True).splitlines())
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "--verify", f"refs/tags/v{version}^{{commit}}"], text=True
+    ).strip()
+    run_id = verified_run(revision)
+    with urlopen(f"https://pypi.org/pypi/nexttransformer/{version}/json", timeout=30) as response:
+        url, digest = verified_wheel(version, json.load(response))
     release = {"version": version, "revision": revision, "wheel_sha256": digest, "run_id": run_id}
     Path("release.json").write_text(json.dumps(release))
     Path("wheel.txt").write_text(f"{url} --hash=sha256:{digest}\n")

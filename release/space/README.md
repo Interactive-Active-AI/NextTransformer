@@ -7,12 +7,13 @@ sdk: static
 app_file: index.html
 pinned: false
 license: mit
-short_description: Explore verified Dense and MoE architectures in PyTorch
+short_description: Explore Dense and MoE methods in PyTorch and Transformers
 ---
 
 # NextTransformer Methods
 
 Search the model registry, compare tiny and reference configurations, and copy a runnable CPU example.
+Choose PyTorch or [Transformers](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/hf/README.md) to update the install command and example together.
 The default Dense preset omits standard value embeddings. A reference configuration keeps the published architecture.
 
 This static Space displays results computed by the [release workflow](https://github.com/Interactive-Active-AI/NextTransformer/actions/workflows/library-space.yml).
