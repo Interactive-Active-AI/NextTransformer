@@ -5,8 +5,8 @@ import json
 import pytest
 import torch
 
-from moe import plugins
 from nexttransformer import library as nt
+from nexttransformer.library.config import plugins
 from nexttransformer.models import METHODS, build_model
 from nexttransformer.models.config import debug_config
 
