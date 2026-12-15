@@ -41,7 +41,7 @@ MQA、GQA、MLA-QK 和 MLA-NoPE-QK 均来自尚未移植到当前主线的冻结
 
 ## 循环与稀疏结构
 
-[Hyperloop](./hyperloop/) 是参考协议下首个完成独立审计的循环结构运行：第 44,250 步 rank 0 磁盘配额故障级联引发 NCCL 对等显存中断后分两段完成，从第 44,000 步检查点经校验恢复；周期验证 BPB **0.676524**，CORE ×100 **32.1385**，累计算力 **−0.138%**。UT-ACT、Fixed Recursive、Huginn、Ouro、DeepLoop、DSA、QSA、NSA、Seer 和 MoBA 均记录了完整训练、全部计划评测和训练器的累计审计。在对原运行目录完成独立只读审计前，记录中的 `complete` 保持为 `false`。稀疏方法训练使用 kernel 后端，CORE 评测始终走参考实现。
+UT-ACT、Fixed Recursive、Huginn、Ouro、DeepLoop、DSA、QSA、NSA、Seer 和 MoBA 均记录了完整训练、全部计划评测和训练器的累计审计。在对原运行目录完成独立只读审计前，记录中的 `complete` 保持为 `false`。稀疏方法训练使用 kernel 后端，CORE 评测始终走参考实现。
 
 ## 历史原生模型
 

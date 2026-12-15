@@ -59,9 +59,7 @@ the 2,048-token context that window covers every causal key, so it is a 1:1 GDN/
 
 ## Looped and sparse
 
-[Hyperloop](./hyperloop/) is the first fully audited looped run under the reference protocol: two segments after a
-disk-quota failure on rank 0 at update 44,250 cascaded into NCCL peer-memory aborts, a verified resume from checkpoint 44,000, periodic validation BPB
-**0.676524** and **32.1385 CORE ×100**, cumulative compute **−0.138%**. UT-ACT, Fixed Recursive, Huginn, Ouro, DeepLoop, DSA, QSA, NSA, Seer and MoBA report complete training and every
+UT-ACT, Fixed Recursive, Huginn, Ouro, DeepLoop, DSA, QSA, NSA, Seer and MoBA report complete training and every
 scheduled evaluation, with the trainer's cumulative compute audit. Their records keep `complete: false` until
 independent read-only audits of the original run directories are done. Sparse methods trained with the kernel backend;
 CORE always uses the reference path.
