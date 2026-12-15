@@ -36,6 +36,8 @@ result is an audited, file-backed record, and AI agents can research new archite
 
 ## News
 
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-15** · **[NextTransformer 0.2.0](#a-unified-api-for-dense-and-moe-architectures)** is on [PyPI](https://pypi.org/project/nexttransformer/0.2.0/). All [65 Dense and MoE methods](https://huggingface.co/spaces/NextTransformer/Methods) work with PyTorch and Hugging Face Transformers.
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-14** · **[MoRE](moe/methods/more/)** (Multi-channel Residual Enrichment) joins both [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) and [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) MoE leaderboards, accompanied by the research note [On the Design of Enriching Residuals](https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/). Contributed by [@Selen-Suyue](https://github.com/Selen-Suyue) and [@Enderfga](https://github.com/Enderfga).
 - <img src="https://img.shields.io/badge/BLOG-F6D7AB?style=flat-square" alt="Blog" height="18"> **2026-12-09** · New blog post: [Inside Arena v2](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/) covers how Arena v2 works, what the first three fully autonomous sessions produced, and the four problems they exposed in the benchmark, which Arena v3 sets out to fix. It comes with a [research trace](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/trace/) of all three sessions.
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-02** · **mHC, SimpleHC and HC** complete the [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) MoE comparison. All five baselines now have audited results at both widths. Contributed by [@Selen-Suyue](https://github.com/Selen-Suyue) and [@Enderfga](https://github.com/Enderfga).
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-11-26** · **240 TPP MoE residual results** are live across both tracks: all five arms (Baseline, HC, mHC, SimpleHC, iHC) on [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp), plus Baseline and iHC on [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp).
@@ -68,12 +70,99 @@ your browser.
 ## Results
 
 <!-- generated:leaderboard -->
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard"><img src=".github/assets/readme/results-en.svg" alt="CORE at update 46,875 for all 49 runs, against the Dense Baseline" width="100%"></a>
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard"><img src=".github/assets/readme/results-en.svg" alt="CORE at update 46,875 for all 51 runs, against the Dense Baseline" width="100%"></a>
 
 [Full leaderboard](https://interactive-active-ai.github.io/NextTransformer/docs/results/leaderboard/) · [Training replay](https://interactive-active-ai.github.io/NextTransformer/#leaderboard)
 <!-- /generated:leaderboard -->
 
+<a name="pypi-and-hugging-face"></a>
+
+## A unified API for Dense and MoE architectures
+
+[NextTransformer 0.2.0 on PyPI](https://pypi.org/project/nexttransformer/0.2.0/) includes **65 methods**
+(52 Dense, 13 MoE). Each method has the same ID in **PyTorch** and **Hugging Face Transformers**.
+The examples initialize small models on CPU without cloning the repository or downloading weights.
+NextTransformer is a [registered third-party library on the Hugging Face Hub](https://github.com/huggingface/huggingface.js/pull/3066).
+
+| Install in a fresh Python 3.10–3.13 environment | Use it to |
+| --- | --- |
+| `pip install nexttransformer` | Build [PyTorch models](nexttransformer/library/README.md) or reuse [HC, mHC, AttnRes and causal self-attention](nexttransformer/layers/README.md) in your own model |
+| `pip install 'nexttransformer[transformers]'` | Build models with [Transformers AutoClasses](nexttransformer/hf/README.md) and train from scratch with `Trainer` on a single device |
+| `pip install 'nexttransformer[hf]'` | Query the [Hugging Face Hub catalog](https://huggingface.co/spaces/NextTransformer/Methods) from Python with `nt.list_models(source="hub")` |
+
+### PyTorch
+
+Run mHC on Dense and MoE backbones, then switch to MoRE. All three use the same batch, vocabulary size
+and seed. Shift the targets by one token for next-token prediction.
+
+```python
+import torch
+from nexttransformer import library as nt
+
+ids = torch.arange(1, 9).unsqueeze(0)
+for method in ("dense/mhc", "moe/mhc", "moe/more"):
+    model = nt.create_model(method, vocab_size=1024, seed=42)
+    loss = model(ids[:, :-1], targets=ids[:, 1:])
+    loss.backward()
+    print(method, loss.item())
+```
+
+This loop checks the forward and backward passes at initialization. See the [leaderboard](#results) for trained models.
+
+Tiny and custom Dense models disable standard value embeddings (VE) by default.
+Pass `value_embeddings="native"` to use the method’s original policy. Reference configurations keep their original VE settings.
+
+### Hugging Face Transformers
+
+Importing `nexttransformer.hf` registers NextTransformer’s adapter in the current Python process.
+For the same MoRE model, pass **unshifted labels**. `AutoModelForCausalLM` shifts them internally.
+
+```python
+import torch
+from nexttransformer.hf import NextTransformerConfig
+from transformers import AutoModelForCausalLM
+
+ids = torch.arange(1, 9).unsqueeze(0)
+config = NextTransformerConfig.from_method("moe/more", vocab_size=1024, seed=42)
+model = AutoModelForCausalLM.from_config(config)
+output = model(input_ids=ids, labels=ids)
+output.loss.backward()
+print(output.logits.shape)  # torch.Size([1, 8, 1024])
+```
+
+Use `AutoModel` for hidden states. For training, add `NextTransformerCallback()` to
+[`Trainer`](https://interactive-active-ai.github.io/NextTransformer/docs/getting-started/library/#one-step-with-trainer)
+to keep Dense training stages and MoE router updates aligned with optimizer steps.
+
+<details>
+<summary><b>Count parameters in both full-size MoRE models without allocating weights</b></summary>
+
+```python
+from nexttransformer import library as nt
+
+for track in ("d768-240tpp", "d1024-240tpp"):
+    config = nt.reference_config("moe/more", track=track)
+    model = nt.create_model(config, device="meta")
+    print(track, f"{sum(p.numel() for p in model.parameters()):,}")
+```
+
+```text
+d768-240tpp 1,997,701,062
+d1024-240tpp 4,709,672,526
+```
+
+These totals include **all experts**. The [MoE protocol](moe/PROTOCOL.md#240-tpp-comparison)
+sets the token budget using the baseline’s active parameter count at each width, excluding the token
+embedding and output head. Save `config.to_dict()` and `config.fingerprint` to record the architecture
+and initialization settings.
+
+</details>
+
+[Compare logits across both APIs](https://interactive-active-ai.github.io/NextTransformer/docs/getting-started/library/#compare-logits) · [Browse all methods](https://huggingface.co/spaces/NextTransformer/Methods) · [Install and upgrade](https://interactive-active-ai.github.io/NextTransformer/docs/getting-started/library/)
+
 ## Quick start
+
+The steps below train a reference configuration on GPUs. To try a model on CPU, start with [the architecture API](#a-unified-api-for-dense-and-moe-architectures).
 
 **1. Install** (Linux, NVIDIA GPUs, [uv](https://docs.astral.sh/uv/)):
 
@@ -133,9 +222,9 @@ Contributor-hosted weights: [Dense (200B-token scaling run)](https://huggingface
 |---|---|
 | <img src="https://img.shields.io/badge/Baseline-7A8288?style=flat-square" alt="Baseline"> | Dense Baseline |
 | <img src="https://img.shields.io/badge/Residual-33456E?style=flat-square" alt="Residual"> | Standard Residual · AttnRes · HC · mHC · MSAR · AttnRes-Canon · SimpleHC · ButterflyRes |
-| <img src="https://img.shields.io/badge/Looped-8B5CF6?style=flat-square" alt="Looped"> | UT-ACT · Fixed Recursive · Huginn · Ouro · DeepLoop · MoR · LoopFormer · Circle Loop |
+| <img src="https://img.shields.io/badge/Looped-8B5CF6?style=flat-square" alt="Looped"> | UT-ACT · Fixed Recursive · Huginn · Ouro · DeepLoop · MoR · LoopFormer · Circle Loop · Hyperloop |
 | <img src="https://img.shields.io/badge/Sparse-E5607E?style=flat-square" alt="Sparse"> | DSA · QSA · NSA · SeerAttention-style · MoBA |
-| <img src="https://img.shields.io/badge/Linear-3F7FD9?style=flat-square" alt="Linear"> | DeltaNet · GSA + QK-norm · GLA · KDA · RetNet · ELU-Norm · GDN |
+| <img src="https://img.shields.io/badge/Linear-3F7FD9?style=flat-square" alt="Linear"> | DeltaNet · GSA + QK-norm · GLA · KDA · RetNet · ELU-Norm · GDN · Lightning |
 | <img src="https://img.shields.io/badge/Hybrid-F07856?style=flat-square" alt="Hybrid"> | GDN–MHA 3:1 · GDN–MHA 1:1 · GDN–SWA · DeltaNet–MHA · KDA–MLA-NoPE · GDN–QSA · MoBA–MHA |
 | <img src="https://img.shields.io/badge/Others-D99A2B?style=flat-square" alt="Others"> | SSSL · MQA · GQA · MLA-QK · MLA-NoPE-QK · Gated Attention · elementwise · Gated Attention · headwise · XSA · Exclusive Self Attention · Inkling REL · Static ShortConv · MLP output · Dynamic-KV ShortConv · MLP output · Hydra · Standalone Canon layers A–D |
 <!-- /generated:model-zoo -->
@@ -239,7 +328,7 @@ Community projects that extend NextTransformer.
 - **2K scaling:** start with the [T3 size sweep](https://interactive-active-ai.github.io/NextTransformer/#scaling), refine the fits, check preregistered forecasts, then hold out C200 for the final test.
 - **MoE track:** the [240 TPP leaderboard](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) updates with each published run.
 - **Hybrid GDN + QSA:** completed formal results, cumulative audit and [run notes](https://interactive-active-ai.github.io/NextTransformer/docs/results/runs/qsa_hybrid/).
-- **Planned:** checkpoints and the tokenizer on the Hugging Face Hub.
+- **Model releases** · Find published weights and tokenizers on the [Hugging Face Hub](https://huggingface.co/NextTransformer/models) and released architectures in the [method catalog](https://huggingface.co/spaces/NextTransformer/Methods).
 
 More on the [roadmap](https://interactive-active-ai.github.io/NextTransformer/docs/roadmap/).
 

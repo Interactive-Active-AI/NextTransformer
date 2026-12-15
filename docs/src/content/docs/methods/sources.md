@@ -23,6 +23,7 @@ the local adaptations.
 | [mHC](https://arxiv.org/html/2512.24880v2) | arXiv v2: Eqs. 7–9, Appendix Table 5 (n = 4, gate scale 0.01, 20 iterations) |
 | [Attention Residuals](https://arxiv.org/abs/2603.15031v1) | arXiv v1: §3, Fig. 2; [official repository](https://github.com/MoonshotAI/Attention-Residuals/tree/85e22310fe5ee860b4a023de312d791de8a5a5e6) |
 | [lucidrains/hyper-connections](https://github.com/lucidrains/hyper-connections/blob/e89e30357d1f79945b0d3558e6721451ff68789a/hyper_connections/manifold_constrained_hyper_connections.py) | Consulted only for mHC static-bias initialization |
+| [Hyperloop Transformers](https://github.com/azeitoun/hyperloop-transformer/tree/0fc076739de5f4be2ef062eef1a3fe9a325eb063) | `0fc076739de5f4be2ef062eef1a3fe9a325eb063`; Apache-2.0; `litgpt_model.py` (PreMapping / PostMapping / DiagonalGateResMapping, per-loop position embeddings, mean stream merge) |
 
 The readable mathematical references are implemented independently, except for the attributed MSAR kernel dependency
 described below. CUDA linear training calls the external MIT-licensed `fla-core==0.5.2`, hash-pinned in `requirements/linear.txt`.
@@ -49,10 +50,18 @@ position rules; sparse methods use their own selections rather than an extra SSS
 | `huginn` | [Recurrent depth v2](https://arxiv.org/html/2502.05171v2): sampled depth and state, input injection, truncated backpropagation | One clipped Poisson-lognormal depth per update, at most 4 loops, the final 2 backpropagated; keyed by routing seed and step. Row state noise is keyed by seed and global row. State and prelude are concatenated, projected, with sandwich RMSNorm. Not the complete published Huginn model. |
 | `ouro` | [Ouro v1](https://arxiv.org/html/2510.25741v1): multi-depth objective, entropy reward, dedicated gate phase | Coda and head at every loop. Joint exit-probability-weighted CE minus 0.1 × entropy; the final 1,024 updates train only the gate using the detached next-loop CE improvement. Evaluation selects logits at cumulative exit probability 0.5; reference execution still computes all candidates. |
 | `deeploop` | [DeepLoop v2](https://arxiv.org/abs/2607.13491v2): shared-depth alpha/beta stabilization | Two full-stack traversals; each attention and MLP sublayer uses `RMSNorm(alpha·x + F(RMSNorm(x)))`, alpha = √(2N). V/O and both FFN matrices use the beta = 1/√(8N) Xavier gain; Q/K keep native initialization. Native residual/x0 mixing is disabled; the extra VE value path is also scaled by beta. |
+| `hyperloop` | [Hyperloop Transformers](https://arxiv.org/abs/2604.21254) (Zeitoun, Torroba-Hennigen, Kim; Apache-2.0 [code](https://github.com/azeitoun/hyperloop-transformer)): a looped middle block wrapped in hyper-connections — sigmoid read (bias 1/n), 2·sigmoid write (bias 0), diagonal sigmoid residual gate (bias 1), gate scale α = 0.01, a learned per-loop position embedding, and a mean merge over streams | Begin stack runs once and its output is replicated into `streams` residual streams; a shared middle stack recurs `loops` times with ordinary internal skip connections. Each loop reads one branch input via the sigmoid PreMapping, runs the whole middle block, adds its per-loop position embedding, and writes back through `HyperConnection.write` with a diagonal sigmoid residual gate and 2·sigmoid PostMapping; streams are averaged before the end stack. Uses the paper's `diagonal_gate` mixing (not mHC's Sinkhorn projection) and mean merge (`average_fin_res_proj`). Compute-matched layout — begin/end fixed, a small middle block sized to the SSSL FLOPs anchor — rather than the paper's proportional begin/middle/end split; projection and position embeddings initialize at the repo-convention std, from scratch. The shell keeps VE, backout, SSSL windows and the learned residual/x0 scalars inside blocks. Cached generation is outside the reference contract (full-sequence train/eval only). |
 
 Ouro gate logits mean **exit**. Gate t uses `CE(t) − CE(t+1)`, so a greater improvement favours continuation; the final
 loop receives the remaining mass. Gate Adam moments, the update index, data cursor and DDP semantics are preserved at
 the phase boundary. No-gradient coda and head work is not free.
+
+Hyperloop keeps one window type per physical middle layer across loops only when the middle depth is a multiple of the
+window-pattern length (the admitted 4-block middle over SSSL satisfies this); `check()` warns on misaligned non-debug
+layouts. Its configuration's descriptive `pre_layers`/`core_layers`/`post_layers`/`loops` fields mirror the actual
+6/4/6, loops=3 layout that the plugin reads from `options`. The cost summary's `core_layers` column is emitted by the
+shared `protocol/calibrate.py` from that config field rather than from plugin options — a shared-code point for
+maintainers; a plugin must not edit the shared calibrator to change it.
 
 ## Sparse attention
 
@@ -87,6 +96,7 @@ accompany the code.
 | `retnet` | [RetNet](https://arxiv.org/abs/2307.08621) | Fixed head-specific decay, rotary positions, retention update, output gate. The published GroupNorm is replaced with the native per-head RMSNorm. |
 | `elu_qknorm` (ELU-Norm) | [Linear Transformer](https://arxiv.org/abs/2006.16236) | Per-head RMSNorm and a fixed scale of 8 precede the positive feature map. The output uses per-head RMSNorm on the accumulated state readout. |
 | `gdn` | [Gated DeltaNet](https://arxiv.org/abs/2412.06464) | `S ← α(I − βkkᵀ)S + βkvᵀ`; scalar per-head decay before the delta update; output RMSNorm × gain × SiLU gate. K/V dimension 128. |
+| `lightning` | [Lightning Attention (MiniMax-01)](https://arxiv.org/abs/2501.08313) §2.2.1, Algorithm 1; [released MiniMax-Text-01 code](https://huggingface.co/MiniMaxAI/MiniMax-Text-01) | NormAttention linearized to `O = Norm(Q (Kᵀ V))`, tiled into a within-block left product `[(Q_t K_tᵀ) ⊙ M ⊙ D] V_t` and a between-block right product `(Q_t ⊙ d_q) (KV)` with the released model's per-head decay `D[t,u] = exp(-s_h (t-u))` and `KV ← exp(-s_h B) KV + (K_t ⊙ d_k)ᵀ V_t` accumulated in FP32. Q/K RMS-normalized, RoPE, `1/√d` Q scale; the attention output is RMS-normalized over the full width before a SiLU output gate (the paper's "SiLU and gating"), as in the released code. The MiniMax hybrid ratio (one softmax block every eight) and MoE FFN are not reproduced. Plugin `nexttransformer/methods/lightning`. |
 
 `elu_norm` follows the NormAttention idea: remove the denominator and apply a per-head output RMSNorm with a learned
 gain. `elu_qknorm` additionally applies a parameter-free FP32 RMSNorm to q and k **before** φ and multiplies by a fixed

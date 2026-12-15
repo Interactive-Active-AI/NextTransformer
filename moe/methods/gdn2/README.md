@@ -3,7 +3,8 @@
 Two research plugins compare gated delta updates in the short mixer slots.
 On d768 the first three layers of each four-layer group use a delta mixer;
 layers 4 and 8 use the track's full attention. Both plugins keep the baseline
-residual streams, router, routed experts, shared expert and objective.
+residual stream, router, routed expert width and objective. They adjust the
+shared expert width to match the training budget.
 
 | Method | Log decay | Erase and write |
 | --- | --- | --- |
@@ -46,7 +47,7 @@ this pinned backend and a successful BF16 parity run before any training.
 
 The hybrid `moe/compute.py` adjustment charges softmax attention only on layers that invoke `moe.model.attention`
 (layers 4 and 8 on `d768-240tpp`), while the short-layer projections and recurrent updates are measured under the
-track's PyTorch flop-counter and calibrated via `expert_width` to stay within the 1% admission window. The read-only
+track's PyTorch flop-counter. Calibration varies `shared_expert_width` to stay within the 1% admission window. The read-only
 `research_cost.py` diagnostic provides an analytical cross-check of the recurrent contractions and short convolution.
 Admitted `d768-240tpp` configurations, cost proofs, audits, and formal results are recorded under
 `moe/configs/d768-240tpp/`, `moe/evidence/`, and `moe/results/d768-240tpp/`.

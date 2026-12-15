@@ -48,9 +48,11 @@ if __name__ == "__main__":
 import argparse
 from contextlib import nullcontext
 from dataclasses import asdict
+import gc
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -274,6 +276,22 @@ def parse(argv=None):
     return args
 
 
+def _wrap_ddp(model, device, world):
+    if world <= 1:
+        return model
+    ddp = DDP(model, device_ids=[device.index] if device.type == "cuda" else None,
+              broadcast_buffers=False, gradient_as_bucket_view=True)
+    # NCCL ReduceOp.AVG scales by a pre-rounded BF16 1/world factor, which is exact for
+    # powers of two (2, 4, 8, 16, 32, ...) but can differ by 1 ULP for non-power-of-two
+    # world sizes compared to PyTorch DDP's higher-precision reciprocal scaling.
+    if device.type == "cuda" and (world & (world - 1)) == 0:
+        def _avg_hook(_state, bucket):
+            fut = dist.all_reduce(bucket.buffer(), op=dist.ReduceOp.AVG, async_op=True).get_future()
+            return fut.then(lambda f: f.value()[0])
+        ddp.register_comm_hook(state=None, hook=_avg_hook)
+    return ddp
+
+
 def main(argv=None):
     args = parse(argv)
     p, train_config = Protocol(), NativeTrainConfig()
@@ -341,7 +359,7 @@ def main(argv=None):
     if args.speedups:
         from nexttransformer.runtime import speedups
         speedups.install(args.speedups)
-        if speedups.active("data") and shares == 1:  # shared streams also skip rows on the CPU
+        if speedups.active("data") and device.type == "cuda":
             from nexttransformer.runtime.speedups.prefetch import PrefetchedStream
             stream = PrefetchedStream(stream)
     model = build_model(config, device, seed=p.seed)
@@ -351,8 +369,7 @@ def main(argv=None):
     model.set_training_stage(start_step)
 
     def wrap():
-        return DDP(model, device_ids=[device.index] if device.type == "cuda" else None,
-                   broadcast_buffers=False) if world > 1 else model
+        return _wrap_ddp(model, device, world)
 
     wrapped = wrap()
     optimizer = build_optimizer(model, train_config)
@@ -377,6 +394,8 @@ def main(argv=None):
         if changed: raise ValueError(f"resume software differs from checkpoint: {changed}")
         state, state["software"] = previous, software
         state["mode"] = mode
+        if previous["step"] > 0 and not optimizer.state:
+            raise ValueError("resumed optimizer checkpoint at step > 0 has empty optimizer state")
         if stream.rows*stream_world*config.sequence_len != state["input_tokens"]:
             raise ValueError("checkpoint token count differs from the exact data cursor")
         del saved
@@ -491,68 +510,92 @@ def main(argv=None):
         warm_up()
         gate_built = config.method == "ouro" and state["step"] >= gate_boundary(config)
         window = []
-        for step in range(state["step"], stop):
-            if config.method == "ouro" and not gate_built and step >= gate_boundary(config):
-                # Gate-only stage: rebuild the optimizer (keeping the gate's moments) and the reducer.
-                optimizer, changed = transition_stage(model, optimizer, step, train_config)
-                if changed and world > 1:
-                    del wrapped
-                    wrapped = wrap(); warm_up()
-                gate_built = True
-                event(dict(event="stage_transition", step=step, stage="gate_only"))
-            model.set_step(step)
-            synchronize(device); begin = time.perf_counter(); data_seconds = 0.
-            if device.type == "cuda": torch.cuda.reset_peak_memory_stats(device)
-            optimizer.zero_grad(set_to_none=True)
-            lr = set_schedule(optimizer, step, train_config)
-            totals = torch.zeros(3, device=device, dtype=torch.float64)
-            batches = share_batches(stream, args.micro_batch, stream_rows, rank % shares, shares, device)
-            for micro in range(accumulation):
-                t = time.perf_counter(); x, y = next(batches); data_seconds += time.perf_counter()-t
-                model.set_row_offset(step*rows+rank*(rows//world)+micro*args.micro_batch)
-                with wrapped.no_sync() if world > 1 and micro < accumulation-1 else nullcontext():
-                    loss = wrapped(x, y)
-                    (loss/accumulation).backward()
-                # Dense delegates to the native forward and leaves these unset.
-                lm = model.last_lm_loss if model.last_lm_loss is not None else loss
-                aux = model.last_aux_loss if model.last_aux_loss is not None else torch.zeros((), device=device)
-                totals += torch.stack((lm.detach().double()/(accumulation*world), aux.detach().double()/(accumulation*world),
-                                       x.new_full((), x.numel(), dtype=torch.float64)))  # filled on the device: a copy from the host would drain the queue
-            # The rows of this stream that the other share keeps; afterwards every copy has the 8-rank state.
-            t = time.perf_counter()
-            if next(batches, None) is not None: raise RuntimeError("micro batches do not cover the stream's rows")
-            data_seconds += time.perf_counter()-t
-            grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), float("inf"), error_if_nonfinite=True)
-            synchronize(device); optimizer_start = time.perf_counter()
-            optimizer.step()
-            synchronize(device); optimizer_seconds = time.perf_counter()-optimizer_start
-            lm, aux, tokens = reduce_sum(totals).tolist()
-            if int(tokens) != step_tokens: raise RuntimeError("training input-token budget drift")
-            cost, _ = stage_cost(proof, config, step)
-            if full_batch: budget.advance(step_tokens, cost)
-            duration = time.perf_counter()-begin
-            state.update(step=step+1, input_tokens=state["input_tokens"]+step_tokens,
-                         next_global_sequence=(state["input_tokens"]+step_tokens)//config.sequence_len,
-                         theory_flops=state["theory_flops"]+int(cost)*step_tokens//p.global_batch_tokens,
-                         training_seconds=state["training_seconds"]+duration)
-            window = (window+[cost])[-p.val_every:]
-            rolling = sum(window)/(len(window)*p.global_batch_tokens*dense_per_token)-1
-            if len(window) == p.val_every and abs(rolling) > p.routing_warning:
-                event(dict(event="budget_anomaly", step=step+1, rolling_relative_error=rolling))
-            if (step+1) % args.log_every == 0 or step == 0 or step+1 == stop:
-                event(dict(event="train", step=step+1, input_tokens=state["input_tokens"], loss=lm+aux, lm_loss=lm,
-                           aux_loss=aux, grad_norm=float(grad_norm), lr_multiplier=lr, theory_flops=state["theory_flops"],
-                           theory_relative_error=state["theory_flops"]/state["input_tokens"]/dense_per_token-1,
-                           step_seconds=duration, data_seconds=data_seconds, optimizer_seconds=optimizer_seconds,
-                           tokens_per_second=tokens/duration, gpu_hours=world*state["training_seconds"]/3600,
-                           mfu_theory=cost*step_tokens/p.global_batch_tokens/(duration*world*peak) if peak else None,
-                           peak_memory_bytes=torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0))
-            scheduled_evaluations(step+1)
-            protocol = (step+1) % train_config.checkpoint_every == 0 or step+1 == stop
-            segment_end = bool(args.max_wall_hours) and (time.monotonic()-started)/3600 >= args.max_wall_hours \
-                and step+1 < stop
-            if protocol or (step+1) % args.rolling_every == 0 or segment_end: checkpoint()
-            if segment_end: break
+        gc_was_enabled = gc.isenabled()
+        if world > 1 or device.type == "cuda":
+            gc.collect()
+            gc.disable()
+        try:
+            for step in range(state["step"], stop):
+                if config.method == "ouro" and not gate_built and step >= gate_boundary(config):
+                    # Gate-only stage: rebuild the optimizer (keeping the gate's moments) and the reducer.
+                    optimizer, changed = transition_stage(model, optimizer, step, train_config)
+                    if changed and world > 1:
+                        del wrapped
+                        wrapped = wrap(); warm_up()
+                    gate_built = True
+                    event(dict(event="stage_transition", step=step, stage="gate_only"))
+                model.set_step(step)
+                synchronize(device); begin = time.perf_counter(); data_seconds = 0.
+                if device.type == "cuda": torch.cuda.reset_peak_memory_stats(device)
+                optimizer.zero_grad(set_to_none=True)
+                lr = set_schedule(optimizer, step, train_config)
+                totals = None
+                batches = share_batches(stream, args.micro_batch, stream_rows, rank % shares, shares, device)
+                for micro in range(accumulation):
+                    t = time.perf_counter(); x, y = next(batches); data_seconds += time.perf_counter()-t
+                    model.set_row_offset(step*rows+rank*(rows//world)+micro*args.micro_batch)
+                    with wrapped.no_sync() if world > 1 and micro < accumulation-1 else nullcontext():
+                        loss = wrapped(x, y)
+                        (loss/accumulation).backward()
+                    # Dense delegates to the native forward and leaves these unset.
+                    lm = model.last_lm_loss if model.last_lm_loss is not None else loss
+                    aux = model.last_aux_loss if model.last_aux_loss is not None else torch.zeros((), device=device)
+                    term = torch.stack((lm.detach().double()/(accumulation*world), aux.detach().double()/(accumulation*world),
+                                        x.new_full((), x.numel(), dtype=torch.float64)))  # filled on the device: a copy from the host would drain the queue
+                    totals = term if totals is None else totals + term
+                # The rows of this stream that the other share keeps; afterwards every copy has the 8-rank state.
+                t = time.perf_counter()
+                if next(batches, None) is not None: raise RuntimeError("micro batches do not cover the stream's rows")
+                data_seconds += time.perf_counter()-t
+                totals_work = dist.all_reduce(totals, async_op=True) if dist.is_initialized() else None
+                try:
+                    grads = [param.grad for param in model.parameters() if param.grad is not None]
+                    grad_norm = torch.nn.utils.get_total_norm(grads, norm_type=2.0, error_if_nonfinite=False)
+                    del grads
+                    grad_norm_val = float(grad_norm)
+                finally:
+                    if totals_work is not None:
+                        totals_work.wait()
+                if not math.isfinite(grad_norm_val):
+                    raise RuntimeError("The total norm of order 2.0 for gradients from `parameters` is non-finite, so it cannot be clipped.")
+                optimizer_start = time.perf_counter()
+                optimizer.step()
+                synchronize(device)
+                optimizer_seconds = time.perf_counter()-optimizer_start
+                lm, aux, tokens = totals.tolist()
+                if int(tokens) != step_tokens: raise RuntimeError("training input-token budget drift")
+                cost, _ = stage_cost(proof, config, step)
+                if full_batch: budget.advance(step_tokens, cost)
+                duration = time.perf_counter()-begin
+                state.update(step=step+1, input_tokens=state["input_tokens"]+step_tokens,
+                             next_global_sequence=(state["input_tokens"]+step_tokens)//config.sequence_len,
+                             theory_flops=state["theory_flops"]+int(cost)*step_tokens//p.global_batch_tokens,
+                             training_seconds=state["training_seconds"]+duration)
+                window = (window+[cost])[-p.val_every:]
+                rolling = sum(window)/(len(window)*p.global_batch_tokens*dense_per_token)-1
+                if len(window) == p.val_every and abs(rolling) > p.routing_warning:
+                    event(dict(event="budget_anomaly", step=step+1, rolling_relative_error=rolling))
+                if (step+1) % args.log_every == 0 or step == 0 or step+1 == stop:
+                    event(dict(event="train", step=step+1, input_tokens=state["input_tokens"], loss=lm+aux, lm_loss=lm,
+                               aux_loss=aux, grad_norm=grad_norm_val, lr_multiplier=lr, theory_flops=state["theory_flops"],
+                               theory_relative_error=state["theory_flops"]/state["input_tokens"]/dense_per_token-1,
+                               step_seconds=duration, data_seconds=data_seconds, optimizer_seconds=optimizer_seconds,
+                               tokens_per_second=tokens/duration, gpu_hours=world*state["training_seconds"]/3600,
+                               mfu_theory=cost*step_tokens/p.global_batch_tokens/(duration*world*peak) if peak else None,
+                               peak_memory_bytes=torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0))
+                if (step + 1) % p.val_every == 0 and not gc.isenabled():
+                    gc.collect()
+                scheduled_evaluations(step+1)
+                protocol = (step+1) % train_config.checkpoint_every == 0 or step+1 == stop
+                segment_end = bool(args.max_wall_hours) and (time.monotonic()-started)/3600 >= args.max_wall_hours \
+                    and step+1 < stop
+                if protocol or (step+1) % args.rolling_every == 0 or segment_end: checkpoint()
+                if segment_end: break
+        finally:
+            if gc_was_enabled:
+                gc.enable()
+            if hasattr(stream, "close"):
+                stream.close()
 
         complete = state["step"] == p.steps and not smoke
         if complete:

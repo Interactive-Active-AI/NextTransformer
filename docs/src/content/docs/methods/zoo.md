@@ -3,7 +3,7 @@ title: Model zoo
 description: Every method in NextTransformer, by family.
 ---
 
-NextTransformer has 51 model cards in seven families. Every method runs in the same shell and is calibrated to
+NextTransformer has 53 model cards in seven families. Every method runs in the same shell and is calibrated to
 the same training compute. Open a method in the [observatory](https://interactive-active-ai.github.io/NextTransformer/#atlas) for its architecture diagram, curves and
 model card; "registered" methods have a card and a configuration but no published run, and "arena only" results are
 shown in the [arena](https://interactive-active-ai.github.io/NextTransformer/#arena), not on the leaderboard.
@@ -19,6 +19,7 @@ shown in the [arena](https://interactive-active-ai.github.io/NextTransformer/#ar
 | Looped | Mixture-of-Recursions · MoR (`mor`) | [Mixture-of-Recursions: Learning Dynamic Recursive Depths for Adaptive Token-Level Computation](https://arxiv.org/abs/2507.10524) | published |
 | Looped | LoopFormer-Fixed2 (`loopformer`) | [LoopFormer: Elastic-Depth Looped Transformers for Latent Reasoning via Shortcut Modulation](https://arxiv.org/abs/2602.11451) | published |
 | Looped | Circle Loop (`circle`) | Circle Loop · method specification | published |
+| Looped | Hyperloop (`hyperloop`) | [Hyperloop Transformers](https://arxiv.org/abs/2604.21254) | published |
 | Sparse | DeepSeek Sparse Attention · DSA (`dsa`) | [DeepSeek-V3.2-Exp · DeepSeek Sparse Attention](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/DeepSeek_V3_2.pdf) | published |
 | Sparse | Qwen Sparse Attention · QSA (`qsa`) | [Qwen3.8-Next technical report · §2.1.2 QSA](https://arxiv.org/html/2608.30320v1#S2.SS1.SSS2) | published |
 | Sparse | Native Sparse Attention · NSA (`nsa`) | [Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention](https://arxiv.org/abs/2502.11089) | published |
@@ -31,6 +32,7 @@ shown in the [arena](https://interactive-active-ai.github.io/NextTransformer/#ar
 | Linear | RetNet · Retention (`retnet`) | [Retentive Network: A Successor to Transformer for Large Language Models](https://arxiv.org/abs/2307.08621) | published |
 | Linear | ELU-Norm (`elu_qknorm`) | [Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention](https://arxiv.org/abs/2006.16236) | published |
 | Linear | Gated DeltaNet · GDN (`gdn`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | published |
+| Linear | Lightning Attention · Lightning (`lightning`) | [MiniMax-01: Scaling Foundation Models with Lightning Attention](https://arxiv.org/abs/2501.08313) | published |
 | Residual | Standard Residual (`residual_standard`) | [Identity Mappings in Deep Residual Networks](https://arxiv.org/abs/1603.05027) | published |
 | Residual | Block Attention Residuals · AttnRes (`attnres`) | [Attention Residuals](https://arxiv.org/abs/2603.15031) | published |
 | Residual | Hyper-Connections · HC (`hc`) | [Hyper-Connections](https://arxiv.org/abs/2409.19606) | published |

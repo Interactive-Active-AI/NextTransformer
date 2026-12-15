@@ -17,7 +17,7 @@ launch/train.sh --config configs/baseline/dense_full.json --output runs/x --micr
 | `readout` | soft cap and cross entropy around ATen's `log_softmax` | every method |
 | `embedding` | dense embedding gradients, one sort per batch for all tables | every method |
 | `attention` | rotary + QK norm + scale, the value-embedding gate, and the input gradient of the projections | softmax attention layers |
-| `data` | row packing on a background thread | every method with its own stream per rank |
+| `data` | row packing on a background thread | every method (exclusive and shared streams) |
 | `weights` | `weight.to(bf16)`, once per update instead of once per micro batch | every `Linear` |
 | `addnorm` | `x+attn(...)` with the next norm, the residual mix with the first norm, and the residual gradients around them | methods on the shared `Block` |
 
@@ -38,10 +38,26 @@ since SDPA flash is not deterministic either. Use `exact` where a run must match
 
 ## Off by default; formal runs accept `exact`
 
-Nothing changes unless `--speedups` is given. Formal runs accept only `exact` or a comma list of its parts,
-which reproduce the default path bit for bit; the trainer refuses `all`, `cudnn` and `merge` with `--formal`.
+The kernel and prefetch patches in this package remain off unless `--speedups` is given. Formal runs accept only
+`exact` or a comma list of its parts, which reproduce the default path bit for bit; the trainer refuses `all`,
+`cudnn` and `merge` with `--formal`. Separately from `--speedups`, bit-exact default-path improvements (fast
+`BestFitStream` packing, DDP `gradient_as_bucket_view` with power-of-two CUDA `ReduceOp.AVG`, periodic GC at
+`val_every`, and multi-node intra-node NCCL optimizer sharding) apply in the default trainer and optimizer while
+preserving bit identity.
 The selection is part of the segment's software identity: a resumed segment must use the same one, the audit
 rejects formal segments with anything outside `exact`, and the exported result records it as `proof.speedups`.
+
+## Resuming a multi-node run
+
+Keep the original code revision, software environment, `--speedups` selection and rank layout for each
+run. In particular, finish existing runs that shard optimizer state across the entire world with the
+revision that wrote their checkpoints.
+
+New multi-node NCCL runs with a uniform, contiguous local rank layout can shard optimizer state within
+each node. This also applies when `--speedups` is omitted. The checkpoint records the effective
+intra-node layout. Loading checks that layout and the optimizer state shapes before the next update.
+Changing the number of ranks per node can invalidate a checkpoint even if the total world size stays
+the same. A layout mismatch stops the restore. Resume with the original layout and code revision.
 
 ## Gains depend on the GPU
 

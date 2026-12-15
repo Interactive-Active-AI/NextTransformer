@@ -13,6 +13,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | looped | `deeploop` | 12 | 6,144 | 742,392,722 | 4.660529 | -0.254% | joint |
 | looped | `fixed_recursive` | 15 | 6,144 | 927,990,968 | 4.663054 | -0.200% | joint |
 | looped | `huginn` | 14 | 6,528 | 870,581,286 | 4.649327 | -0.494% | joint |
+| looped | `hyperloop` | 16 | 6,144 | 956,528,359 | 4.665965 | -0.138% | joint |
 | looped | `ouro` | 9 | 6,144 | 607,127,805 | 4.658210 | -0.304% | joint, gate_only |
 | looped | `ut_act` | 12 | 6,144 | 742,394,259 | 4.660085 | -0.264% | joint |
 | sparse | `dsa` | 22 | 6,400 | 1,316,236,406 | 4.650934 | -0.459% | burnin, joint |
@@ -26,6 +27,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | linear | `gdn` | 23 | 6,144 | 1,411,349,680 | 4.687197 | +0.317% | joint |
 | linear | `gla` | 23 | 6,144 | 1,411,207,816 | 4.642048 | -0.650% | joint |
 | linear | `kda` | 23 | 6,144 | 1,412,126,344 | 4.692443 | +0.429% | joint |
+| linear | `lightning` | 23 | 6,144 | 1,410,074,376 | 4.648153 | -0.519% | joint |
 | linear | `retnet` | 23 | 6,144 | 1,410,077,320 | 4.630060 | -0.906% | joint |
 | residual | `attnres` | 23 | 6,144 | 1,355,882,760 | 4.679857 | +0.160% | joint |
 | residual | `attnres_full_canon_abcd` | 23 | 6,144 | 1,357,154,568 | 4.695110 | +0.486% | joint |

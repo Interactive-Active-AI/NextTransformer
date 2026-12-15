@@ -2,7 +2,7 @@
   "formula": "moe-matmul-measured-attention-rule-v1",
   "method": "kda_plus",
   "track": "d768-240tpp",
-  "model_hash": "3cab733375a892104b954e0b74f2d9f2274e6802fd398230ca9062e6b044aef5",
+  "model_hash": "f5acdb21514cc5ff596e566259f7dc310238ac9e5bee21197c23f669ce3e0463",
   "torch": "2.9.1",
   "source": {
     "files": {
@@ -15,31 +15,31 @@
     },
     "sha256": "faadc1a6608a4aa34682ac8b3413c40f6110a7f321a9df91268968cf0816e70b"
   },
-  "flops_per_token": 929958912.0,
-  "matmul_per_token": 892200960.0,
+  "flops_per_token": 937036800.0,
+  "matmul_per_token": 899278848.0,
   "attention_per_token": 37757952.0,
   "per_block": [
-    57858048.0,
-    57858048.0,
-    57858048.0,
-    40135680.0,
-    57858048.0,
-    57858048.0,
-    57858048.0,
-    40135680.0
+    58742784.0,
+    58742784.0,
+    58742784.0,
+    41020416.0,
+    58742784.0,
+    58742784.0,
+    58742784.0,
+    41020416.0
   ],
-  "training_flops": 1.308774213868113e+19,
+  "training_flops": 1.3187352532038451e+19,
   "parameters": {
-    "total": 1709786916,
-    "active": 223430436,
+    "total": 2008237860,
+    "active": 224610084,
     "embedding": 77070336,
     "head": 77070336,
-    "active_non_embedding": 69289764,
-    "total_non_embedding": 1555646244
+    "active_non_embedding": 70469412,
+    "total_non_embedding": 1854097188
   },
   "anchor_flops_per_token": 936884736.0,
-  "relative_gap": -0.007392397094192815,
+  "relative_gap": 0.00016230811983253268,
   "admitted": true,
-  "knob": "expert_width",
-  "created": "2026-12-08"
+  "knob": "shared_expert_width",
+  "created": "2026-12-11"
 }
