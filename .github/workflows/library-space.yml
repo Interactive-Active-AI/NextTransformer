@@ -48,7 +48,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/clean"
           source "$RUNNER_TEMP/clean/bin/activate"
           python -m pip download --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.9.1
-          python -m pip download --no-deps --only-binary=:all: --require-hashes -r wheel.txt
+          python -m pip download --no-index --no-deps --only-binary=:all: --require-hashes -r wheel.txt
           python -m pip install ./torch-*.whl ./nexttransformer-*.whl
           python -m pip check
           python -I release/space/build.py release.json public

@@ -1,9 +1,9 @@
 """Select the latest public wheel only after its tag passed the PyPI round-trip job."""
 
 import json
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 from urllib.request import urlopen
 
 
@@ -38,7 +38,11 @@ if __name__ == "__main__":
     digest = wheel["digests"]["sha256"]
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("expected the published wheel digest")
+    # The simple index can lag behind the release API on a fresh upload.
+    url = wheel["url"]
+    if not re.fullmatch(r"https://files\.pythonhosted\.org/packages/[a-f0-9/]+/" + re.escape(name), url):
+        raise ValueError("unexpected PyPI wheel URL")
     release = {"version": version, "revision": revision, "wheel_sha256": digest, "run_id": run_id}
     Path("release.json").write_text(json.dumps(release))
-    Path("wheel.txt").write_text(f"nexttransformer=={version} --hash=sha256:{digest}\n")
+    Path("wheel.txt").write_text(f"{url} --hash=sha256:{digest}\n")
     print(f"Verified v{version} at {revision} with release run {run_id}")
