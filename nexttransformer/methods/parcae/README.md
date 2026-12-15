@@ -29,14 +29,18 @@ solely from the injection.
 Initialization follows the official code: `A_log = 0` (A = 1), `B` identity, `C` orthogonal with gain
 `sqrt(2/5)`, and `dt_bias` set so the initial decay equals `decay_init` (default `sqrt(1/5) ≈ 0.4472`,
 the official "scaled" `ssm_decay`). The state `h0` is a row-keyed truncated normal with std
-`sqrt(2/(5d))` (the paper's "like-init").
+`sqrt(2/(5d))` (the paper's "like-init"), drawn with `torch.randn` and `clamp(-3σ, 3σ)` as an
+approximation of the official `trunc_normal_` resampling (clamping piles tail mass at the boundary
+instead of resampling); the distributional difference is negligible and has no correctness impact.
 
 ## Truncated backpropagation and the fixed execution grid
 
 With mean recurrence `loops` (μ_rec) and `backprop_loops` (μ_bwd, default `ceil(μ_rec/2)`), each
 sequence draws `T_i ~ clamp(Poisson(μ_rec), 1, μ_rec)`; `k_i = min(T_i, μ_bwd)` loops carry gradient and
-`n_i = T_i − k_i` run under `no_grad` (paper Eq. 6, Algorithms 2/4). Per-sequence depth is the paper's
-loss-spike remedy.
+`n_i = T_i − k_i` run under `no_grad` (depth sampler: paper Algorithm 4 / Table 18; truncated
+backpropagation: Algorithms 2/4). Per-sequence depth is the paper's loss-spike remedy. The upper clamp
+at `μ_rec` truncates the Poisson upper tail — the official sampler clamps only at 1 and is unbounded
+above — lowering the mean effective depth to ≈2.38 versus ≈3.05 for the official sampler at `μ_rec = 3`.
 
 The cost ledger audits a single fake step and cannot infer a data-dependent loop count, so the trunk
 always executes exactly `(μ_rec − μ_bwd)` no-grad iterations followed by `μ_bwd` with-grad iterations —

@@ -61,6 +61,44 @@ def sequential_hidden(model, idx):
     return x
 
 
+def poisson_sequential_hidden(model, idx):
+    """Per-row oracle for Poisson sampling: row i runs its own n_i no-grad then k_i with-grad core
+    passes, at the same virtual depths the fixed grid assigns to those active steps (the attention
+    window keys off the virtual depth, so the indices must match the plugin's, not a packed 0..T_i)."""
+    c = model.config
+    begin, end = c.option("begin_layers"), c.option("end_layers")
+    loops, bwd = c.option("loops"), c.option("backprop_loops")
+    core = c.n_layer - begin - end
+    total = begin + loops * core + end
+    x = model._embed_reference(idx)
+    x0 = x
+    virtual = 0
+    for layer in range(begin):
+        x = model._block(x, x0, idx, layer, virtual, total)
+        virtual += 1
+    e = norm(x) if c.option("prelude_norm") else x
+    h0 = model._initialize_state(e)
+    n_per, k_per = model._depths(idx.shape[0], idx.device)
+    rows = []
+    for i in range(idx.shape[0]):
+        e_i, h, idx_i = e[i:i + 1], h0[i:i + 1], idx[i:i + 1]
+        with torch.no_grad():
+            for s in range(int(n_per[i])):
+                h = model.transformer.adapter(h, e_i)
+                for j in range(core):
+                    h = model._block(h, e_i, idx_i, begin + j, begin + s * core + j, total)
+        for s in range(int(k_per[i])):
+            r = loops - bwd + s
+            h = model.transformer.adapter(h, e_i)
+            for j in range(core):
+                h = model._block(h, e_i, idx_i, begin + j, begin + r * core + j, total)
+        rows.append(h)
+    x = model.transformer.readout(torch.cat(rows, 0))
+    for j in range(end):
+        x = model._block(x, x0, idx, begin + core + j, begin + loops * core + j, total)
+    return x
+
+
 @pytest.mark.parametrize("loops,bwd", [(1, 1), (2, 1), (3, 2), (4, 2)])
 def test_loop_execution_equals_sequential_execution(loops, bwd):
     model = build(loops=loops, bwd=bwd).eval()
@@ -84,6 +122,41 @@ def test_gradient_parity_with_sequential_oracle():
     assert set(grads) == {name for name, p in model.named_parameters() if p.requires_grad}
     model.zero_grad(set_to_none=True)
     logits = model._readout(sequential_hidden(model, idx), None)
+    oracle_loss = model._token_loss(logits, idx).mean()
+    oracle_loss.backward()
+    torch.testing.assert_close(oracle_loss, loss, rtol=1e-4, atol=1e-5)
+    for name, p in model.named_parameters():
+        if p.requires_grad:
+            assert p.grad is not None, name
+            torch.testing.assert_close(p.grad, grads[name], rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("loops,bwd", [(3, 2), (4, 2), (2, 1), (1, 1)])
+def test_poisson_sampling_matches_per_row_sequential_oracle(loops, bwd):
+    model = build(loops=loops, bwd=bwd, sampling="poisson-truncated-full").train()
+    model.set_training_stage(0)
+    c = model.config
+    idx = torch.randint(c.vocab_size, (8, c.sequence_len), generator=torch.Generator().manual_seed(23))
+    n_per, k_per = model._depths(idx.shape[0], idx.device)
+    totals = n_per + k_per
+    assert torch.all(totals >= 1) and torch.all(totals <= loops)
+    if loops == 1:
+        assert torch.all(totals == 1)  # clamp(Poisson, 1, 1): every row at depth one
+    else:
+        assert totals.unique().numel() > 1  # varying per-row depths exercise the torch.where masks
+    with torch.no_grad():
+        hidden, backout = model._ordinary_hidden(idx)
+        reference = poisson_sequential_hidden(model, idx)
+    assert backout is None
+    torch.testing.assert_close(hidden, reference, rtol=1e-5, atol=2e-6 * float(reference.abs().max()))
+    loss = model(idx, idx)
+    loss.backward()
+    grads = {name: p.grad.clone() for name, p in model.named_parameters() if p.grad is not None}
+    assert set(grads) == {name for name, p in model.named_parameters() if p.requires_grad}
+    if loops == 1:
+        assert all(g.any() for g in grads.values())  # all-T=1 still trains every parameter
+    model.zero_grad(set_to_none=True)
+    logits = model._readout(poisson_sequential_hidden(model, idx), None)
     oracle_loss = model._token_loss(logits, idx).mean()
     oracle_loss.backward()
     torch.testing.assert_close(oracle_loss, loss, rtol=1e-4, atol=1e-5)
