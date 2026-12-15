@@ -76,6 +76,8 @@ your browser.
 
 ## Quick start
 
+To try a randomly initialized Dense or MoE model on CPU, see the [architecture library](nexttransformer/library/README.md). The training instructions below use the reference configurations.
+
 **1. Install** (Linux, NVIDIA GPUs, [uv](https://docs.astral.sh/uv/)):
 
 ```bash

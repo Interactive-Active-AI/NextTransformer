@@ -74,6 +74,8 @@ AI agent 也可以在完全相同的规则下研究新架构。
 
 ## 快速开始
 
+想在 CPU 上试用随机初始化的 Dense 或 MoE 模型，可以直接使用[架构库](nexttransformer/library/README.md)。下方训练流程仍使用原有实验配置。
+
 **1. 安装**（Linux、NVIDIA GPU、[uv](https://docs.astral.sh/uv/)）：
 
 ```bash

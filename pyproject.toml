@@ -33,7 +33,17 @@ dev = ["pytest==8.4.2", "pytest-xdist==3.8.0"]
 notebooks = ["ipykernel>=7.1.0", "matplotlib>=3.10.8", "python-dotenv>=1.2.1"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["nexttransformer", "nanochat"]
+# Keep the training checkout intact. Ship the MoE model runtime and both sets
+# of reference presets, without the experiment records, audits or datasets.
+only-include = [
+    "nexttransformer", "nanochat", "configs",
+    "moe/__init__.py", "moe/budgets.py", "moe/spec.py", "moe/model.py",
+    "moe/plugins.py", "moe/compute.py", "moe/optim.py", "moe/methods", "moe/configs",
+]
+exclude = ["/configs/native", "/configs/scaling"]
+
+[tool.hatch.build.targets.wheel.sources]
+"configs" = "nexttransformer/library/configs"
 
 [tool.pytest.ini_options]
 markers = [
