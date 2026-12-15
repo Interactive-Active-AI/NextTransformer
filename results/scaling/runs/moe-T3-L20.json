@@ -1,0 +1,246 @@
+{
+ "id": "moe-T3-L20",
+ "name": "Vanilla MoE · T3-L20 · 2K",
+ "family": "moe",
+ "protocol": "nextt-scale-2k-v1",
+ "config": "configs/scaling/t3_moe_l20.json",
+ "configSha256": "edbe3c8d0475ff3b76eba50f556fe3c0ca1ea27010d6ff31841a0e5daeffaece",
+ "model": {
+  "layers": 20,
+  "uniqueLayers": 20,
+  "loops": 1,
+  "width": 1280,
+  "heads": 10,
+  "expertWidth": 320,
+  "routedExperts": 256,
+  "topK": 8,
+  "sequenceLength": 2048,
+  "vocabSize": 32768
+ },
+ "parameters": {
+  "total": 4234444866,
+  "blocks": 4150558720,
+  "activeUniqueBlocks": 290488320,
+  "activeExecutedBlocks": 290488320,
+  "blocksAndHead": 4192501760
+ },
+ "training": {
+  "steps": 36348,
+  "inputTokens": 38113640448,
+  "globalBatchTokens": 1048576,
+  "worldSize": 16,
+  "microBatch": 32,
+  "gradientAccumulation": 1,
+  "theoreticalGflopsPerToken": 2.623733904,
+  "trainingFlopsEstimate": 1.0000005064828335e+20,
+  "gpuHours": 576.6855936289176,
+  "medianMfu": null
+ },
+ "source": {
+  "sha256": "ec74cbfd19cfbe5c82d0c3c2cab2ea877987f302f992dcf24509254cd288b2ce",
+  "nativeManifestSha256": "7f37aebc75cf8b451fd9c9a1b19d71a6012f7f94678bf5dfbcb23aa12f6c5474",
+  "dataSha256": "c694fefb96ebc78590c5b8d477ed8b8c64c5bbab56941e4eb4cc8ea24c24693a",
+  "torch": "2.11.0+cu130",
+  "cuda": "13.0",
+  "attention": "sdpa"
+ },
+ "val": [
+  {
+   "step": 0,
+   "value": 3.1687957342511988
+  },
+  {
+   "step": 1000,
+   "value": 0.8416272915390842
+  },
+  {
+   "step": 2000,
+   "value": 0.8023469171151706
+  },
+  {
+   "step": 3000,
+   "value": 0.7860922143375084
+  },
+  {
+   "step": 4000,
+   "value": 0.7822107401489663
+  },
+  {
+   "step": 5000,
+   "value": 0.76973767910535
+  },
+  {
+   "step": 6000,
+   "value": 0.7667791457716397
+  },
+  {
+   "step": 7000,
+   "value": 0.7743154191762411
+  },
+  {
+   "step": 8000,
+   "value": 0.8036462525185577
+  },
+  {
+   "step": 9000,
+   "value": 0.912713354583976
+  },
+  {
+   "step": 10000,
+   "value": 0.7630544347317613
+  },
+  {
+   "step": 11000,
+   "value": 0.7570003967725453
+  },
+  {
+   "step": 12000,
+   "value": 0.7516821501980706
+  },
+  {
+   "step": 13000,
+   "value": 0.7494900274159035
+  },
+  {
+   "step": 14000,
+   "value": 0.7460226105153096
+  },
+  {
+   "step": 15000,
+   "value": 0.7432578045335313
+  },
+  {
+   "step": 16000,
+   "value": 0.7345512502745912
+  },
+  {
+   "step": 17000,
+   "value": 0.7303173646111105
+  },
+  {
+   "step": 18000,
+   "value": 0.7263105031881749
+  },
+  {
+   "step": 19000,
+   "value": 0.7231313488617298
+  },
+  {
+   "step": 20000,
+   "value": 0.7349750870682861
+  },
+  {
+   "step": 21000,
+   "value": 0.7177454607058414
+  },
+  {
+   "step": 22000,
+   "value": 0.7145625226420538
+  },
+  {
+   "step": 23000,
+   "value": 0.7119421390040684
+  },
+  {
+   "step": 24000,
+   "value": 0.7098764512604819
+  },
+  {
+   "step": 25000,
+   "value": 0.7057055502709166
+  },
+  {
+   "step": 26000,
+   "value": 0.7022724198517795
+  },
+  {
+   "step": 27000,
+   "value": 0.7006173549268611
+  },
+  {
+   "step": 28000,
+   "value": 0.696809925567543
+  },
+  {
+   "step": 29000,
+   "value": 0.6941572346337878
+  },
+  {
+   "step": 30000,
+   "value": 0.6916052493246847
+  },
+  {
+   "step": 31000,
+   "value": 0.6892348834080178
+  },
+  {
+   "step": 32000,
+   "value": 0.6871839231343948
+  },
+  {
+   "step": 33000,
+   "value": 0.6851280148965548
+  },
+  {
+   "step": 34000,
+   "value": 0.6832642623043661
+  },
+  {
+   "step": 35000,
+   "value": 0.681846117548427
+  },
+  {
+   "step": 36000,
+   "value": 0.6802884402015682
+  },
+  {
+   "step": 36348,
+   "value": 0.6800834780602965
+  }
+ ],
+ "core": [
+  {
+   "step": 20000,
+   "value": 0.2631942369594833
+  },
+  {
+   "step": 36348,
+   "value": 0.2807272361829381
+  }
+ ],
+ "finalBpb": {
+  "val": 0.6774640320144049,
+  "train": 0.6795696792991922
+ },
+ "finalCore": {
+  "value": 0.2807272361829381,
+  "tasks": {
+   "hellaswag_zeroshot": 0.48456478118896484,
+   "jeopardy": 0.15446385741233826,
+   "bigbench_qa_wikidata": 0.5463313460350037,
+   "arc_easy": 0.6369247436523438,
+   "arc_challenge": 0.2662115891774495,
+   "copa": 0.2999999523162842,
+   "commonsense_qa": 0.1984029486775398,
+   "piqa": 0.562567949295044,
+   "openbook_qa": 0.1893333594004313,
+   "lambada_openai": 0.4634193480014801,
+   "hellaswag": 0.4913363456726074,
+   "winograd": 0.4065934419631958,
+   "winogrande": 0.1349644660949707,
+   "bigbench_dyck_languages": 0.10100000351667404,
+   "agi_eval_lsat_ar": 0.04347823932766913,
+   "bigbench_cs_algorithms": 0.06136363372206688,
+   "bigbench_operators": 0.20952381193637848,
+   "bigbench_repeat_copy_logic": 0.0,
+   "squad": 0.3685903549194336,
+   "coqa": 0.31567078828811646,
+   "boolq": 0.060840198868199406,
+   "bigbench_language_identification": 0.1804180365584471
+  }
+ },
+ "links": {
+  "wandb": null,
+  "checkpoint": "https://huggingface.co/jeix/nextt-scaling-moe-t3-l20-2k"
+ }
+}

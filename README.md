@@ -36,6 +36,8 @@ result is an audited, file-backed record, and AI agents can research new archite
 
 ## News
 
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-14** · **[MoRE](moe/methods/more/)** (Multi-channel Residual Enrichment) joins both [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) and [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) MoE leaderboards, accompanied by the research note [On the Design of Enriching Residuals](https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/). Contributed by [@Selen-Suyue](https://github.com/Selen-Suyue) and [@Enderfga](https://github.com/Enderfga).
+- <img src="https://img.shields.io/badge/BLOG-F6D7AB?style=flat-square" alt="Blog" height="18"> **2026-12-09** · New blog post: [Inside Arena v2](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/) covers how Arena v2 works, what the first three fully autonomous sessions produced, and the four problems they exposed in the benchmark, which Arena v3 sets out to fix. It comes with a [research trace](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/trace/) of all three sessions.
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-02** · **mHC, SimpleHC and HC** complete the [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) MoE comparison. All five baselines now have audited results at both widths. Contributed by [@Selen-Suyue](https://github.com/Selen-Suyue) and [@Enderfga](https://github.com/Enderfga).
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-11-26** · **240 TPP MoE residual results** are live across both tracks: all five arms (Baseline, HC, mHC, SimpleHC, iHC) on [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp), plus Baseline and iHC on [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp).
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-11-23** · The **[MoE track](#the-moe-track)** is open: two Marin-derived backbones, a [240 TPP comparison](moe/PROTOCOL.md#240-tpp-comparison) at 14.07B and 34.06B tokens, MoE-CORE and a shared throughput harness. [Read the MoE protocol](https://interactive-active-ai.github.io/NextTransformer/docs/moe/protocol/).
@@ -67,7 +69,7 @@ your browser.
 ## Results
 
 <!-- generated:leaderboard -->
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard"><img src=".github/assets/readme/results-en.svg" alt="CORE at update 46,875 for all 48 runs, against the Dense Baseline" width="100%"></a>
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard"><img src=".github/assets/readme/results-en.svg" alt="CORE at update 46,875 for all 49 runs, against the Dense Baseline" width="100%"></a>
 
 [Full leaderboard](https://interactive-active-ai.github.io/NextTransformer/docs/results/leaderboard/) · [Training replay](https://interactive-active-ai.github.io/NextTransformer/#leaderboard)
 <!-- /generated:leaderboard -->
@@ -136,7 +138,7 @@ Contributor-hosted weights: [Dense (200B-token scaling run)](https://huggingface
 | <img src="https://img.shields.io/badge/Sparse-E5607E?style=flat-square" alt="Sparse"> | DSA · QSA · NSA · SeerAttention-style · MoBA |
 | <img src="https://img.shields.io/badge/Linear-3F7FD9?style=flat-square" alt="Linear"> | DeltaNet · GSA + QK-norm · GLA · KDA · RetNet · ELU-Norm · GDN |
 | <img src="https://img.shields.io/badge/Hybrid-F07856?style=flat-square" alt="Hybrid"> | GDN–MHA 3:1 · GDN–MHA 1:1 · GDN–SWA · DeltaNet–MHA · KDA–MLA-NoPE · GDN–QSA · MoBA–MHA |
-| <img src="https://img.shields.io/badge/Others-D99A2B?style=flat-square" alt="Others"> | SSSL · MQA · GQA · MLA-QK · MLA-NoPE-QK · Gated Attention · elementwise · Gated Attention · headwise · XSA · Exclusive Self Attention · Inkling REL · Static ShortConv · MLP output · Dynamic-KV ShortConv · MLP output · Hydra |
+| <img src="https://img.shields.io/badge/Others-D99A2B?style=flat-square" alt="Others"> | SSSL · MQA · GQA · MLA-QK · MLA-NoPE-QK · Gated Attention · elementwise · Gated Attention · headwise · XSA · Exclusive Self Attention · Inkling REL · Static ShortConv · MLP output · Dynamic-KV ShortConv · MLP output · Hydra · Standalone Canon layers A–D |
 <!-- /generated:model-zoo -->
 
 \* Results coming soon. Papers, adaptations and configurations are in the [model zoo](https://interactive-active-ai.github.io/NextTransformer/docs/methods/zoo/).
@@ -163,8 +165,9 @@ Sparse models get the same treatment as dense ones, under their own contract: sa
 training FLOPs per token, same evaluation. The two backbones reproduce Marin's compute-optimal Grug MoE cells, and
 the [240 TPP comparison](moe/PROTOCOL.md#240-tpp-comparison) trains them at 240 tokens per active baseline parameter excluding the embedding and output head.
 
-Runs train on Dolma 3 HQ with the MuonH optimizer and are scored by **MoE-CORE**, the mean centered accuracy over 14
-published tasks: 10 short ones plus RULER S-NIAH-1 at 2K and 4K, FDA and SWDE. Every result also reports validation
+Runs train on Dolma 3 HQ with the MuonH optimizer and are scored by **MoE-CORE**, a precision-weighted centered
+accuracy benchmark over 11 final tasks across four capability clusters (STEM, Knowledge, General and Long-context)
+with a 6-task scheduled subset for training curves. Every result also reports validation
 BPB and its throughput relative to the baseline on the same node, and every configuration is admitted within 1% of
 its track anchor and audited within 2% over the run.
 

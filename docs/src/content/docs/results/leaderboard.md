@@ -21,6 +21,7 @@ ordered by CORE. Arena entries (auto-research) rank on CORE only; their validati
 | [Manifold-Constrained Hyper-Connections · mHC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mhc.json) | residual | 0.6617 | -0.0055 | 35.33 | +2.23 | 4.674 |
 | [SimpleHC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/simplehc.json) | residual | 0.6628 | -0.0043 | 35.11 | +2.02 | 4.693 |
 | [Hyper-Connections · HC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hc.json) | residual | 0.6644 | -0.0028 | 35.09 | +2.00 | 4.698 |
+| [Standalone Canon layers A–D](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/canon_abcd.json) | others | 0.6642 | -0.0030 | 34.93 | +1.84 | 4.683 |
 | [Static ShortConv · MLP output](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/sconv_out.json) | others | 0.6650 | -0.0022 | 34.53 | +1.43 | 4.678 |
 | [Gated Attention · headwise](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gated_attention_headwise.json) | others | 0.6674 | +0.0002 | 34.27 | +1.18 | 4.677 |
 | [Block Attention Residuals · AttnRes](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/attnres.json) | residual | 0.6630 | -0.0042 | 34.00 | +0.90 | 4.680 |

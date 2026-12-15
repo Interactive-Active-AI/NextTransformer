@@ -1,0 +1,8 @@
+{
+  "name": "loopmoe_full",
+  "title": "Sandwich LoopMoE with MLA, IterAdaLN and capacity balancing",
+  "paper": {"title": "LoopMoE", "url": "https://aclanthology.org/2026.emnlp-main.2160/"},
+  "options": {"condition_width": 32, "query_rank": 192, "kv_rank": 192, "dense_width": 2304},
+  "debug_options": {"condition_width": 8, "query_rank": 16, "kv_rank": 16, "dense_width": 128},
+  "calibrate": "none"
+}

@@ -19,7 +19,7 @@ import inspect
 import sys
 import textwrap
 
-EXACT = ("norm", "attention", "mlp", "residual", "depth_attention", "readout", "embedding", "data", "weights", "addnorm")
+EXACT = ("norm", "attention", "mlp", "residual", "depth_attention", "hyper_connection", "readout", "embedding", "data", "weights", "addnorm")
 # Same function, other rounding: not bit-identical, so outside `exact`. See README.md.
 ALL = EXACT+("cudnn", "merge")
 # Sources the patches were written against, by hash of the dedented function source.
@@ -37,6 +37,11 @@ REVIEWED = {
     "lm.ReferenceLM._readout": "c1031e09bcd2d804bc669de3f1edb3d80f996e3cfb294768587197f59be1ca21",
     "lm.ReferenceLM._token_loss": "eb6e6b3e82a59821ed0660679cd0d64f335ae8c78013c02fc99cc0315c93874a",
     "residual.depth_attention": "643fe95a8f30c61335a7f4bd109f466aaa89ad96554d245dbd549158648d2a2c",
+    "residual.sinkhorn_knopp": "aca75c1c9240193b12e50648e844d7e205f8274ca15275fa321f690f33cabb83",
+    "residual.HyperConnection.read": "64b00aca9005290cc9bcb292efbaf1032e386a770acdb76c7a1dd0f0ff695a50",
+    "residual.HyperConnection.write": "d89c83c131c60d91b7286b5a3b0f7e8f2a608dc89810f8491c63fa692374cb22",
+    "residual.ManifoldHyperConnection.maps": "981b9974d41515a6b13b28eec17452e923c2e265338bc6dbfc244dc7ba2e5b20",
+    "residual.ManifoldHyperConnection.read": "406e97afd04882d98987ccc3bae1f599d7956ddef388d825c68020218e6d3610",
     "sparse.SparseMixer._projections": "771071dfe8f55c5c0fa5a9d267362231fb3b64cb256ad6fe6f315611e9c8f502",
 }
 _installed = None
@@ -65,6 +70,11 @@ def reviewed_functions():
             "lm.FlexibleMLP.forward": lm.FlexibleMLP.forward, "lm.ReferenceLM._block": lm.ReferenceLM._block,
             "lm.ReferenceLM._readout": lm.ReferenceLM._readout, "lm.ReferenceLM._token_loss": lm.ReferenceLM._token_loss,
             "residual.depth_attention": residual.depth_attention,
+            "residual.sinkhorn_knopp": residual.sinkhorn_knopp,
+            "residual.HyperConnection.read": residual.HyperConnection.read,
+            "residual.HyperConnection.write": residual.HyperConnection.write,
+            "residual.ManifoldHyperConnection.maps": residual.ManifoldHyperConnection.maps,
+            "residual.ManifoldHyperConnection.read": residual.ManifoldHyperConnection.read,
             "sparse.SparseMixer._projections": sparse.SparseMixer._projections}
 
 

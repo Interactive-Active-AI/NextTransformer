@@ -175,18 +175,26 @@ class MoERecipe:
                        global_batch_tokens=32, cell_id=self.cell_id + "-cpu-debug")
 
 
+T3_MANIFEST = Path(__file__).resolve().parents[2] / "configs/scaling/t3.json"
+T4_MANIFEST = Path(__file__).resolve().parents[2] / "configs/scaling/t4.json"
+
+
+def manifest_for_cell(cell_id):
+    return T4_MANIFEST if "-T4-" in str(cell_id) else T3_MANIFEST
+
+
 def load_t3_recipe(cell_id="moe-T3-L20", path=None):
-    path = Path(path) if path else Path(__file__).resolve().parents[2] / "configs/scaling/t3.json"
+    path = Path(path) if path else manifest_for_cell(cell_id)
     data = json.loads(path.read_text())
     cell = next((c for c in data["cells"] if c["id"] == cell_id and c["family"] in EXPERT_FAMILIES), None)
     if cell is None:
-        raise ValueError(f"unknown T3 expert cell: {cell_id}")
+        raise ValueError(f"unknown T3/T4 expert cell: {cell_id}")
     rule = next(f["recipe"] for f in data["families"] if f["id"] == cell["family"])
     # Only the shared feed-forward keys are checked. A family may change its attention or
     # structure without review here; changing what the three hold in common may not.
     if ({k: v for k, v in rule.items() if k in SHARED_FFN_RECIPE} != SHARED_FFN_RECIPE
             or data["valueEmbeddings"] or data["protocol"] != "nextt-scale-2k-v1"):
-        raise ValueError("the shared T3 expert recipe changed; review the adapter before using it")
+        raise ValueError("the shared scaling expert recipe changed; review the adapter before using it")
     loops = rule.get("loops", 1)
     unique = cell["preLayers"] + cell["coreLayers"] + cell["postLayers"] if loops > 1 else cell["layers"]
     return MoERecipe(layers=cell["layers"], width=cell["width"], heads=cell["heads"],
@@ -196,7 +204,8 @@ def load_t3_recipe(cell_id="moe-T3-L20", path=None):
                      family=cell["family"], unique_layers=unique, loops=loops,
                      pre_layers=cell.get("preLayers"), core_layers=cell.get("coreLayers"),
                      post_layers=cell.get("postLayers"),
-                     core_residual_scale=float(rule.get("coreResidualScale", 1.0)))
+                     core_residual_scale=float(rule.get("coreResidualScale", 1.0)),
+                     core_input=rule.get("coreInput", "embedding"))
 
 
 def load_moe_config(path):

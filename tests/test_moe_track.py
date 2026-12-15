@@ -353,23 +353,101 @@ def test_ruler_samples_fit_their_lengths():
             assert f"One of the special magic numbers for {key} is: {value}." in text
             assert text.endswith(f"The special magic number for {key} mentioned in the provided text is")
             assert 1 + len(tok.encode(text)) + ruler.TOKENS_TO_GENERATE <= int(length)
+    mk = ruler.multikey_samples()
+    adjs, nouns, seed = mk["adjectives"], mk["nouns"], mk["seed"]
+    mk_rows = mk["samples"]["4096"]
+    assert len(mk_rows) == ruler.SAMPLES
+    for sample_idx, key, value, index, lines in mk_rows[:5]:
+        text = ruler.render_multikey_2(adjs, nouns, sample_idx, key, value, index, lines, seed=seed)
+        assert text.count(f"One of the special magic numbers for {key} is:") == 1
+        assert f"One of the special magic numbers for {key} is: {value}." in text
+        assert text.endswith(f"The special magic number for {key} mentioned in the provided text is")
+        assert 1 + len(tok.encode(text)) + ruler.TOKENS_TO_GENERATE <= 4096
 
 
-def test_recall_scoring_is_lm_eval_contains():
-    from moe.evaluation import recall
+def test_recall_and_squad_text_metrics():
+    from moe.evaluation import bpb, recall
     assert recall.contains("Clearance of a New Device.", "clearance of a new device")
     assert not recall.contains("1982", "1983")
+    assert score.normalize_answer("The   Denver, Broncos!") == "denver broncos"
+    assert score.exact_match("The David Seville.", "david seville") == 1.0
+    assert score.token_f1("Class II Medical Device", "Class II") == pytest.approx(2 * (2 / 4) * 1.0 / (2 / 4 + 1.0))
+    # Document-macro F1 weights each document equally even when one PDF has 3 queries and another has 1
+    doc_f1 = recall.doc_macro_f1(
+        ["alpha", "wrong", "wrong", "beta"],
+        ["alpha", "gold1", "gold2", "beta"],
+        ["docA", "docB", "docB", "docB"],
+    )
+    assert doc_f1 == pytest.approx((1.0 + (1.0 / 3.0)) / 2.0)
+    idx = bpb.sample_indices(1600, 128)
+    assert len(idx) == 128 and idx[0] == 0 and idx[-1] > 1580 and bpb.sample_indices(64, 128) is None
 
 
-def test_moe_core_weights_every_entry_equally():
-    short = dict(centered={t: 0.2 for t in score.SHORT})
-    ruler_result = {"2048": 0.6, "4096": 0.4, "8192": 0.1}
-    result = score.moe_core(short, ruler_result, {"fda": 0.3, "swde": 0.5})
-    assert len(result["centered"]) == 14
-    assert result["moe_core"] == pytest.approx((10 * 0.2 + 0.6 + 0.4 + 0.3 + 0.5) / 14)
-    assert result["ruler_probe"] == {"8192": 0.1}
+def test_moe_core_two_tier_precision_weights():
+    from moe.evaluation import short
+    assert len(score.MID_ENTRIES) == 6 and len(score.FINAL_ENTRIES) == 11
+    assert set(score.MID_ENTRIES) < set(score.FINAL_ENTRIES)
+    assert sum(score.MID_WEIGHTS.values()) == pytest.approx(1.0)
+    assert sum(score.FINAL_WEIGHTS.values()) == pytest.approx(1.0)
+    assert sum(score.MID_CLUSTER_WEIGHTS.values()) == pytest.approx(1.0)
+    assert sum(score.FINAL_CLUSTER_WEIGHTS.values()) == pytest.approx(1.0)
+    assert score.FINAL_ALPHA == {"stem": 0.25, "knowledge": 0.35, "general": 0.30, "long": 0.10}
+    for c in score.CLUSTERS:
+        assert sum(score.MID_TASK_CLUSTER_WEIGHTS[c].values()) == pytest.approx(1.0)
+        assert sum(score.FINAL_TASK_CLUSTER_WEIGHTS[c].values()) == pytest.approx(1.0)
+
+    mid_short = dict(centered={t: 0.25 for t in short.MID_TASKS})
+    mid_res = score.moe_core(mid_short, {"8192": 0.15}, {"swde": 0.65}, final=False)
+    assert tuple(mid_res["centered"]) == score.MID_ENTRIES
+    expected_mid = sum(score.MID_WEIGHTS[k] * (0.65 if k == "swde" else 0.25) for k in score.MID_ENTRIES)
+    assert mid_res["moe_core"] == pytest.approx(expected_mid)
+    assert mid_res["moe_core"] == pytest.approx(
+        sum(score.MID_CLUSTER_WEIGHTS[c] * mid_res["clusters"][c] for c in score.CLUSTERS)
+    )
+    assert mid_res["probes"] == {"ruler_niah_8k": 0.15}
+
+    fin_short = dict(centered={t: 0.3 for t in short.FINAL_TASKS}, probes={"winogrande": 0.12})
+    fin_res = score.moe_core(
+        fin_short,
+        {"ruler_mk_niah_4k": 0.7, "8192": 0.2},
+        {"swde": 0.6, "fda_doc_f1": 0.5},
+        final=True,
+    )
+    assert tuple(fin_res["centered"]) == score.FINAL_ENTRIES
+    assert fin_res["probes"] == {
+        "ruler_mk_niah_4k": 0.7,
+        "ruler_niah_8k": 0.2,
+        "fda_doc_f1": 0.5,
+        "winogrande": 0.12,
+    }
+    assert fin_res["moe_core"] == pytest.approx(
+        sum(score.FINAL_CLUSTER_WEIGHTS[c] * fin_res["clusters"][c] for c in score.CLUSTERS)
+    )
     with pytest.raises(ValueError):
-        score.moe_core(short, {"2048": 0.6}, {"fda": 0.3, "swde": 0.5})
+        score.moe_core(fin_short, {"8192": 0.2}, {"swde": 0.6, "fda_doc_f1": 0.5}, final=True)
+
+
+def test_short_batched_forward_matches_unpadded_single_forward():
+    from moe.evaluation import short
+    from moe.tokenizer import EOT
+    model = debug_model().eval()
+    # In debug config vocab_size=512; temporarily use document_token=0 as pad/EOT check via model.config.document_token
+    doc_tok = model.config.document_token
+    seqs = [
+        [doc_tok, 11, 22, 33, 44],
+        [doc_tok, 5, 6, 7, 8, 9, 10, 12],
+        [doc_tok, 41, 42, 43],
+    ]
+    singles = [model(torch.tensor([s], dtype=torch.long))[0] for s in seqs]
+    width = max(len(s) for s in seqs)
+    padded = torch.full((len(seqs), width), doc_tok, dtype=torch.long)
+    for r, s in enumerate(seqs):
+        padded[r, :len(s)] = torch.tensor(s, dtype=torch.long)
+    batched = model(padded)
+    for r, s in enumerate(seqs):
+        torch.testing.assert_close(batched[r, :len(s)], singles[r], atol=1e-5, rtol=1e-5)
+    cropped, si, ei = short._crop_keep_eot([EOT, 1, 2, 3, 4, 5, 6], 5, 7, 4)
+    assert cropped == [EOT, 4, 5, 6] and (si, ei) == (2, 4)
 
 
 # --- trainer and audit ----------------------------------------------------------------------------------------
@@ -417,11 +495,35 @@ def test_formal_mode_refuses_research_shortcuts(tmp_path):
                     "--resources", str(tmp_path), "--output", str(tmp_path / "o")])
 
 
-def test_audit_rejects_an_incomplete_run(tmp_path):
+def test_audit_rejects_an_incomplete_run_and_validates_scores(tmp_path):
     from moe import audit
     (tmp_path / "run.json").write_text(json.dumps(dict(track="d768", formal=False, method="baseline")))
     (tmp_path / "metrics.jsonl").write_text(json.dumps(dict(event="val", step=0, val={"macro_bpb": 2.0})) + "\n")
     problems, summary = audit.audit(tmp_path)
     assert not summary["passed"]
     assert any("research mode" in p for p in problems) and any("step 500" in p for p in problems)
-    assert audit.check() == []
+    valid_mid = score.mid_core_from_centered({k: 0.4 for k in score.MID_ENTRIES}, probes={"ruler_niah_8k": 0.2})
+    assert audit.published_scores(valid_mid, final=False)
+    valid_fin = score.final_core_from_centered(
+        {k: 0.5 for k in score.FINAL_ENTRIES},
+        probes={"ruler_mk_niah_4k": 0.5, "ruler_niah_8k": 0.25, "fda_doc_f1": 0.4, "winogrande": 0.1},
+    )
+    assert audit.published_scores(valid_fin, final=True)
+    tampered = dict(valid_fin, moe_core=valid_fin["moe_core"] + 0.01)
+    assert not audit.published_scores(tampered, final=True)
+
+
+
+def test_kv_cached_greedy_matches_uncached():
+    from dataclasses import replace
+    from moe.evaluation.generate import _uncached_greedy, greedy
+    from moe.model import eager_attention
+    for method in ("baseline", "hc", "ihc", "mhc", "simplehc"):
+        cfg = replace(plugins.config_for(method, "d768-240tpp").debug(), sliding_window=6)
+        torch.manual_seed(17)
+        m = build_model(cfg, torch.device("cpu")).eval()
+        doc = cfg.document_token
+        prompts = [[doc, 11, 12, 13, 14, 15, 16, 17], [doc, 21, 22, 23], [doc, 31, doc, 32, 33, 34]]
+        with eager_attention():
+            assert greedy(m, prompts, torch.device("cpu"), max_new_tokens=8, batch_size=3, pad=doc, vocab=256) == \
+                   _uncached_greedy(m, prompts, torch.device("cpu"), max_new_tokens=8, batch_size=3, pad=doc, vocab=256)

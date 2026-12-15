@@ -13,6 +13,7 @@ launch/train.sh --config configs/baseline/dense_full.json --output runs/x --micr
 | `mlp` | `F.relu(h).square()`, one pass each way | every method with the shared FFN |
 | `residual` | `resid_lambdas[i]*x+x0_lambdas[i]*x0` | methods with the native residual scalars |
 | `depth_attention` | `residual.depth_attention` weighted sum, fused `dv`/`dw` and outer-product key gradients | methods calling `depth_attention` (`attnres` and AttnRes-based plugins) |
+| `hyper_connection` | `residual.sinkhorn_knopp`, `ManifoldHyperConnection.maps`/`read`/`write` and `HyperConnection.read`/`write` (fused log-domain Sinkhorn, recomputed stream norm, fused stream mixing and fused write) | methods calling `ManifoldHyperConnection`, `HyperConnection` or `sinkhorn_knopp` (`mhc`, `hc`) |
 | `readout` | soft cap and cross entropy around ATen's `log_softmax` | every method |
 | `embedding` | dense embedding gradients, one sort per batch for all tables | every method |
 | `attention` | rotary + QK norm + scale, the value-embedding gate, and the input gradient of the projections | softmax attention layers |
@@ -73,6 +74,23 @@ each backward pass separately and use independently owned host memory for asynch
 | `hydra` `exact` (without `depth_attention`) | 6513 | — | 1.00× | 99.6 GiB |
 | `hydra` `exact` (with `depth_attention`) | 5149 | — | 1.27× | 100.4 GiB |
 | `hydra` `all` (with `depth_attention`) | 4642 | — | 1.40× | 97.8 GiB |
+
+Alternating eight-H200 measurements for `hyper_connection` (torch 2.9.1, SDPA flash, micro batch 16, two
+interleaved passes of 14 updates per arm after 4 warmup updates):
+
+| 8×H200, micro batch 16 | ms/update | vs default | vs `exact` without `hyper_connection` | MFU | peak memory |
+|---|---|---|---|---|---|
+| `mhc` default | 4981 | 1.00× | 0.91× | 12.4% | 116.3 GiB |
+| `mhc` `exact` (without `hyper_connection`) | 4511 | 1.10× | 1.00× | 13.7% | 104.3 GiB |
+| `mhc` `exact` (with `hyper_connection`) | 2739 | 1.82× | 1.65× | 22.6% | 82.5 GiB |
+| `hc` default | 3899 | 1.00× | 0.87× | 16.0% | 128.9 GiB |
+| `hc` `exact` (without `hyper_connection`) | 3376 | 1.15× | 1.00× | 18.4% | 116.9 GiB |
+| `hc` `exact` (with `hyper_connection`) | 2171 | 1.80× | 1.56× | 28.7% | 100.1 GiB |
+
+On the same node, `dense_full` `exact` showed no regression (`1334` vs `1333 ms/update`, `63.1 GiB`), and
+with FlashAttention-3 enabled `mhc` improved from `4858 ms/update` (default) and `4340 ms/update`
+(`exact` without `hyper_connection`) to `2613 ms/update` (`1.86×` vs default, `1.66×` vs prior `exact`,
+`23.7%` MFU, `82.5 GiB`).
 
 ## Reproduce
 

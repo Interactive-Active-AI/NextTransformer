@@ -11,6 +11,8 @@ scientific quantities only, never host names, paths, devices or commands. Scalin
 entries, and existing records are immutable: an identical export is a no-op.
 """
 import argparse
+from dataclasses import asdict
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -19,13 +21,14 @@ import statistics
 
 from nexttransformer.scaling.config import config_hash, load_config
 from nexttransformer.scaling.expert_train import config_hash as expert_config_hash, load_expert_config
-from nexttransformer.scaling.moe_recipe import load_moe_config, moe_config_hash
+from nexttransformer.scaling.moe_recipe import load_moe_config, model_record, moe_config_hash
 
 REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO/'results/scaling/runs'
 FIELDS = ('id', 'name', 'family', 'protocol', 'config', 'configSha256', 'model', 'parameters', 'training', 'source',
           'val', 'core', 'finalBpb', 'finalCore', 'links')
 CORE_TASKS = 22
+MOE_BLOCK_COUNTS = {'block_total', 'block_active_unique', 'block_active_executed'}
 
 
 def by_step(rows, kind):
@@ -42,6 +45,17 @@ def _load_any_config(config):
         return mc, tc, moe_config_hash(mc, tc), 'moe'
     mc, tc = load_config(config)
     return mc, tc, config_hash(mc, tc), False
+
+
+def _legacy_flat_moe_config_hash(mc, tc):
+    """Return the digest from before Looped fields were added, for flat Vanilla MoE only."""
+    if (mc.family != 'moe' or mc.loops != 1 or mc.unique_layers != mc.layers
+            or (mc.pre_layers, mc.core_layers, mc.post_layers, mc.core_residual_scale) != (None, None, None, 1.0)):
+        return None
+    model = model_record(mc)
+    for key in ('pre_layers', 'core_layers', 'post_layers', 'core_residual_scale'):
+        model.pop(key)
+    return hashlib.sha256(json.dumps({'model': model, 'train': asdict(tc)}, sort_keys=True).encode()).hexdigest()
 
 
 def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
@@ -62,8 +76,12 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
     train, val, core = by_step(rows, 'train'), by_step(rows, 'validation'), by_step(rows, 'core')
     if status.get('phase') != 'training_complete' or status.get('step') != tc.steps or provenance.get('smoke'):
         raise ValueError('the run has not completed training')
-    if provenance['config_sha256'] != expected_hash:
-        raise ValueError(f'the run was not trained with {config}')
+    digest = provenance['config_sha256']
+    if digest != expected_hash:
+        legacy_hash = (_legacy_flat_moe_config_hash(mc, tc)
+                       if kind == 'moe' and MOE_BLOCK_COUNTS.isdisjoint(provenance) else None)
+        if legacy_hash is None or digest != legacy_hash:
+            raise ValueError(f'the run was not trained with {config}')
     missing = [s for s in tc.validation_steps() if s not in val]+[s for s in tc.core_steps() if s not in core]
     if missing:
         raise ValueError(f'missing scheduled evaluations at steps {missing}')
@@ -96,10 +114,12 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
         gflops = provenance['main_term_GFLOPs_per_token']
         theoretical_gflops = gflops.get('sparse', next(iter(gflops.values())))
     elif kind == 'moe':
-        model_info = {
-            'layers': mc.layers, 'uniqueLayers': mc.unique_layers,
+        loop_info = {
             'preLayers': mc.pre_layers, 'coreLayers': mc.core_layers, 'postLayers': mc.post_layers,
             'loops': mc.loops, 'coreResidualScale': mc.core_residual_scale,
+        } if mc.loops > 1 else {'loops': mc.loops}
+        model_info = {
+            'layers': mc.layers, 'uniqueLayers': mc.unique_layers, **loop_info,
             'width': mc.width, 'heads': mc.heads, 'expertWidth': mc.expert_width,
             'routedExperts': mc.routed_experts, 'topK': mc.top_k,
             'sequenceLength': mc.sequence_len, 'vocabSize': mc.vocab_size,
@@ -108,11 +128,18 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
             model_info['coreInput'] = mc.core_input
         if mc.decay_reference_parameters is not None:
             model_info['muonDecayReferenceParameters'] = mc.decay_reference_parameters
+        block_counts = provenance
+        if not MOE_BLOCK_COUNTS <= provenance.keys():
+            block_counts = mc.weight_counts()
+            blocks_and_head = block_counts['block_total'] + block_counts['embedding_and_head'] // 2
+            if (provenance.get('parameters') != block_counts['model_total']
+                    or provenance.get('scaling_parameters') != blocks_and_head):
+                raise ValueError('provenance parameter counts differ from the configuration')
         param_info = {
             'total': provenance['parameters'],
-            'blocks': provenance['block_total'],
-            'activeUniqueBlocks': provenance['block_active_unique'],
-            'activeExecutedBlocks': provenance['block_active_executed'],
+            'blocks': block_counts['block_total'],
+            'activeUniqueBlocks': block_counts['block_active_unique'],
+            'activeExecutedBlocks': block_counts['block_active_executed'],
             'blocksAndHead': provenance['scaling_parameters'],
         }
         theoretical_gflops = provenance['theoretical_GFLOPs_per_token']
@@ -125,7 +152,7 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
         theoretical_gflops = provenance['theoretical_GFLOPs_per_token']
     return {
         'id': run_id, 'name': name, 'family': family, 'protocol': tc.protocol,
-        'config': config.resolve().relative_to(REPO).as_posix(), 'configSha256': provenance['config_sha256'],
+        'config': config.resolve().relative_to(REPO).as_posix(), 'configSha256': digest,
         'model': model_info,
         'parameters': param_info,
         'training': {'steps': tc.steps, 'inputTokens': last['input_tokens'], 'globalBatchTokens': tc.global_batch_tokens,
@@ -138,7 +165,7 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
                          'cacheExpertWeights': provenance['cache_expert_weights']}
                         if 'recompute_policy' in provenance else {}),
                      'theoreticalGflopsPerToken': theoretical_gflops,
-                     'trainingFlopsEstimate': last['training_flops_estimate'], 'gpuHours': last['gpu_hours'],
+                     'trainingFlopsEstimate': float(last['training_flops_estimate']), 'gpuHours': last['gpu_hours'],
                      'medianMfu': statistics.median(mfu) if mfu else None},
         'source': {'sha256': provenance['source_sha256'], 'nativeManifestSha256': provenance['native_manifest_sha256'],
                    'dataSha256': provenance['data'], 'torch': provenance['torch'], 'cuda': provenance['cuda'],
