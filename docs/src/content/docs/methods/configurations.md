@@ -14,6 +14,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | looped | `fixed_recursive` | 15 | 6,144 | 927,990,968 | 4.663054 | -0.200% | joint |
 | looped | `huginn` | 14 | 6,528 | 870,581,286 | 4.649327 | -0.494% | joint |
 | looped | `ouro` | 9 | 6,144 | 607,127,805 | 4.658210 | -0.304% | joint, gate_only |
+| looped | `parcae` | 16 | 7,168 | 1,011,355,834 | 4.632755 | -0.848% | joint |
 | looped | `ut_act` | 12 | 6,144 | 742,394,259 | 4.660085 | -0.264% | joint |
 | sparse | `dsa` | 22 | 6,400 | 1,316,236,406 | 4.650934 | -0.459% | burnin, joint |
 | sparse | `moba` | 25 | 6,144 | 1,462,765,468 | 4.673521 | +0.024% | joint |

@@ -1,0 +1,27 @@
+{
+  "name": "parcae",
+  "family": "looped",
+  "title": "Parcae (spectral-constrained diagonal injection for looped transformers)",
+  "paper": {
+    "title": "Parcae: Scaling Laws For Stable Looped Language Models",
+    "url": "https://arxiv.org/abs/2604.12946"
+  },
+  "options": {
+    "loops": 3,
+    "backprop_loops": 2,
+    "begin_layers": 6,
+    "end_layers": 6,
+    "decay_init": 0.4472135954999579,
+    "prelude_norm": true,
+    "sampling": "poisson-truncated-full"
+  },
+  "debug_options": {
+    "begin_layers": 0,
+    "end_layers": 0,
+    "loops": 2,
+    "backprop_loops": 1,
+    "sampling": "fixed"
+  },
+  "shell": {"layers": 16, "mlp_width": 6144, "window_pattern": "SSSL"},
+  "layer_multiple": 4
+}

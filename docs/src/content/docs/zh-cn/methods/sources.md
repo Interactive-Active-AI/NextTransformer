@@ -21,6 +21,7 @@ description: 对照原论文及锁定的参考代码，说明各方法在统一�
 | [mHC](https://arxiv.org/html/2512.24880v2) | arXiv v2，式 7–9、附录表 5（n = 4，门尺度 0.01，20 次迭代） |
 | [Attention Residuals](https://arxiv.org/abs/2603.15031v1) | arXiv v1，第 3 节、图 2； [官方仓库](https://github.com/MoonshotAI/Attention-Residuals/tree/85e22310fe5ee860b4a023de312d791de8a5a5e6) |
 | [lucidrains/hyper-connections](https://github.com/lucidrains/hyper-connections/blob/e89e30357d1f79945b0d3558e6721451ff68789a/hyper_connections/manifold_constrained_hyper_connections.py) | 仅用于核对 mHC 的静态偏置初始化 |
+| [Parcae](https://github.com/sandyresearch/parcae/tree/4b86c2a34f6e8ca40d2f5e0bd3fc7925bf3db062) | `4b86c2a34f6e8ca40d2f5e0bd3fc7925bf3db062`，用于核对对角注入、初始化与逐序列采样器 |
 
 除下文注明来源的 MSAR 内核依赖外，数学参考实现独立编写。CUDA 线性注意力训练调用 MIT 许可的 `fla-core==0.5.2`，版本及哈希锁定在 `requirements/linear.txt`。
 
@@ -39,6 +40,7 @@ description: 对照原论文及锁定的参考代码，说明各方法在统一�
 | `huginn` | [Recurrent depth v2](https://arxiv.org/html/2502.05171v2)：采样深度、状态、输入注入和截断反传 | 每步按路由种子与步数采样一次截断的泊松–对数正态深度，最多循环 4 次，仅最后 2 次反传。初始状态噪声按种子和全局行确定。拼接状态和前置表示并投影，使用夹心式 RMSNorm。 |
 | `ouro` | [Ouro v1](https://arxiv.org/html/2510.25741v1)：多深度目标、熵奖励、门控专训 | 每轮运行后置层和输出头，联合目标为退出概率加权 CE 减 0.1 倍熵。最后 1,024 步仅训练停止门，使用分离梯度的下一轮 CE 改善量。评测在累计退出概率达到 0.5 时选 logits，参考实现仍执行所有候选。 |
 | `deeploop` | [DeepLoop v2](https://arxiv.org/abs/2607.13491v2)：共享深度的 α/β 稳定化 | 完整堆栈执行两遍。注意力和 MLP 子层使用 `RMSNorm(α·x + F(RMSNorm(x)))`，α = √(2N)。V/O 与两组 FFN 矩阵的 Xavier 增益 β = 1/√(8N)，Q/K 沿用原初始化。关闭原生残差/x0 混合，额外 VE 路径也乘 β。 |
+| `parcae` | [Parcae](https://arxiv.org/abs/2604.12946)（式 3、式 6、算法 2/4；[官方代码](https://github.com/sandyresearch/parcae/tree/4b86c2a34f6e8ca40d2f5e0bd3fc7925bf3db062)）：谱约束对角注入、逐序列深度、截断反传 | 前置层一次，共享核心 3 次，后置层一次。注入 `h' = exp(-dt·exp(A_log))·h + dt·(e@B.T)`，`dt = softplus(dt_bias)`；衰减由构造落在 (0,1)。`A_log=0`、`B` 单位阵、`C` 正交增益 √(2/5)、初始衰减 √(1/5)、按行确定的截断正态 `h0`（std √(2/(5d))）。逐行 `T~clamp(Poisson(3),1,3)`，最后 `min(T,2)` 轮反传。A/dt/B/C 进入受认可的辅助 AdamW 组（无权重衰减）；原生残差/x0 混合冻结为恒等，无 backout。主干始终执行完整 `(loops−backprop)+backprop` 网格并对被掩码的非活跃行计费（官方 `max(n_i)/max(k_i)` 的节省依赖数据、无法认证）；深度用按行的 Python Knuth 泊松。固定算力锚下循环数取 3 而非论文的 8。无参数 RMSNorm；保留骨干 VE/smear/ReLU²/不共享头/RoPE-100k/softcap。非官方完整模型。 |
 
 Ouro 门的 logits 表示**退出**。门 t 使用 `CE(t) − CE(t+1)`，下一轮改善越大，越倾向继续。最后一轮接收剩余概率。阶段切换时保留门的 Adam 动量、更新步、数据游标及 DDP 语义。即使没有梯度，后置层和输出头仍计入算力。
 
