@@ -47,6 +47,18 @@ preserving bit identity.
 The selection is part of the segment's software identity: a resumed segment must use the same one, the audit
 rejects formal segments with anything outside `exact`, and the exported result records it as `proof.speedups`.
 
+## Resuming a multi-node run
+
+Keep the original code revision, software environment, `--speedups` selection and rank layout for each
+run. In particular, finish existing runs that shard optimizer state across the entire world with the
+revision that wrote their checkpoints.
+
+New multi-node NCCL runs with a uniform, contiguous local rank layout can shard optimizer state within
+each node. This also applies when `--speedups` is omitted. The checkpoint records the effective
+intra-node layout. Loading checks that layout and the optimizer state shapes before the next update.
+Changing the number of ranks per node can invalidate a checkpoint even if the total world size stays
+the same. A layout mismatch stops the restore. Resume with the original layout and code revision.
+
 ## Gains depend on the GPU
 
 The gain follows the share of the step that is memory-bound shell work, which differs by GPU. Measured by the
