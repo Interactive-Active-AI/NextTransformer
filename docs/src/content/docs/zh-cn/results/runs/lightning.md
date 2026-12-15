@@ -11,7 +11,7 @@ Lightning Attention 在 seed 42 下从随机初始化开始，单段完成 46,87
 
 模型在每一层都使用纯 Lightning Attention 混合器（窗口模式 `L`）：23 层、宽度 1536、12 个头、FFN 宽度 6144、块大小 64，共 1,410,074,376 个参数，上下文为协议的 2048 tokens。训练使用 bfloat16、PyTorch 2.9.1+cu128 和参考分块实现（无自定义内核）；MiniMax 的混合比例与 MoE FFN 未复现。正式准入检查无发现项。
 
-训练实现为提交 [`c9a9687248dcdfcac28e56259d4318681209ac9e`](https://github.com/limezc/NextTransformer/tree/c9a9687248dcdfcac28e56259d4318681209ac9e) 中的 `lightning` 插件，即添加该插件的拉取请求分支头；归档配置、成本证明与模型哈希均对应已准入的 `configs/linear/lightning.json`。
+训练实现为提交 [`c9a9687248dcdfcac28e56259d4318681209ac9e`](https://github.com/limezc/NextTransformer/tree/c9a9687248dcdfcac28e56259d4318681209ac9e) 中的 `lightning` 插件。归档配置、成本证明与模型哈希均对应已准入的 `configs/linear/lightning.json`。
 
 ## 批布局与中止的尝试
 

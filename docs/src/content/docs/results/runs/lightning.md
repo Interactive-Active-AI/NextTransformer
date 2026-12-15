@@ -19,9 +19,8 @@ bfloat16 on PyTorch 2.9.1+cu128 with the reference tiled implementation (no cust
 and MoE FFN are not reproduced. Formal admission reported no findings.
 
 The training implementation is the `lightning` plugin at revision
-[`c9a9687248dcdfcac28e56259d4318681209ac9e`](https://github.com/limezc/NextTransformer/tree/c9a9687248dcdfcac28e56259d4318681209ac9e),
-the head of the pull-request branch that adds the plugin; the archived configuration, cost proof and model hash are
-those of the admitted `configs/linear/lightning.json`.
+[`c9a9687248dcdfcac28e56259d4318681209ac9e`](https://github.com/limezc/NextTransformer/tree/c9a9687248dcdfcac28e56259d4318681209ac9e).
+The archived configuration, cost proof and model hash match the admitted `configs/linear/lightning.json`.
 
 ## Batch layout and stopped attempts
 
