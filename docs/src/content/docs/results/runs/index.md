@@ -32,7 +32,6 @@ AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed i
 - **ELU-Norm** (`elu_qknorm`) applies q/k normalization to the ELU+1 feature map. Its formal run used two segments on 16 ranks, with cumulative compute **−0.431%**.
 - **Gated DeltaNet** ran in one segment on 32 ranks; cumulative **+0.317%**.
 - **RetNet** resumed once, at update 25,736; cumulative **−0.906%**.
-- [Lightning Attention](./lightning/) completed in one segment with micro-batch 8; cumulative **−0.519%**, CORE ×100 29.809242. Two micro-batch-4 startup attempts were stopped by update 150 and are not part of the run.
 
 Resumed segments are consistent to rounding, not bitwise; a guarantee is never claimed beyond what was tested.
 
