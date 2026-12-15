@@ -57,9 +57,9 @@ final checkpoint (`checkpoint_00046875/model.pt`, SHA-256
 **4.713379609 GFLOPs per input token** (**+0.877093%** relative to the SSSL compute anchor), totaling
 **2.316720345237398e20 training FLOPs**, with zero budget anomalies.
 
-The formal run completed in a single uninterrupted segment on 8 ranks (1 node × 8 H200 GPUs), micro-batch 8, gradient
+The formal run completed in a single uninterrupted segment on 8 ranks (1 node × 8 GPUs), micro-batch 8, gradient
 accumulation 8, BF16, SDPA attention, `--speedups exact`, and `PyTorch 2.9.1+cu128` (`CUDA 12.8`, `NCCL 2.27.5`), using
-the fused single-warp Triton butterfly/write/read-statistics kernels (verified against pure PyTorch on H200 in
+the fused single-warp Triton butterfly/write/read-statistics kernels (verified against pure PyTorch on CUDA in
 `tests/test_butterfly_res_cuda.py`). Training took 185,563 s (~3.96 s/update including scheduled checkpoints and
 validations; steady-state 3.68 s/update, 285k tok/s) and evaluation took 12,653 s. Gradient norms stayed finite
 throughout (`max = 13.76` after update 500). No formal launches failed or were aborted; the training checkout
