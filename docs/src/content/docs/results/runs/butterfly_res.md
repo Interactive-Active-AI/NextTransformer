@@ -63,6 +63,13 @@ the fused single-warp Triton butterfly/write/read-statistics kernels (verified a
 `tests/test_butterfly_res_cuda.py`). Training took 185,563 s (~3.96 s/update including scheduled checkpoints and
 validations; steady-state 3.68 s/update, 285k tok/s) and evaluation took 12,653 s. Gradient norms stayed finite
 throughout (`max = 13.76` after update 500). No formal launches failed or were aborted; the training checkout
-(`f1a4963`) matches fork snapshot `5dcdbe9` bit-for-bit across all four plugin and configuration files.
+(`f1a4963`) matches fork snapshot [`5dcdbe9`](https://github.com/yanghu819/NextTransformer/tree/5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4)
+bit-for-bit across all four plugin and configuration files.
 
-[Run record](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) · [Cumulative audit](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/butterfly_res.json) · [Research repository](https://github.com/yanghu819/butterflyres) · [Final checkpoint and training logs (ModelScope)](https://modelscope.cn/models/torushy/butterflyres)
+Public checkpoints (12 resumable snapshots from update 8,000 through `checkpoint_00046875/model.pt` plus all eight
+rank states) and complete run metadata (`metrics.jsonl`, `provenance.json`, `run_status.json`, 189 validation files,
+six CORE files, and raw training logs) are hosted without authentication on ModelScope under
+`runs/butterfly_res_49b_formal/` (`checkpoint_00046875/` and `meta/`, commit `58ef70b7…`), with step-by-step
+verification commands in [`REPRODUCE.md`](https://github.com/yanghu819/butterflyres/blob/main/REPRODUCE.md).
+
+[Run record](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) · [Cumulative audit](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/butterfly_res.json) · [Research repository & REPRODUCE.md](https://github.com/yanghu819/butterflyres) · [Public checkpoints & training logs (ModelScope)](https://modelscope.cn/models/torushy/butterflyres/files)

@@ -31,6 +31,8 @@ CORE-22 采用当前训练器默认的全长度无截断评估（`coreContext`: 
 
 只读累计审计结果为 `ok: true`、`problems: []`、`final_status: "matched"`，完整核验 189 次周期验证、6 次完整 22 项 CORE 评估、独立最终 BPB 与最终检查点（`checkpoint_00046875/model.pt`，SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca`）。算力计费为 **4.713379609 GFLOPs/token**（相对 SSSL 锚点 **+0.877093%**），累计 **2.316720345237398e20 训练 FLOPs**，零预算异常。
 
-正式训练在 8 卡单机（micro-batch 8、梯度累积 8、BF16、SDPA、`--speedups exact`、`PyTorch 2.9.1+cu128`）上以单一未中断段完成，使用经 CUDA 数值一致性验证的单 warp Triton 融合核。训练耗时 185,563 s，评估耗时 12,653 s，全程梯度范数有限，无失败或中止的正式启动；训练源码快照与 fork 提交 `5dcdbe9` 在全部插件与配置文件上逐比特一致。
+正式训练在 8 卡单机（micro-batch 8、梯度累积 8、BF16、SDPA、`--speedups exact`、`PyTorch 2.9.1+cu128`）上以单一未中断段完成，使用经 CUDA 数值一致性验证的单 warp Triton 融合核。训练耗时 185,563 s，评估耗时 12,653 s，全程梯度范数有限，无失败或中止的正式启动；训练源码快照与 fork 提交 [`5dcdbe9`](https://github.com/yanghu819/NextTransformer/tree/5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4) 在全部插件与配置文件上逐比特一致。
 
-[运行记录](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) · [累计审计](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/butterfly_res.json) · [研究仓库](https://github.com/yanghu819/butterflyres) · [最终检查点与训练日志（ModelScope）](https://modelscope.cn/models/torushy/butterflyres)
+全部 12 个可恢复检查点（含最终 `checkpoint_00046875/model.pt` 及 8 卡优化器状态）与完整训练日志、189 次验证和 6 次 CORE 原始文件均免登录公开托管于 ModelScope 的 `runs/butterfly_res_49b_formal/`（`checkpoint_00046875/` 与 `meta/`，commit `58ef70b7…`），完整复现步骤见 [`REPRODUCE.md`](https://github.com/yanghu819/butterflyres/blob/main/REPRODUCE.md)。
+
+[运行记录](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) · [累计审计](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/butterfly_res.json) · [研究仓库与复现指南](https://github.com/yanghu819/butterflyres) · [公开检查点与训练日志（ModelScope）](https://modelscope.cn/models/torushy/butterflyres/files)
