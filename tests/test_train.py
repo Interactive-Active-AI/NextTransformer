@@ -310,3 +310,89 @@ def test_sparse_backend_is_scoped_and_part_of_the_segment_identity(tmp_path, mon
         run(tmp_path/"run", "--sparse-backend", "kernel")
     assert train.software_identity(debug_config("dsa"), "kernel")["sparse_backend"] == "kernel"
     assert "sparse_backend" not in train.software_identity(debug_config("kda"))
+
+
+def test_nonfinite_gradient_fails_before_optimizer_step(tmp_path, monkeypatch):
+    """Non-finite gradients must raise before optimizer.step() mutates weights or optimizer state."""
+    run = runner("mha_no_ve", tmp_path, monkeypatch)
+    orig_build_opt = train.build_optimizer
+    captured = {}
+
+    def tracking_build_opt(model, tc):
+        opt = orig_build_opt(model, tc)
+        captured["model"] = model
+        captured["opt"] = opt
+        captured["steps"] = 0
+        orig_step = opt.step
+
+        def guarded_step():
+            captured["steps"] += 1
+            return orig_step()
+
+        opt.step = guarded_step
+        first_param = next(p for p in model.parameters() if p.requires_grad)
+        seen_bwd = [0]
+
+        def inject_nan(grad):
+            seen_bwd[0] += 1
+            if seen_bwd[0] == 3:  # third backward = step 2 (world=1 skips warm_up)
+                captured["weights_before_nan"] = {k: v.detach().clone() for k, v in model.state_dict().items()}
+                captured["opt_state_before_nan"] = {
+                    pid: {k: (v.detach().clone() if torch.is_tensor(v) else v) for k, v in st.items()}
+                    for pid, st in opt.state_dict()["state"].items()
+                }
+                captured["opt_step_before_nan"] = captured["steps"]
+                return torch.full_like(grad, float("nan"))
+            return grad
+
+        first_param.register_hook(inject_nan)
+        return opt
+
+    monkeypatch.setattr(train, "build_optimizer", tracking_build_opt)
+    with pytest.raises(RuntimeError, match="non-finite"):
+        run(tmp_path/"nan_run", "--smoke-steps", "3", "--smoke-accumulation", "1")
+    assert captured["steps"] == captured["opt_step_before_nan"]
+    for name, before in captured["weights_before_nan"].items():
+        assert torch.equal(captured["model"].state_dict()[name], before), name
+    after_opt_state = captured["opt"].state_dict()["state"]
+    assert set(after_opt_state) == set(captured["opt_state_before_nan"])
+    for pid, before_st in captured["opt_state_before_nan"].items():
+        for key, before_val in before_st.items():
+            after_val = after_opt_state[pid][key]
+            assert torch.equal(after_val, before_val) if torch.is_tensor(before_val) else after_val == before_val
+
+
+def test_ddp_avg_hook_only_for_power_of_two_cuda_world(monkeypatch):
+    """_wrap_ddp registers ReduceOp.AVG only for power-of-two CUDA world sizes and never overrides bucket_cap_mb."""
+    recorded = []
+
+    class FakeDDP:
+        def __init__(self, module, **kwargs):
+            self.module = module
+            self.kwargs = kwargs
+            self.hooks = []
+            recorded.append(self)
+
+        def register_comm_hook(self, state, hook):
+            self.hooks.append(hook)
+
+    monkeypatch.setattr(train, "DDP", FakeDDP)
+    sentinel = object()
+    assert train._wrap_ddp(sentinel, torch.device("cuda", 0), 1) is sentinel
+    assert recorded == []
+
+    for dev, world, expect_hook in [
+        (torch.device("cpu"), 8, 0),
+        (torch.device("cuda", 0), 2, 1),
+        (torch.device("cuda", 0), 3, 0),
+        (torch.device("cuda", 0), 4, 1),
+        (torch.device("cuda", 0), 6, 0),
+        (torch.device("cuda", 0), 8, 1),
+        (torch.device("cuda", 0), 32, 1),
+    ]:
+        recorded.clear()
+        wrapped = train._wrap_ddp(sentinel, dev, world)
+        assert len(recorded) == 1 and wrapped is recorded[0]
+        assert "bucket_cap_mb" not in wrapped.kwargs
+        assert wrapped.kwargs["gradient_as_bucket_view"] is True
+        assert len(wrapped.hooks) == expect_hook, (dev, world)

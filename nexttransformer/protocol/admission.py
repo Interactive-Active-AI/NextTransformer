@@ -97,10 +97,17 @@ def share_batches(stream,batch,period,share,shares,device):
     shares in rank order is the eight-rank global row order."""
     own,rest=divmod(period,shares)
     if rest or own%batch:raise ValueError("rank share must contain complete batches")
+    if device.type=="cuda" and hasattr(stream,"share_batches"):
+        yield from stream.share_batches(batch,period,share,shares,device)
+        return
     cpu=torch.device("cpu")
-    if share:stream.batch(share*own,cpu)
+    if share:
+        if hasattr(stream,"skip_rows"):stream.skip_rows(share*own)
+        else:stream.batch(share*own,cpu)
     for _ in range(own//batch):yield stream.batch(batch,device)
-    if share<shares-1:stream.batch((shares-1-share)*own,cpu)
+    if share<shares-1:
+        if hasattr(stream,"skip_rows"):stream.skip_rows((shares-1-share)*own)
+        else:stream.batch((shares-1-share)*own,cpu)
 
 
 @dataclass
