@@ -1,0 +1,37 @@
+{
+ "id": "hyperloop",
+ "name": "Hyperloop",
+ "family": "looped",
+ "tagline": "Hyper-connections wrapped around a looped middle block: sigmoid read, 2·sigmoid write, and a diagonal sigmoid residual gate over four streams.",
+ "description": "Hyperloop on the SSSL shell: a begin stack runs once and its output is replicated into four 1536-wide residual streams; a shared middle stack then recurs three times. Each loop reads one branch input with a sigmoid PreMapping, runs the whole middle block with ordinary internal skip connections, adds a learned per-loop position embedding, and writes back through a hyper-connection — a diagonal sigmoid residual gate scales the old streams and a 2·sigmoid PostMapping adds the new branch output. After the last loop the streams are averaged and an end stack runs once. The mixing is the paper's diagonal_gate (a per-stream diagonal residual gate, not mHC's Sinkhorn projection). The unrolled depth is 6 begin + 3×4 middle + 6 end = 24, matching the SSSL anchor at width 1536 and FFN 6144, at -0.138% of the shared budget.",
+ "paperTitle": "Hyperloop Transformers",
+ "paperUrl": "https://arxiv.org/abs/2604.21254",
+ "mechanism": [
+  "Begin stack once, output replicated into 4 streams; shared 4-block middle stack recurs 3 times; mean merge over streams before the end stack",
+  "Per-loop hyper-connection: sigmoid read (bias 1/n), 2·sigmoid write (bias 0), diagonal sigmoid residual gate (bias 1), gate scale α = 0.01, on the RMS-normalized flattened streams",
+  "A learned per-loop position embedding is added after each middle-block traversal; ordinary internal skip connections inside the block"
+ ],
+ "limitations": "Single seed 42, 2,048-token context. The formal run completed in two segments: after update 44,250 rank 0 hit disk-quota exhaustion while writing the validation file and exited, cascading into NCCL peer-memory aborts on the remaining ranks (an infrastructure/storage failure, not a proven hardware fault), then a clean resume from checkpoint 44,000 with unchanged source; the published curve keeps updates 1–44,000 from the first segment and 44,001–46,875 from the second. Compute-matched layout — begin/end fixed at 6 and a small 4-block middle sized to the SSSL FLOPs anchor — rather than the paper's proportional begin/middle/end split. Uses the paper's diagonal_gate mixing and mean stream merge, not mHC's Sinkhorn projection. Projection and position embeddings initialize from scratch at the repo-convention std (0.006); gate biases match upstream. The shell keeps VE, backout, SSSL windows and the learned residual/x0 scalars inside blocks; backout_lambda is frozen. Gate parameters train in the shared auxiliary AdamW group without weight decay. Cached generation is outside the reference contract (full-sequence train/eval only). Parameters, memory and speed are outcomes, not controls.",
+ "diagram": "custom",
+ "architecture": {
+  "kind": "custom",
+  "nodes": [
+   "Begin ×6 → ×4 streams",
+   "HC read σ",
+   "Middle ×4 (loop ×3) + position",
+   "HC write 2σ + diag gate",
+   "Mean → End ×6 → LM head"
+  ],
+  "loop": true
+ },
+ "blocks": 16,
+ "ffn": 6144,
+ "params": 956528359,
+ "flops": 4.665965,
+ "error": -0.138,
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/hyperloop/__init__.py",
+ "cohort": "reference-v1",
+ "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#looped-methods",
+ "costModel": "reference-aten-math-v2",
+ "order": 56
+}

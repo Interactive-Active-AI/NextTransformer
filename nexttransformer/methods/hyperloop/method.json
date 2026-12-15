@@ -1,0 +1,10 @@
+{
+ "name": "hyperloop",
+ "family": "looped",
+ "title": "Hyperloop",
+ "paper": {"title": "Hyperloop Transformers", "url": "https://arxiv.org/abs/2604.21254"},
+ "options": {"loops": 3, "streams": 4, "begin_layers": 6, "end_layers": 6, "init_std": 0.006, "alpha_init": 0.01},
+ "debug_options": {"begin_layers": 0, "end_layers": 0},
+ "shell": {"layers": 16, "mlp_width": 6144, "window_pattern": "SSSL"},
+ "layer_multiple": 1
+}
