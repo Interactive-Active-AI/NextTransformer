@@ -32,6 +32,8 @@ AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed i
 - **ELU-Norm** (`elu_qknorm`) applies q/k normalization to the ELU+1 feature map. Its formal run used two segments on 16 ranks, with cumulative compute **−0.431%**.
 - **Gated DeltaNet** ran in one segment on 32 ranks; cumulative **+0.317%**.
 - **RetNet** resumed once, at update 25,736; cumulative **−0.906%**.
+- [Lightning Attention](./lightning/) completed in one segment with eight sequences per GPU per microbatch.
+  Periodic validation BPB was **0.674953** and CORE ×100 was **29.8092**. Cumulative compute was **0.519%** below the SSSL anchor.
 
 Resumed segments are consistent to rounding, not bitwise; a guarantee is never claimed beyond what was tested.
 
@@ -58,6 +60,10 @@ not supplied, so final acceptance remains pending. GDN + MHA 1:1 is registered a
 the 2,048-token context that window covers every causal key, so it is a 1:1 GDN/full-attention hybrid.
 
 ## Looped and sparse
+
+[Hyperloop](./hyperloop/) resumed from the step 44,000 checkpoint after a disk quota interruption at step 44,250
+and completed all 46,875 updates. Periodic validation BPB was **0.676524** and CORE ×100 was **32.1385**.
+Cumulative compute was **0.138%** below the SSSL anchor.
 
 UT-ACT, Fixed Recursive, Huginn, Ouro, DeepLoop, DSA, QSA, NSA, Seer and MoBA report complete training and every
 scheduled evaluation, with the trainer's cumulative compute audit. Their records keep `complete: false` until
