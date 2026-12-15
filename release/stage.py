@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Only these paths can enter a release. Exclude data tools, experiments and evidence.
 SOURCES = [
     "nexttransformer/__init__.py", "nexttransformer/library", "nexttransformer/methods",
+    "nexttransformer/hf", "nexttransformer/layers",
     "nexttransformer/models", "nexttransformer/protocol/__init__.py", "nexttransformer/protocol/spec.py",
     "nexttransformer/runtime/__init__.py", "nexttransformer/runtime/checkpoint.py",
     "nexttransformer/runtime/files.py", "nexttransformer/runtime/process.py",

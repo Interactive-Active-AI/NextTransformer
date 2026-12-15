@@ -16,6 +16,7 @@ dependencies = ["torch==2.9.1", "numpy>=1.26,<3", "filelock>=3.20"]
 [project.optional-dependencies]
 gpu = ["kernels>=0.11.7", "fla-core==0.5.2", "einops==0.8.1"]
 hf = ["huggingface-hub>=1,<2"]
+transformers = ["transformers>=5.20.2,<5.21", "accelerate>=1.15,<2"]
 
 [project.urls]
 Homepage = "https://github.com/Interactive-Active-AI/NextTransformer"

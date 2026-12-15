@@ -1,6 +1,7 @@
 """Produce an offline catalog from the tested wheel, without loading any checkpoints."""
 
 import argparse
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -52,6 +53,8 @@ def build(release, output):
 
     data = {**release, "schema": 1, "torch": verified["torch"], "methods": methods,
             "validation": "CPU FP32 forward, loss and gradients on tiny models. Meta shapes for references."}
+    if find_spec("nexttransformer.hf") is not None:
+        data["interfaces"] = ["native", "transformers"]
     payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
     (output / "versions").mkdir(parents=True, exist_ok=False)
     (output / "versions" / f"{data['version']}.json").write_text(payload)

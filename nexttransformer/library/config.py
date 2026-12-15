@@ -19,11 +19,18 @@ if TYPE_CHECKING:
     from moe.model import MoEConfig
 
 
-def list_models(family: str | None = None) -> list[str]:
-    """List local method IDs. The same short name can occur in both registries."""
-    registries = {"dense": METHODS, "moe": plugins.methods()}
-    if family is not None and family not in registries:
+def list_models(family: str | None = None, *, source: str = "local") -> list[str]:
+    """List installed methods or explicitly query the latest published Hub catalog."""
+    if family is not None and family not in ("dense", "moe"):
         raise ValueError("family must be 'dense' or 'moe'")
+    if source == "hub":
+        from nexttransformer.library.hub import hub_catalog
+
+        return sorted(name for name in hub_catalog()["methods"]
+                      if family is None or name.startswith(family + "/"))
+    if source != "local":
+        raise ValueError("source must be 'local' or 'hub'")
+    registries = {"dense": METHODS, "moe": plugins.methods()}
     return [f"{kind}/{name}" for kind, names in registries.items()
             if family is None or family == kind for name in sorted(names)]
 

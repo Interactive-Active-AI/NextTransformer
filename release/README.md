@@ -10,8 +10,28 @@ python -m pip install nexttransformer
 Use Python 3.10–3.13 and PyTorch 2.9.1. To select a CPU or CUDA build, install
 [PyTorch](https://pytorch.org/get-started/previous-versions/) first in a fresh environment.
 The optional `nexttransformer[gpu]` extra adds kernels for compatible accelerators.
-The `nexttransformer[hf]` extra adds the Hugging Face Hub client. It does not load weights or
-register an AutoModel.
+For optional local Transformers support, install `nexttransformer[transformers]`.
+The `nexttransformer[hf]` extra is sufficient for online catalog queries.
+
+## Use Transformers locally
+
+```python
+import torch
+from nexttransformer.hf import NextTransformerConfig
+from transformers import AutoModelForCausalLM
+
+cfg = NextTransformerConfig.from_method("dense/mhc")
+model = AutoModelForCausalLM.from_config(cfg)
+ids = torch.arange(1, 9).unsqueeze(0)
+out = model(input_ids=ids, labels=ids)
+out.loss.backward()
+print(out.logits.shape, out.loss.item())
+```
+
+The [Transformers guide](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/hf/README.md)
+covers the local AutoClass mappings, unshifted labels, padding and the single-device Trainer callback.
+Use [standalone PyTorch layers](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/layers/README.md)
+to reuse HC, mHC, AttnRes and causal self-attention in your own architectures.
 
 ## Try a method
 

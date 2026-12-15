@@ -8,10 +8,11 @@ from nexttransformer.library.config import (
     reference_config,
     reference_tracks,
 )
+from nexttransformer.library.hub import hub_catalog
 
 __all__ = [
     "LibraryConfig", "config_from_dict", "create_config", "create_model",
-    "list_models", "reference_config", "reference_tracks",
+    "hub_catalog", "list_models", "reference_config", "reference_tracks",
 ]
 
 

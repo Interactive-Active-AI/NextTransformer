@@ -27,8 +27,12 @@ uv pip check --python "$py"
 "$py" -I release/catalog.py --source "$work/source.json"
 "$py" -I release/catalog.py "$work/methods.json"
 diff -u "$work/source.json" "$work/methods.json"
-cp tests/test_library.py "$work/"
-(cd "$work" && "$py" -I -m pytest -q test_library.py)
+cp tests/test_library*.py "$work/"
+(cd "$work" && "$py" -I -m pytest -q test_library.py test_library_layers.py)
+wheel=("$work"/dist/*.whl)
+uv pip install --python "$py" "${wheel[0]}[transformers]"
+uv pip check --python "$py"
+(cd "$work" && "$py" -I -c 'import accelerate, nexttransformer.hf' && "$py" -I -m pytest -q test_library_hf.py)
 ```
 
 Staging copies the selected tracked files into a new directory. Internal MoE and nanochat

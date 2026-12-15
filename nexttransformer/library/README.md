@@ -18,6 +18,27 @@ Pin the version to reproduce an older setup. See [build instructions](../../rele
 For research, run `python -m pip install .` in a separate environment at the repository root.
 The original experiment and training commands are unchanged.
 
+## Choose an interface
+
+| Use case | Interface |
+| --- | --- |
+| Build a complete architecture with its native forward API | `nexttransformer.library`, shown below |
+| Use AutoConfig, AutoModel, AutoModelForCausalLM or Trainer | [Transformers guide](../hf/README.md) and `pip install 'nexttransformer[transformers]'` |
+| Reuse HC, mHC, AttnRes or causal self-attention | [PyTorch layers](../layers/README.md) |
+| Check the latest published methods | `pip install 'nexttransformer[hf]'` and query the public Space as shown here |
+
+```python
+from nexttransformer import library as nt
+
+print(nt.list_models("moe", source="hub"))
+catalog = nt.hub_catalog()
+print(catalog["version"], sorted(set(catalog["methods"]) - set(nt.list_models())))
+```
+
+Online discovery reads JSON only. Use `nt.hub_catalog(version="0.1.0")` for an older catalog
+or `local_files_only=True` for cached data. Installing or updating Python code remains explicit.
+Install the optional dependencies in a separate environment from the pinned research checkout.
+
 ## Run a small model
 
 ```python

@@ -11,7 +11,7 @@ on:
       - "configs/**"
       - "moe/**"
       - "nanochat/**"
-      - "tests/test_library.py"
+      - "tests/test_library*.py"
       - "LICENSE"
       - "THIRD_PARTY_NOTICES.md"
   workflow_dispatch:
@@ -94,9 +94,17 @@ jobs:
           python -I release/catalog.py --source "$RUNNER_TEMP/source.json"
           python -I release/catalog.py methods.json
           diff -u "$RUNNER_TEMP/source.json" methods.json
-          cp tests/test_library.py "$RUNNER_TEMP/"
+          cp tests/test_library*.py "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
-          python -I -m pytest -q test_library.py
+          python -I -m pytest -q test_library.py test_library_layers.py
+      - name: Test optional AutoClasses and Trainer from the same wheel
+        run: |
+          wheel=(dist/*.whl)
+          python -m pip install "${wheel[0]}[transformers]"
+          python -m pip check
+          cd "$RUNNER_TEMP"
+          python -I -c "import transformers, accelerate, nexttransformer.hf"
+          python -I -m pytest -q test_library_hf.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: methods-${{ matrix.python }}
@@ -149,6 +157,10 @@ jobs:
           grep '\.whl$' SHA256SUMS | sha256sum -c -
           python -m pip install ./torch-*.whl ./nexttransformer-*.whl pytest
           python -m pip check
-          cp tests/test_library.py "$RUNNER_TEMP/"
+          cp tests/test_library*.py "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
-          python -I -m pytest -q test_library.py
+          python -I -m pytest -q test_library.py test_library_layers.py
+          python -m pip install "$GITHUB_WORKSPACE/nexttransformer-${VERSION}-py3-none-any.whl[transformers]"
+          python -m pip check
+          python -I -c "import transformers, accelerate, nexttransformer.hf"
+          python -I -m pytest -q test_library_hf.py

@@ -109,8 +109,14 @@ main{grid-template-columns:1fr;gap:22px}aside{position:static;border-right:0;pad
    <p id="policy"></p>
    <section class="block">
     <div class="line"><h3>Run locally</h3><div class="actions"><a id="script" download>Download .py</a><button class="copy" data-copy="code">Copy code</button></div></div>
+    <div class="line" id="interfaces" hidden style="margin-top:12px;gap:8px;flex-wrap:wrap">
+     <div class="switch" role="group" aria-label="Python interface">
+      <button id="torch" aria-pressed="true">PyTorch</button><button id="hf" aria-pressed="false">Transformers</button>
+     </div>
+     <a id="guide" target="_blank" rel="noopener" style="font-size:13px">Trainer example ↗</a>
+    </div>
     <div class="snippet"><pre id="code"></pre></div>
-    <details><summary>How to reproduce this check</summary><p>Install the pinned version above in a fresh Python 3.10–3.13 environment. Run the script on CPU with seed 42. It creates random weights and shifts the targets by one token. No checkpoint or tokenizer is required.</p>
+    <details><summary>How to reproduce this check</summary><p>Install the pinned version above in a fresh Python 3.10–3.13 environment. Run the script on CPU with seed 42. The PyTorch example shifts targets explicitly. The local Transformers adapter shifts labels internally. Install the matching package shown above after switching APIs. No checkpoint or tokenizer is required.</p>
     <p>Metrics on this page were generated at release time. The script runs on your machine. Use the reported shapes and gradient checks to verify your setup. Model quality requires a trained checkpoint.</p></details>
    </section>
    <section class="block"><h3>Reference architecture</h3>
@@ -128,7 +134,7 @@ const repo='https://github.com/Interactive-Active-AI/NextTransformer';
 const labels={dense:'Dense',moe:'MoE',all:'All'};
 const show=(id,value)=>{el(id).textContent=value};
 const press=(btn,value)=>btn.setAttribute('aria-pressed',String(value));
-let catalog,names,selected,filter='all',native=false,download;
+let catalog,names,selected,filter='all',native=false,hf=false,download;
 function select(name,keep=false){
  selected=name;
  const item=catalog.methods[name],kind=name.split('/')[0],dense=kind==='dense';
@@ -143,7 +149,17 @@ function select(name,keep=false){
  const delta=dense?item.native.parameters-item.tiny.parameters:0;
  show('policy',dense?(delta?(native?'Native VE adds ':'Disabling standard VE saves ')+fmt(delta)+' parameters at this size.':'This method has no standard VE parameters at this size.'):'This preset uses the native MoE routing and expert configuration.');
  const option=native?', value_embeddings="native"':'';
- const code=['import torch','from nexttransformer import library as nt','',
+ press(el('torch'),!hf);press(el('hf'),hf);
+ const pkg=hf?"'nexttransformer[transformers]=="+catalog.version+"'":"nexttransformer=="+catalog.version;
+ show('install','pip install '+pkg);
+ const code=hf?['import torch','from nexttransformer.hf import NextTransformerConfig',
+  'from transformers import AutoModelForCausalLM','',
+  'cfg = NextTransformerConfig.from_method("'+name+'"'+option+')',
+  'model = AutoModelForCausalLM.from_config(cfg)',
+  'ids = torch.arange(1, 9).unsqueeze(0)',
+  'out = model(input_ids=ids, labels=ids)',
+  'out.loss.backward()','print(out.logits.shape, out.loss.item())'].join('\n'):
+  ['import torch','from nexttransformer import library as nt','',
   'model = nt.create_model("'+name+'"'+option+')',
   'tokens = torch.arange(1, 10).unsqueeze(0)',
   'x, targets = tokens[:, :-1], tokens[:, 1:]',
@@ -152,7 +168,7 @@ function select(name,keep=false){
  show('code',code);
  if(download) URL.revokeObjectURL(download);
  download=URL.createObjectURL(new Blob([code+'\n'],{type:'text/plain'}));
- el('script').href=download;el('script').download=name.replace('/','_')+(native?'_native':'')+'.py';
+ el('script').href=download;el('script').download=name.replace('/','_')+(native?'_native':'')+(hf?'_hf':'')+'.py';
  el('tracks').replaceChildren();
  const ref=['from nexttransformer import library as nt',''];
  for(const [track,data] of Object.entries(item.references)){
@@ -198,7 +214,10 @@ async function start(){
  const v=catalog.version;
  show('version','v'+v);el('version').href='https://pypi.org/project/nexttransformer/'+v+'/';
  el('docs').href=repo+'/blob/'+catalog.revision+'/nexttransformer/library/README.md';
- show('install','pip install nexttransformer=='+v);
+ el('interfaces').hidden=!catalog.interfaces?.includes('transformers');
+ el('guide').href=repo+'/blob/'+catalog.revision+'/nexttransformer/hf/README.md';
+ el('torch').onclick=()=>{hf=false;select(selected,true)};
+ el('hf').onclick=()=>{hf=true;select(selected,true)};
  show('verified','Source '+catalog.revision.slice(0,7)+' · PyTorch '+catalog.torch);
  el('json').href='./versions/'+v+'.json';el('run').href=repo+'/actions/runs/'+catalog.run_id;
  const total=names.reduce((sum,n)=>sum+Object.keys(catalog.methods[n].references).length,0);
