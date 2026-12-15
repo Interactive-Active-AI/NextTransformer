@@ -35,7 +35,7 @@ AI agent 也可以在完全相同的规则下研究新架构。
 
 ## 新闻
 
-- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-15** · **[NextTransformer 0.2.0](#pypi-与-hugging-face)** 已在 [PyPI](https://pypi.org/project/nexttransformer/0.2.0/) 发布。可在 [Hugging Face](https://huggingface.co/spaces/NextTransformer/Methods) 浏览 65 种方法，复制 PyTorch 或 Transformers 示例。
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-15** · **[NextTransformer 0.2.0](#dense-与-moe-的统一架构接口)** 已在 [PyPI](https://pypi.org/project/nexttransformer/0.2.0/) 发布。[65 个 Dense 和 MoE 方法](https://huggingface.co/spaces/NextTransformer/Methods)均可通过 PyTorch 和 Hugging Face Transformers 调用。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-14** · **[MoRE](moe/methods/more/)**（多通道残差丰富化）上线 [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) 与 [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) 两档 MoE 榜单，配套研究笔记 [On the Design of Enriching Residuals](https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/)。由 [@Selen-Suyue](https://github.com/Selen-Suyue) 和 [@Enderfga](https://github.com/Enderfga) 共同提交。
 - <img src="https://img.shields.io/badge/BLOG-F6D7AB?style=flat-square" alt="博客" height="18"> **2026-12-09** · 博客新文章：[走进 Arena v2](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/zh/) 介绍 Arena v2 的设计、首批三个全自主会话的结果，以及它们暴露出的四个基准问题和 Arena v3 的改进方向。文章附带三个会话的[研究轨迹](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/zh/trace/)。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-02** · [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) 补齐 **mHC、SimpleHC、HC**。两档 MoE 的五种基线均已发布正式结果与审计。本次结果由 [@Selen-Suyue](https://github.com/Selen-Suyue) 和 [@Enderfga](https://github.com/Enderfga) 共同提交。
@@ -73,35 +73,83 @@ AI agent 也可以在完全相同的规则下研究新架构。
 [完整排行榜](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/leaderboard/) · [训练回放](https://interactive-active-ai.github.io/NextTransformer/#leaderboard)
 <!-- /generated:leaderboard -->
 
-## PyPI 与 Hugging Face
+<a name="pypi-与-hugging-face"></a>
 
-[NextTransformer 0.2.0](https://pypi.org/project/nexttransformer/0.2.0/) 提供 **52 个 Dense 方法和 13 个 MoE 方法**。在独立的 Python 3.10–3.13 环境中选择一条安装命令，即可在 CPU 上运行随机初始化的小模型，无需克隆仓库、准备数据或下载权重。
+## Dense 与 MoE 的统一架构接口
 
-| 想做什么 | 安装命令 |
-|---|---|
-| 用 PyTorch 构建[完整模型](nexttransformer/library/README.md)或复用[独立组件](nexttransformer/layers/README.md) | `pip install nexttransformer` |
-| 在 Python 中查询 [Hub 方法目录](https://huggingface.co/spaces/NextTransformer/Methods) | `pip install 'nexttransformer[hf]'` |
-| 使用 [Transformers 的 AutoClass 和单设备 Trainer](nexttransformer/hf/README.md) | `pip install 'nexttransformer[transformers]'` |
+[PyPI 上的 NextTransformer 0.2.0](https://pypi.org/project/nexttransformer/0.2.0/) 提供 **65 个方法**（52 个 Dense、13 个 MoE）。**PyTorch** 和 **Hugging Face Transformers** 共用同一套方法名。下面的示例在 CPU 上随机初始化小模型，无需克隆仓库或下载权重。NextTransformer 已[注册为 Hugging Face Hub 第三方模型库](https://github.com/huggingface/huggingface.js/pull/3066)。
+
+| 在独立的 Python 3.10–3.13 环境中安装 | 用途 |
+| --- | --- |
+| `pip install nexttransformer` | 构建 [PyTorch 模型](nexttransformer/library/README.md)，或在自己的模型中复用 [HC、mHC、AttnRes 和因果自注意力](nexttransformer/layers/README.md) |
+| `pip install 'nexttransformer[transformers]'` | 通过 [Transformers 的 AutoClass](nexttransformer/hf/README.md) 构建模型，用 `Trainer` 在单个设备上从头训练 |
+| `pip install 'nexttransformer[hf]'` | 在 Python 中用 `nt.list_models(source="hub")` 查询 [Hugging Face Hub 方法目录](https://huggingface.co/spaces/NextTransformer/Methods) |
+
+### PyTorch
+
+先跑 Dense 版和 MoE 版 mHC，再切换到 MoRE。三个模型使用相同的输入、词表大小和随机种子。用 PyTorch 接口时，将目标序列向前移一位，让每个输入预测下一个 token。
 
 ```python
 import torch
 from nexttransformer import library as nt
 
 ids = torch.arange(1, 9).unsqueeze(0)
-for name in ("dense/mhc", "moe/more"):
-    model = nt.create_model(name)
-    print(name, model(ids).shape)
+for method in ("dense/mhc", "moe/mhc", "moe/more"):
+    model = nt.create_model(method, vocab_size=1024, seed=42)
+    loss = model(ids[:, :-1], targets=ids[:, 1:])
+    loss.backward()
+    print(method, loss.item())
 ```
 
-Dense 小模型默认关闭标准值嵌入（VE）。传入 `value_embeddings="native"` 可沿用该方法的原始策略。
+这段代码检查随机初始化模型的前向和反向传播。训练后的表现见[排行榜](#结果)。
 
-NextTransformer 已[注册为 Hugging Face Hub 第三方模型库](https://github.com/huggingface/huggingface.js/pull/3066)。Transformers 支持由本包提供，导入 `nexttransformer.hf` 后在当前 Python 进程生效。
+Dense 的 `tiny` 预设和自定义尺寸默认关闭标准值嵌入（VE）。传入 `value_embeddings="native"` 可沿用该方法原有的 VE 策略。参考配置保留原实验的设置。
 
-[查看安装、训练和版本更新示例 →](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/)
+### Hugging Face Transformers
+
+导入 `nexttransformer.hf` 时，NextTransformer 会在当前 Python 进程中注册适配器。用同一个 MoRE 配置训练时，直接传入**未移位的标签**，`AutoModelForCausalLM` 会在内部对齐输入和下一个 token。
+
+```python
+import torch
+from nexttransformer.hf import NextTransformerConfig
+from transformers import AutoModelForCausalLM
+
+ids = torch.arange(1, 9).unsqueeze(0)
+config = NextTransformerConfig.from_method("moe/more", vocab_size=1024, seed=42)
+model = AutoModelForCausalLM.from_config(config)
+output = model(input_ids=ids, labels=ids)
+output.loss.backward()
+print(output.logits.shape)  # torch.Size([1, 8, 1024])
+```
+
+提取隐藏状态可以用 `AutoModel`。用 [`Trainer` 训练](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/#用-trainer-训练一步)时，传入 `NextTransformerCallback()`，使 Dense 的训练阶段和 MoE 的路由更新与优化器步数保持同步。
+
+<details>
+<summary><b>无需分配权重内存，查看两个 MoRE 参考配置的总参数量</b></summary>
+
+```python
+from nexttransformer import library as nt
+
+for track in ("d768-240tpp", "d1024-240tpp"):
+    config = nt.reference_config("moe/more", track=track)
+    model = nt.create_model(config, device="meta")
+    print(track, f"{sum(p.numel() for p in model.parameters()):,}")
+```
+
+```text
+d768-240tpp 1,997,701,062
+d1024-240tpp 4,709,672,526
+```
+
+这里统计的是包含**全部专家**的总参数量。[MoE 协议](moe/PROTOCOL.md#240-tpp-comparison)按相应宽度下基线模型的激活参数量确定训练的 token 预算，计算预算时排除词嵌入和输出头。保存 `config.to_dict()` 和 `config.fingerprint` 可以记录这次使用的架构和初始化设置。
+
+</details>
+
+[验证两个接口的 logits 是否一致](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/#对比两个接口的-logits) · [浏览全部方法](https://huggingface.co/spaces/NextTransformer/Methods) · [安装和升级](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/)
 
 ## 快速开始
 
-以下步骤使用仓库中的参考配置进行 GPU 训练。在 CPU 上试用架构可直接跳到 [PyPI 与 Hugging Face](#pypi-与-hugging-face)。
+以下步骤使用仓库中的参考配置进行 GPU 训练。在 CPU 上试用架构可直接跳到 [Dense 与 MoE 的统一架构接口](#dense-与-moe-的统一架构接口)。
 
 **1. 安装**（Linux、NVIDIA GPU、[uv](https://docs.astral.sh/uv/)）：
 

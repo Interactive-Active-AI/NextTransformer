@@ -1,9 +1,11 @@
 ---
-title: PyPI 与 Hugging Face
-description: 在 CPU 上运行 Dense 和 MoE 模型，查询 Hub 方法目录，并在自己的项目中使用 Transformers。
+title: Dense 与 MoE 架构库
+description: 在 PyTorch 和 Hugging Face Transformers 中用同一套方法名构建模型，对比 logits，并在单个设备上用 Trainer 从头训练。
 ---
 
-用 8 个 token ID 就能在 CPU 上试跑一个模型。[PyPI 包](https://pypi.org/project/nexttransformer/)按方法名构建随机初始化的模型。下面的示例无需训练数据、分词器、GPU 或预训练权重。
+[NextTransformer 的 PyPI 包](https://pypi.org/project/nexttransformer/)为 PyTorch 和 Hugging Face Transformers 提供相同的方法名。比如，`dense/mhc` 和 `moe/mhc` 分别选择 Dense 和 MoE 版 mHC。把方法名换成 `moe/more`，就可以在同一批输入上试用 MoRE。
+
+下面的示例从 8 个 token ID 开始，在 CPU 上随机初始化模型。你可以核对两个接口的输出，再用 `Trainer` 更新一次参数。整个过程无需分词器、训练数据集或预训练权重。
 
 也可以先打开 [Hugging Face Space](https://huggingface.co/spaces/NextTransformer/Methods) 选方法。在 **PyTorch** 和 **Transformers** 之间切换，就能复制对应的安装命令和示例代码。
 
@@ -89,6 +91,31 @@ print(trainer.train().global_step)
 ```
 
 [适配层](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/hf/README.md)支持在单个设备上用完整序列从头训练。0.2.0 版适配层暂不支持加载预训练权重、文本生成、KV 缓存、分布式训练或断点恢复。要使用已经发布的权重，请按对应的 [Hub 模型卡](https://huggingface.co/NextTransformer/models)操作。
+
+## 对比两个接口的 logits
+
+如果把已有的 PyTorch 实验迁移到 Transformers，可以先分别构建两个模型，在更新参数前核对输出。
+下面的示例固定输入、词表大小和随机种子，逐个检查 Dense 版 mHC、MoE 版 mHC 和 MoRE。
+
+```python
+import torch
+from nexttransformer import library as nt
+from nexttransformer.hf import NextTransformerConfig
+from transformers import AutoModelForCausalLM
+
+ids = torch.arange(1, 9).unsqueeze(0)
+with torch.no_grad():
+    for method in ("dense/mhc", "moe/mhc", "moe/more"):
+        native = nt.create_model(method, vocab_size=1024, seed=42).eval()
+        config = NextTransformerConfig.from_method(method, vocab_size=1024, seed=42)
+        lm = AutoModelForCausalLM.from_config(config).eval()
+        assert native.library_config.fingerprint == config.to_library_config().fingerprint
+        torch.testing.assert_close(native(ids), lm(input_ids=ids).logits)
+        print(method, "OK")
+```
+
+第一项检查对比配置指纹，覆盖库版本、方法名、尺寸、插件选项和随机种子。第二项检查对比同一个方法在两个接口下的 logits，形状均为 `[1, 8, 1024]`。
+每个方法通过检查后都会打印 `OK`。配置指纹只记录构建模型所需的信息，不包含训练后的权重。
 
 ## 在 Hub 上查看新方法
 

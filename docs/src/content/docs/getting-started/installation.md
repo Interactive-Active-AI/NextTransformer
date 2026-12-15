@@ -3,7 +3,7 @@ title: Installation
 description: Use the PyPI package in your own project or install the research environment from source.
 ---
 
-To try a Dense or MoE architecture in your own project, follow the [PyPI and Hugging Face guide](../library/).
+To try a Dense or MoE architecture in your own project, follow the [architecture library guide](../library/).
 Its small examples run a forward pass, backpropagation and one training step on CPU.
 
 ## Install from source

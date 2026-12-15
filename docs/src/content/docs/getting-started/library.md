@@ -1,11 +1,15 @@
 ---
-title: PyPI and Hugging Face
-description: Run a Dense or MoE method on CPU, browse the Hub catalog and use Transformers in your own project.
+title: Dense and MoE architecture library
+description: Build Dense and MoE models in PyTorch and Hugging Face Transformers, compare logits and train from scratch with Trainer on a single device.
 ---
 
-Try a model on CPU with eight token IDs. The [PyPI package](https://pypi.org/project/nexttransformer/)
-builds randomly initialized architectures from a method name. The examples below need no training data,
-tokenizer, GPU or pretrained weights.
+The [NextTransformer package on PyPI](https://pypi.org/project/nexttransformer/) uses the same method IDs
+in PyTorch and Hugging Face Transformers. For example, `dense/mhc` and `moe/mhc` select the Dense and
+MoE variants of mHC. Change the ID to `moe/more` to run MoRE on the same input.
+
+Start with eight token IDs on CPU. The examples initialize models from scratch, check that both APIs
+produce matching logits and run one optimizer step with `Trainer`. You need no tokenizer, dataset
+or pretrained weights.
 
 To pick a method first, open the [Hugging Face Space](https://huggingface.co/spaces/NextTransformer/Methods).
 Select a method and switch between **PyTorch** and **Transformers** to copy the matching install command and code.
@@ -109,6 +113,32 @@ The [adapter](https://github.com/Interactive-Active-AI/NextTransformer/blob/main
 supports single-device training from scratch on full sequences. Version 0.2.0 does not provide pretrained
 weight loading, generation, a KV cache, distributed training or checkpoint resume through the adapter.
 For released weights follow the individual [Hub model cards](https://huggingface.co/NextTransformer/models).
+
+## Compare logits
+
+When moving a PyTorch experiment to Transformers, check the outputs before the first optimizer step.
+This example builds two independent models for each method with the same input, vocabulary size and seed.
+
+```python
+import torch
+from nexttransformer import library as nt
+from nexttransformer.hf import NextTransformerConfig
+from transformers import AutoModelForCausalLM
+
+ids = torch.arange(1, 9).unsqueeze(0)
+with torch.no_grad():
+    for method in ("dense/mhc", "moe/mhc", "moe/more"):
+        native = nt.create_model(method, vocab_size=1024, seed=42).eval()
+        config = NextTransformerConfig.from_method(method, vocab_size=1024, seed=42)
+        lm = AutoModelForCausalLM.from_config(config).eval()
+        assert native.library_config.fingerprint == config.to_library_config().fingerprint
+        torch.testing.assert_close(native(ids), lm(input_ids=ids).logits)
+        print(method, "OK")
+```
+
+The first check compares configuration fingerprints covering the package version, method ID, dimensions,
+plugin options and seed. The second compares the `[1, 8, 1024]` logits across APIs for each method.
+Each successful pair prints `OK`. The fingerprint identifies the initialization settings and excludes trained weights.
 
 ## Check the Hub for new methods
 

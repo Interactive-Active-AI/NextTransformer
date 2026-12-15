@@ -4,7 +4,7 @@ description: Build, load, evaluate and sample any registered method from Python.
 ---
 
 This page covers the research repository's Dense API and checkpoint loading. If you installed the package
-with pip, see [PyPI and Hugging Face](../library/) to build Dense and MoE models with `nexttransformer.library`.
+with pip, see the [architecture library guide](../library/) for `nexttransformer.library` and the Transformers adapter.
 
 ```python
 from nexttransformer.models import build_model, load_model, METHODS, FAMILY

@@ -3,7 +3,7 @@ title: 安装
 description: 在独立环境中使用 PyPI 架构库，或从源码安装研究环境。
 ---
 
-在自己的项目里试用 Dense 或 MoE 架构，请按 [PyPI 与 Hugging Face 指南](../library/) 安装。
+在自己的项目里试用 Dense 或 MoE 架构，请按[架构库指南](../library/)安装。
 其中的小模型示例可以在 CPU 上完成前向、反向传播和单步训练。
 
 ## 从源码安装
