@@ -98,6 +98,8 @@ def test_scope_keeps_the_contract_and_published_evidence_fixed():
         ("A", "results/arena/ring.json"), ("D", "results/arena/circle-loop.json"), ("A", "results/methods/ring.json"),
         ("A", DOCS+"results/runs/ring.md"), ("M", DOCS+"methods/sources.md"), ("M", "README.md"),
         ("M", ".github/assets/readme/results-en.svg"), ("D", ".github/assets/readme/results-zh.svg"),
+        ("M", ".github/assets/readme/results-moe-d768-240tpp-en.svg"),
+        ("D", ".github/assets/readme/results-moe-d1024-240tpp-zh.svg"),
         ("M", ".github/workflows/ci.yml")])}
     assert verdicts == {
         "nexttransformer/models/ring.py": "ok", "nexttransformer/models/registry.py": "review",
@@ -108,6 +110,8 @@ def test_scope_keeps_the_contract_and_published_evidence_fixed():
         "results/arena/ring.json": "ok", "results/arena/circle-loop.json": "blocked", "results/methods/ring.json": "ok",
         DOCS+"results/runs/ring.md": "ok", DOCS+"methods/sources.md": "ok", "README.md": "review",
         ".github/assets/readme/results-en.svg": "review", ".github/assets/readme/results-zh.svg": "blocked",
+        ".github/assets/readme/results-moe-d768-240tpp-en.svg": "review",
+        ".github/assets/readme/results-moe-d1024-240tpp-zh.svg": "blocked",
         ".github/workflows/ci.yml": "blocked"}
 
 

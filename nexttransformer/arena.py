@@ -56,7 +56,14 @@ FROZEN = ("results/runs/", "evidence/", DOCS+"results/runs/", DOCS+"zh-cn/result
 DOCUMENTS = (DOCS+"methods/sources.md", DOCS+"zh-cn/methods/sources.md")
 # README result charts that docs/scripts/generate.py redraws for every new run. `generate.py --check` requires an entry
 # to refresh them, so changing them needs review instead of being blocked with the rest of .github/.
-GENERATED = (".github/assets/readme/results-en.svg", ".github/assets/readme/results-zh.svg")
+GENERATED = (
+    ".github/assets/readme/results-en.svg",
+    ".github/assets/readme/results-zh.svg",
+    ".github/assets/readme/results-moe-d768-240tpp-en.svg",
+    ".github/assets/readme/results-moe-d768-240tpp-zh.svg",
+    ".github/assets/readme/results-moe-d1024-240tpp-en.svg",
+    ".github/assets/readme/results-moe-d1024-240tpp-zh.svg",
+)
 
 
 def check_card(card, name):
