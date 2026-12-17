@@ -21,7 +21,7 @@ leaderboard is measured against it.
 
 Both share the Dense shell and were trained as independent single-segment runs: cumulative compute **+0.041%**
 (Standard Residual) and **+0.160%** (Block AttnRes). Read-only audits of both run directories found no problems. Read
-AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed in four segments and reached 35.3278 CORE ×100. Its run notes include the registered switch to log-space Sinkhorn and the paired comparison. [HC](./hc/) completed in four segments with unchanged source and reached 35.0943 CORE ×100, second on CORE; its run notes compare the whole Residual family. [ButterflyRes](./butterfly_res/) completed in one segment on eight ranks, reaching **0.655432** periodic validation BPB (**0.652595** independent final validation BPB) and **36.7570** CORE ×100 at cumulative compute **+0.877%**.
+AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed in four segments and reached 35.3278 CORE ×100. Its run notes include the registered switch to log-space Sinkhorn and the paired comparison. [HC](./hc/) completed in four segments with unchanged source and reached 35.0943 CORE ×100, second on CORE; its run notes compare the whole Residual family.
 
 ## Linear attention
 

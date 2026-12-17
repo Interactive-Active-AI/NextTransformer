@@ -14,7 +14,7 @@ sidebar:
 
 ## 残差连接（`residual_standard`、`attnres`）
 
-两个模型使用相同的 Dense 骨干，各自独立训练一段。Standard Residual 的累计算力偏差为 **+0.041%**，AttnRes 为 **+0.160%**，原运行目录均已通过只读审计。分析 AttnRes 的作用时，应与 Standard Residual 配对比较。[mHC](./mhc/) 分四段完成训练，最终 CORE ×100 为 35.3278，续训记录保留了对数域 Sinkhorn 的切换。[HC](./hc/) 分四段完成训练，源码未变，最终 CORE ×100 为 35.0943，CORE 排名第二；它的运行说明比较了整个残差族。[ButterflyRes](./butterfly_res/) 在 8 卡上单段完成全部 46,875 步训练，周期验证 BPB 为 **0.655432**（独立最终验证 BPB **0.652595**），CORE ×100 为 **36.7570**，累计算力偏差 **+0.877%**。
+两个模型使用相同的 Dense 骨干，各自独立训练一段。Standard Residual 的累计算力偏差为 **+0.041%**，AttnRes 为 **+0.160%**，原运行目录均已通过只读审计。分析 AttnRes 的作用时，应与 Standard Residual 配对比较。[mHC](./mhc/) 分四段完成训练，最终 CORE ×100 为 35.3278，续训记录保留了对数域 Sinkhorn 的切换。[HC](./hc/) 分四段完成训练，源码未变，最终 CORE ×100 为 35.0943，CORE 排名第二；它的运行说明比较了整个残差族。
 
 ## 线性注意力
 
