@@ -19,7 +19,7 @@
   "kda_hybrid": "KDA–MLA-NoPE",
   "kda_plus": "KDA+",
   "lightning": "Lightning",
-  "looped_moe": "Sparse Layers",
+  "looped_moe": "Looped-MoE",
   "loopformer": "LoopFormer",
   "loopmoe_full": "LoopMoE",
   "mamba3_siso": "Mamba-3",

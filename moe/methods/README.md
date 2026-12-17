@@ -34,7 +34,7 @@ These three plugins test depth-wise weight sharing and per-token selective recur
 
 | Method | Depth recurrence / sharing | `d768-240tpp` expert width | `d768-240tpp` FLOPs/tok vs baseline |
 |---|---|---:|---:|
-| [Sparse Layers](looped_moe/) | Four distinct MoE blocks looped twice (`L=4`, `T=2`) for 8 logical layers. | 384 | +0.0000% |
+| [Looped-MoE](looped_moe/) | Four distinct MoE blocks looped twice (`L=4`, `T=2`) for 8 logical layers. | 384 | +0.0000% |
 | [LoopMoE](loopmoe_full/) | Sandwich topology (2 outer + 2x2-layer looped MLA/MoE core + 2 outer) with pass-conditioned AdaLN modulation. | 384 | -0.3030% |
 | [MoR](mor/) | Sandwich topology with per-token sigmoid depth gates selecting 3/3, 2/3, and 1/3 tokens across 3 core recursions. | 416 | +0.6734% |
 
