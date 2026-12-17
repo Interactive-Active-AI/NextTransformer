@@ -219,6 +219,8 @@ def formal_checks(config, calibration, manifest_digest, args, world, track):
         raise ValueError("--smoke-steps is research only")
     if track.rows_per_update % world:
         raise ValueError("the world size must divide the rows of an update")
+    from moe.policy import admit_moe_policy
+    admit_moe_policy(config, record)
     return record
 
 
@@ -295,6 +297,12 @@ def main(argv=None):
     eval_steps = set() if args.no_eval or args.debug else set(track.core_steps)
     val_steps = set(track.validation_steps) | {updates}
     tokens_per_update = rows_per_update * config.sequence_len
+    if args.formal and not args.debug and start == 0 and not dynamic_cost:
+        from moe.policy import verify_moe_control_flow_parity
+        x0, y0 = next(iter(micro_batches(rows, 0, rank, world, rows_per_update, args.micro_batch, device)))
+        with autocast(device):
+            cf = verify_moe_control_flow_parity(model, x0, y0, config)
+        run.event("control_flow_audit", step=0, **cf)
     window, timed = [], 0
     for step in range(start, updates + 1):
         if step == updates and full_run_final:

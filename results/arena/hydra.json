@@ -5,9 +5,9 @@
  "runIds": [
   "hydra"
  ],
- "arenaProtocol": "arena-v1",
- "status": "complete",
- "statusNote": "",
+ "arenaProtocol": "arena-v2",
+ "status": "arena-only",
+ "statusNote": "Moved from the main Dense leaderboard to Arena only under dense-conservation-v1: lookup-table parameters (1,090.5M, combining shell value embeddings and hashed n-gram tables) exceed the 704.6M lookup-parameter ceiling. Its published run, checkpoint, and audit remain preserved in the arena.",
  "submitted": "2026-11-21",
  "verification": "self-reported",
  "researcher": {

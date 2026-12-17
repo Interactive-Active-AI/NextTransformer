@@ -8,6 +8,17 @@ This guide covers Dense. For MoE, follow the [MoE admission and export guide](ht
 A result is a finished **formal** run of an admitted configuration: 46,875 updates, all 189 validation events, all six
 CORE-22 events, every segment trained with `--formal`. For a new method, submit these artifacts in the same pull request as the implementation.
 
+## 0. Preflight before launching `--formal`
+
+Before starting a formal GPU run, verify on CPU that your calibrated configuration satisfies both the ±1% compute
+anchor and the capacity-conservation gate (`dense-conservation-v1` or `moe-conservation-v1`):
+
+```bash
+python -m nexttransformer.checks.preflight --config configs/<family>/<method>.json --control-flow
+```
+
+The trainer runs the same admission and step-0 control-flow parity check automatically when `--formal` is passed.
+
 ## 1. Audit the run directory
 
 ```bash

@@ -3,7 +3,9 @@
 [240 TPP leaderboard](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) · [Training curves and task scores](https://interactive-active-ai.github.io/NextTransformer/#results?track=d768-240tpp)
 
 A compute-controlled comparison platform for **Mixture-of-Experts** language models, built on the NextTransformer
-contract: same data, same order, same FLOPs per token, same evaluation; parameters and speed are outcomes. The two reference
+contract: same data, same order, same FLOPs per token, same evaluation, plus **`moe-conservation-v1`** admission
+guardrails (strict ban on value embeddings and extra lookup tables, total parameters `<= 1.50×` baseline, persistent
+training state `<= 1.60×` baseline). The two reference
 tracks reproduce Marin's compute-optimal Grug MoE cells: model, MuonH optimizer, schedule,
 quantile-balanced routing, context, batch and updates.
 
@@ -126,7 +128,11 @@ The flow is the dense track's ([plugins](../docs/src/content/docs/guides/plugins
    This writes `moe/configs/<track>/<name>.json` and `moe/evidence/costs/<track>/<name>.json`.
 3. **Select** candidates with training loss or the development shard (00255) only. Validation and the MoE-CORE
    tasks are reserved for the formal run.
-4. **Train formally** with the admitted configuration:
+3b. **Preflight on CPU** before launching GPUs:
+   ```bash
+   python -m nexttransformer.checks.preflight --config moe/configs/d768/<name>.json --control-flow
+   ```
+4. **Train formally** with the admitted configuration (automatically enforces `moe-conservation-v1` and step-0 control-flow parity):
    ```bash
    torchrun --nproc_per_node 8 -m moe.train --config moe/configs/d768/<name>.json \
        --resources $RESOURCES --output runs/moe-d768-<name> --micro-batch 8 --formal

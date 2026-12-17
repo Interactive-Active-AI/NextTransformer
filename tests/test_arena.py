@@ -149,3 +149,11 @@ def test_scope_distinguishes_arena_docs_from_entry_changes(tmp_path, monkeypatch
     assert verdicts[paths[0]] == "review"
     assert verdicts[paths[1]] == "blocked"
     assert verdicts["results/arena/entry.json"] == "ok"
+
+
+def test_pre_cap_lookup_entries_stay_arena_only():
+    hidden = arena.arena_only_runs(RESULTS)
+    assert {"hydra", "ngram_canon_attnres"}.issubset(hidden)
+    table = summary(RESULTS)
+    assert "results/runs/hydra.json" not in table
+    assert "results/runs/ngram_canon_attnres.json" not in table

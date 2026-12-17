@@ -262,12 +262,33 @@ clusters — **STEM** (`arc_easy`), **Knowledge** (`triviaqa`), **General** (`he
   tokens drop earliest few-shot examples first while preserving the leading `<|endoftext|>` token; periodic validation
   BPB scores 128 uniformly strided rows per validation source, and final validation scores every complete row.
 
+## Capacity conservation and pre-training gate
+
+To prevent MoE submissions from inflating off-FLOPs capacity with value embeddings, giant lookup tables, or
+unbounded inactive experts, MoE admission enforces the additive policy **`moe-conservation-v1`** (machine-readable
+constants in `moe/policy.py`):
+
+| Guardrail | Limit (`moe-conservation-v1`, relaxed tier) | Purpose |
+|---|---|---|
+| Value embeddings & extra lookup tables | **Strictly banned** (only backbone `embed.weight` allowed) | Enforced via both static `nn.Embedding`/`nn.EmbeddingBag` scan and dynamic FakeTensor storage-provenance tracking |
+| Static non-parameter buffers | `<= 64 MiB` | Prevents smuggling lookup tables through `register_buffer` |
+| Total parameter expansion | `<= 1.50×` track baseline (`<= 2.99B` on `d768`, `<= 7.06B` on `d1024`) | Allows modest architectural exploration while blocking unbounded sparse-expert inflation |
+| Persistent training state expansion | `<= 1.60×` track baseline | Bounds mixed-precision weights, gradients, FP32 masters, and MuonH/AdamH/Adam optimizer state |
+| Step-0 control-flow parity | `<= 2%` divergence (real vs. zero input) | Lockstep FSDP2-safe check before step 0 on `--formal` (exempts `dynamic_cost` methods) |
+
+Before launching a formal run, verify any MoE configuration on CPU in ~1–4 seconds:
+
+```bash
+python -m nexttransformer.checks.preflight --config moe/configs/<track>/<method>.json --control-flow
+```
+
 ## Formal and research modes
 
 `python -m moe.train` runs in research mode by default. Research runs are never published.
 
 `--formal` requires all of the following:
-- an admitted configuration whose cost record matches the current source files and PyTorch version (2.9.1);
+- an admitted configuration whose cost record matches the current source files and PyTorch version (2.9.1) and passes `moe-conservation-v1`;
+- step-0 real-vs-zero control-flow parity (`<= 2%`) on non-`dynamic_cost` methods;
 - a complete, verified data manifest;
 - the full schedule and full evaluations;
 - formal mode in every resumed segment.

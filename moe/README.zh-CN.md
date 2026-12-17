@@ -3,7 +3,7 @@
 [240 TPP 模型榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) · [训练曲线与任务分数](https://interactive-active-ai.github.io/NextTransformer/#results?track=d768-240tpp)
 
 面向 **Mixture-of-Experts** 语言模型的算力受控对比平台。沿用 NextTransformer 的契约：数据相同、顺序相同、每 token 训练
-FLOPs 相同、评测相同；参数量和速度是结果，不是约束。平台设两个固定赛道，形状与预算复现 Marin 的 compute-optimal
+FLOPs 相同、评测相同，并叠加 **`moe-conservation-v1`** 容量守恒门禁（严格禁用 value embedding 与任何额外查表，总参数量 `<= 1.50×`、持久训练状态 `<= 1.60×` 赛道基线）。平台设两个固定赛道，形状与预算复现 Marin 的 compute-optimal
 Grug MoE：
 
 | 赛道 | 结构 | 上下文 | 训练 token | 每 token FLOPs | 训练总 FLOPs | 总参数 / 激活参数 |
@@ -27,7 +27,7 @@ Grug MoE：
   - **Long-context（1 项）**：SWDE（真实网页长文本结构化抽取）。
 - **吞吐**：统一由 `moe.throughput` 测量，每次在同一节点上先后测 baseline 和方法，发布两者的相对吞吐。
   - 8 卡实测：d768 为 686k tokens/s（MFU 8.1%，跑完 1.8 小时），d1024 为 536k tokens/s（MFU 11.5%，4.4 小时），micro-batch 都是 8。
-- **算力控制**：matmul FLOPs 逐 block 实测，注意力按边数规则计费；准入要求与 anchor 相差不超过 1%，整个训练累计不超过 2%。
+- **算力与容量控制**：matmul FLOPs 逐 block 实测，注意力按边数规则计费；准入要求与 anchor 相差不超过 1%，整个训练累计不超过 2%；同时通过 `moe-conservation-v1` 严格禁用 value embedding / 额外查表并约束参数与状态上限。正式开训前可运行 `python -m nexttransformer.checks.preflight --config moe/configs/<track>/<name>.json --control-flow` 快速预检。
 
 规范文本见 [PROTOCOL.md](PROTOCOL.md)，提交流程见 [README.md](README.md#submitting-a-method)。提交流程与原
 NextTransformer 一致：插件 → 校准 → `--formal` 训练 → 吞吐测量 → 审计与导出 → PR。

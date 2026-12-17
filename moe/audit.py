@@ -163,6 +163,12 @@ def audit(run_dir):
     throughput = [e for (kind, _), e in ev.items() if kind == "throughput"]
     if not throughput:
         problems.append("no throughput event")
+    cfg_file = HERE / "configs" / track.name / f"{run.get('method')}.json"
+    if cfg_file.exists():
+        from moe.policy import review_moe_policy
+        from moe.spec import load_config as load_moe_config
+        cfg_obj, _ = load_moe_config(cfg_file)
+        problems.extend(review_moe_policy(cfg_obj, dict(flops_per_token=run.get("flops_per_token", 0.0)))["findings"])
     summary = dict(method=run.get("method"), track=track.name, model_hash=run.get("model_hash"),
                    protocol_hash=protocol.fingerprint, track_hash=track.fingerprint,
                    data_manifest_sha256=run.get("data_manifest_sha256"), segments=len(segs),
@@ -324,6 +330,10 @@ def check_record(path):
             or not math.isclose(final["val_macro_bpb"], sum(v["bpb"] for v in sources.values()) / len(VALIDATION_SOURCES),
                                 rel_tol=1e-6, abs_tol=1e-6)):
         problems.append("invalid final MoE-CORE or full macro BPB")
+    from moe.policy import review_moe_policy
+    from moe.spec import load_config as load_moe_config
+    cfg_obj, _ = load_moe_config(HERE / "configs" / suffix)
+    problems.extend(review_moe_policy(cfg_obj, cost)["findings"])
     return problems
 
 

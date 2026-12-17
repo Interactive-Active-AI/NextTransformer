@@ -61,6 +61,26 @@ description: 两个 MoE 赛道（d768、d1024）的固定契约：Marin recipe�
 
 运行 `python -m moe.compute calibrate --method <name> --track <track>` 可生成算力记录，并保存通过准入的配置。
 
+## 容量守恒与训前预检门禁
+
+为防止 MoE 提交通过 value embedding、超大查表或无限堆叠非激活专家绕过 FLOPs 约束，MoE 准入叠加了 **`moe-conservation-v1`** 策略（机器可读常量位于 `moe/policy.py`）：
+
+| 门禁项 | 阈值（`moe-conservation-v1`，宽松档） | 作用 |
+|---|---|---|
+| Value embedding 与额外查表 | **严格禁用**（仅允许骨干 `embed.weight`） | 同时通过静态 `nn.Embedding`/`nn.EmbeddingBag` 扫描与动态 FakeTensor 存储来源追踪强制拦截 |
+| 静态非参数缓冲 | `<= 64 MiB` | 防止通过 `register_buffer` 夹带查表 |
+| 总参数量膨胀上限 | `<= 1.50×` 赛道基线（`d768 <= 2.99B`，`d1024 <= 7.06B`） | 为结构探索保留宽松空间，同时拦截无限扩专家刷容量 |
+| 持久训练状态膨胀上限 | `<= 1.60×` 赛道基线 | 约束混合精度权重、梯度、FP32 主副本及 MuonH/AdamH/Adam 优化器状态总量 |
+| 第 0 步控制流一致性 | 真实输入与零输入偏差 `<= 2%` | `--formal` 启动第 0 步前以 FSDP2 安全同步方式执行（`dynamic_cost` 方法豁免） |
+
+正式训练前可在 CPU 上用约 1–4 秒完成预检：
+
+```bash
+python -m nexttransformer.checks.preflight --config moe/configs/<track>/<method>.json --control-flow
+```
+
+`python -m moe.train --formal` 与 `python -m moe.audit --check` 均会自动强制执行 `moe-conservation-v1`。
+
 ## 评测：MoE-CORE
 
 **MoE-CORE** 采用两层四能力簇（**STEM**、**Knowledge**、**General**、**Long-context**）的精度加权中心化准确率方案（`centered = (score − chance)/(1 − chance)`，簇内按逆标准误 `u_{d,t} ∝ SE_t^{-1}` 加权）。

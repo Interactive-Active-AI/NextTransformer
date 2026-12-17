@@ -81,6 +81,7 @@ function ModelCard({model, onClose, onExplore}:{model:MoeModel;onClose:()=>void;
 function Budget({track}:{track:MoeTrack}) {
   return <div className="moe-budget"><span>{track.title}</span><span>{number(track.context)} context</span>
     <span>{(track.tokens/1e9).toFixed(2)}B input tokens</span><span>{number(track.updates)} updates</span>
+    <span>No value embeddings · ≤1.5× params</span>
     <a href={docs('moe/protocol/')}>Protocol <ArrowUpRight size={13}/></a></div>;
 }
 

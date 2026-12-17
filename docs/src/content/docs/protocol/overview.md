@@ -42,8 +42,12 @@ and every configuration and run record carries the protocol's fingerprint.
 | Optimizer | Muon for block matrices, AdamW for embeddings, head and scalars; one shared schedule |
 | Evaluation | Validation BPB at step 0, every 250 updates and the final update (**189 events**); full CORE-22 at 8K, 16K, 24K, 32K, 40K and 46,875 (**6 events**) |
 
-Parameters, memory, throughput and GPU-hours are **outcomes**, not controls. A sparse model is not required to have
-more parameters, and nothing assumes it must be faster at a 2K context.
+Throughput and GPU-hours are **outcomes**, not controls, and nothing assumes a sparse model must be faster at a 2K
+context. To prevent oversized lookup tables or hidden sparse capacity from bypassing the FLOPs anchor, additive
+admission guardrails ([`dense-conservation-v1`](../admission/#capacity-conservation-and-pre-training-gate)) bound
+graph-traced lookup parameters (`<= 704.6M`), static buffers (`<= 64 MiB`), compute-parameter density
+(`>= 3.0 FLOPs/param/token`), and persistent training state (`<= 32 GiB`). Run
+`python -m nexttransformer.checks.preflight --config <config> --control-flow` before launching `--formal`.
 
 ## Two baselines with different roles
 

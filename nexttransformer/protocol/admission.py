@@ -54,7 +54,27 @@ def review_config(path):
     error=per_token/calibration["dense_flops_per_token"]-1
     if abs(error)>p.preflight_tolerance:
         findings.append(f"theoretical training budget mismatch ({error:+.3%} versus the {p.preflight_tolerance:.0%} preflight)")
+    findings.extend(review_cap_policy(config, proof))
     return config,proof,findings
+
+
+def review_cap_policy(config, proof=None, policy=None, *, enforce_legacy=False):
+    """Enforce the additive dense-conservation-v1 lookup, density, buffer, and state rules."""
+    from nexttransformer.protocol.policy import DenseCapPolicy, LEGACY_PRE_CAP_METHODS, evaluate_cap_policy
+    from nexttransformer.protocol.roofline import audit_parameter_budget, proof_matrix_flops_per_token
+
+    active = policy or DenseCapPolicy()
+    if config.method in LEGACY_PRE_CAP_METHODS and not enforce_legacy:
+        return []
+    budget = audit_parameter_budget(config, policy=active)
+    mat_tok = proof_matrix_flops_per_token(proof)
+    return evaluate_cap_policy(
+        config.method,
+        budget,
+        active,
+        matrix_flops_per_token=mat_tok,
+        enforce_legacy=enforce_legacy,
+    )
 
 
 def source_matches(proof,config):

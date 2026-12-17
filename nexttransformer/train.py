@@ -534,6 +534,10 @@ def main(argv=None):
                 for micro in range(accumulation):
                     t = time.perf_counter(); x, y = next(batches); data_seconds += time.perf_counter()-t
                     model.set_row_offset(step*rows+rank*(rows//world)+micro*args.micro_batch)
+                    if args.formal and not smoke and rank == 0 and step == 0 and micro == 0:
+                        from nexttransformer.protocol.roofline import verify_control_flow_parity
+                        cf = verify_control_flow_parity(model, x, y, config)
+                        event(dict(event="control_flow_audit", step=step, **cf))
                     with wrapped.no_sync() if world > 1 and micro < accumulation-1 else nullcontext():
                         loss = wrapped(x, y)
                         (loss/accumulation).backward()
