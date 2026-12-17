@@ -31,6 +31,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | linear | `retnet` | 23 | 6,144 | 1,410,077,320 | 4.630060 | -0.906% | joint |
 | residual | `attnres` | 23 | 6,144 | 1,355,882,760 | 4.679857 | +0.160% | joint |
 | residual | `attnres_full_canon_abcd` | 23 | 6,144 | 1,357,154,568 | 4.695110 | +0.486% | joint |
+| residual | `butterfly_res` | 23 | 6,016 | 1,354,727,688 | 4.713380 | +0.877% | joint |
 | residual | `hc` | 23 | 6,144 | 1,356,235,700 | 4.698483 | +0.558% | joint |
 | residual | `mhc` | 23 | 6,016 | 1,353,550,818 | 4.674363 | +0.042% | joint |
 | residual | `msar` | 23 | 6,144 | 1,358,888,937 | 4.716253 | +0.939% | joint |
