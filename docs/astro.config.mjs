@@ -18,6 +18,7 @@ export default defineConfig({
       description: 'An open framework and fair benchmark for next-generation Transformer architectures.',
       logo: { src: './src/assets/logo.svg' },
       favicon: '/favicon.svg',
+      routeMiddleware: './src/social-preview.ts',
       social: [
         { icon: 'github', label: 'GitHub', href: REPO },
       ],

@@ -1,5 +1,6 @@
 ---
 title: MoE 结果
+description: 按训练预算查看 MoE 榜单、学习曲线、任务分数和模型配置。
 ---
 
 在观测站的 Leaderboard、Results 和 Model atlas 中可以切换 Dense 与 MoE。MoE 主榜按 240 TPP 的两个档位分别排名。

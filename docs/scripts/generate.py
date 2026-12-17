@@ -346,7 +346,9 @@ def moe_results(chinese=False):
              "MoE 主榜按 240 TPP 的两个档位分别排名。" if chinese else
              "Choose Dense or MoE in the observatory’s Leaderboard, Results and Model atlas. "
              "The main MoE comparison ranks each 240 TPP budget independently.")
-    out = ["---", f"title: {title}", "---", "", intro]
+    description = ("按训练预算查看 MoE 榜单、学习曲线、任务分数和模型配置。" if chinese else
+                   "Explore MoE rankings, learning curves, task scores and model configurations by training budget.")
+    out = ["---", f"title: {title}", f"description: {description}", "---", "", intro]
     for t in moe_tracks():
         name = t["name"]
         heading = f"d{t['width']} · 240 TPP" if t["main"] else name
