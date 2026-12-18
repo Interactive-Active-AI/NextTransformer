@@ -1137,5 +1137,5 @@
   "accounting": "reference-aten-math-v2",
   "source": "Cumulative audit · evidence/audits/parcae.json"
  },
- "comparisonNote": "Formal 49.152B run on 8xH100 (h100-1), frozen fork limezc/feat-parcae-plugin @ 9c88ce4d. Admission initially failed on CPU-vs-CUDA torch identity (2.9.1 vs 2.9.1+cu128); resolved by verification-only re-calibration in the target venv (rwkv7_adamw rescue precedent): costs bit-identical (flops_per_token 4632754509.602244, params 1011355834), only cost.identity.torch and audit_seconds differ; disclosed in local commit 322bc974. No code/config/numerics changes. Run stable: max grad_norm 7.124 at step 20, none >10 after; no NaN/OOM/NCCL faults; no restarts or interventions."
+ "comparisonNote": "Formal 49.152B run on one node with eight data-parallel ranks, frozen fork limezc/feat-parcae-plugin @ 9c88ce4d. Admission initially failed on CPU-vs-CUDA torch identity (2.9.1 vs 2.9.1+cu128); resolved by verification-only re-calibration in the target venv (rwkv7_adamw rescue precedent): costs bit-identical (flops_per_token 4632754509.602244, params 1011355834), only cost.identity.torch and audit_seconds differ; disclosed in local commit 322bc974. No code/config/numerics changes. Run stable: max grad_norm 7.124 at step 20, none >10 after; no NaN/OOM/NCCL faults; no restarts or interventions."
 }
