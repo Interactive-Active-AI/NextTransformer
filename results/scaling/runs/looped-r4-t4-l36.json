@@ -1,0 +1,175 @@
+{
+ "id": "looped-r4-t4-l36",
+ "name": "T4 Looped R4 l36",
+ "family": "looped",
+ "protocol": "nextt-scale-2k-v1",
+ "config": "configs/scaling/looped_r4_t4/l36.json",
+ "configSha256": "28625840cbcaf26afc4c6e643da601e70f46bff77ab01510c18113f56896cb3e",
+ "model": {
+  "layers": 36,
+  "uniqueLayers": 15,
+  "preLayers": 4,
+  "coreLayers": 7,
+  "postLayers": 4,
+  "loops": 4,
+  "coreResidualScale": 0.5,
+  "width": 2304,
+  "heads": 18,
+  "expertWidth": 576,
+  "routedExperts": 256,
+  "topK": 8,
+  "sequenceLength": 2048,
+  "vocabSize": 32768,
+  "coreInput": "prelude",
+  "muonDecayReferenceParameters": 15626207232
+ },
+ "parameters": {
+  "total": 10070065208,
+  "blocks": 9919070208,
+  "activeUniqueBlocks": 703660032,
+  "activeExecutedBlocks": 1663598592,
+  "blocksAndHead": 9994567680
+ },
+ "training": {
+  "steps": 17586,
+  "inputTokens": 18440257536,
+  "globalBatchTokens": 1048576,
+  "worldSize": 8,
+  "microBatch": 8,
+  "gradientAccumulation": 8,
+  "recomputePolicy": "attention",
+  "recomputedPhysicalLayers": 15,
+  "cacheExpertWeights": true,
+  "theoreticalGflopsPerToken": 12.473008128,
+  "trainingFlopsEstimate": 2.3000548212894125e+20,
+  "gpuHours": 308.91090110627107,
+  "medianMfu": 0.21092384902354228
+ },
+ "source": {
+  "sha256": "ca3c1267d6a6b62a098bf28eebd5d6c24f93baa1b9794ce481fd6e9969fcdbe1",
+  "nativeManifestSha256": "7f37aebc75cf8b451fd9c9a1b19d71a6012f7f94678bf5dfbcb23aa12f6c5474",
+  "dataSha256": "c694fefb96ebc78590c5b8d477ed8b8c64c5bbab56941e4eb4cc8ea24c24693a",
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "attention": "fa3"
+ },
+ "val": [
+  {
+   "step": 0,
+   "value": 3.1687531235475888
+  },
+  {
+   "step": 1000,
+   "value": 0.8246079245501907
+  },
+  {
+   "step": 2000,
+   "value": 0.7741226232058088
+  },
+  {
+   "step": 3000,
+   "value": 0.7517294760205226
+  },
+  {
+   "step": 4000,
+   "value": 0.7383484926487567
+  },
+  {
+   "step": 5000,
+   "value": 0.7287198707051407
+  },
+  {
+   "step": 6000,
+   "value": 0.7219583902855795
+  },
+  {
+   "step": 7000,
+   "value": 0.712462024514917
+  },
+  {
+   "step": 8000,
+   "value": 0.7032621873292129
+  },
+  {
+   "step": 9000,
+   "value": 0.6952672667473664
+  },
+  {
+   "step": 10000,
+   "value": 0.6905719979734853
+  },
+  {
+   "step": 11000,
+   "value": 0.6835603834099183
+  },
+  {
+   "step": 12000,
+   "value": 0.677993690820406
+  },
+  {
+   "step": 13000,
+   "value": 0.6730893268998484
+  },
+  {
+   "step": 14000,
+   "value": 0.6688882724342311
+  },
+  {
+   "step": 15000,
+   "value": 0.6651385887278927
+  },
+  {
+   "step": 16000,
+   "value": 0.6620113007087105
+  },
+  {
+   "step": 17000,
+   "value": 0.6595466324152017
+  },
+  {
+   "step": 17586,
+   "value": 0.6584729241801103
+  }
+ ],
+ "core": [
+  {
+   "step": 17586,
+   "value": 0.3288589609483295
+  }
+ ],
+ "finalBpb": {
+  "val": 0.6559977041819822,
+  "train": 0.6579972985120843
+ },
+ "finalCore": {
+  "value": 0.3288589609483295,
+  "tasks": {
+   "hellaswag_zeroshot": 0.5420566399892172,
+   "jeopardy": 0.22909776866436005,
+   "bigbench_qa_wikidata": 0.57694011926651,
+   "arc_easy": 0.6616161664326986,
+   "arc_challenge": 0.28100113073984784,
+   "copa": 0.3799999952316284,
+   "commonsense_qa": 0.17178541421890256,
+   "piqa": 0.5614798069000244,
+   "openbook_qa": 0.2666666905085246,
+   "lambada_openai": 0.4995148479938507,
+   "hellaswag": 0.5571931203206381,
+   "winograd": 0.45054948329925537,
+   "winogrande": 0.19652724266052246,
+   "bigbench_dyck_languages": 0.04500000178813934,
+   "agi_eval_lsat_ar": 0.06521737575531004,
+   "bigbench_cs_algorithms": 0.405303031206131,
+   "bigbench_operators": 0.2142857164144516,
+   "bigbench_repeat_copy_logic": 0.0625,
+   "squad": 0.4685903489589691,
+   "coqa": 0.36439934372901917,
+   "boolq": 0.06003537930940328,
+   "bigbench_language_identification": 0.1751375174758458
+  }
+ },
+ "links": {
+  "wandb": null,
+  "checkpoint": null
+ }
+}

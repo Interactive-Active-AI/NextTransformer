@@ -157,3 +157,23 @@ test('the twelve public T4 designs match the 2.30e20 FLOPs budget and R4 Looped 
   const ctrlT4 = companionControls([t4Shell, t4Thin], t4);
   assert.deepEqual(ctrlT4.get('looped-T4-L20')?.map(r => r.id), ['looped-r4-t4-l20']);
 });
+
+test('Looped R4 primary T4 runs populate all three T4 Looped slots and l32 stays separate', () => {
+  const runsDir = new URL('../../results/scaling/runs/', import.meta.url);
+  const runFiles = readdirSync(runsDir).filter(name => name.endsWith('.json'));
+  const allRuns = runFiles.map(name => JSON.parse(readFileSync(new URL(name, runsDir))));
+  const published = publishedRecords(allRuns, t4);
+  const expectedLooped = [
+    ['looped-T4-L20', 'looped-r4-t4-l20-shell'],
+    ['looped-T4-L28', 'looped-r4-t4-l28'],
+    ['looped-T4-L36', 'looped-r4-t4-l36'],
+  ];
+  for (const [slot, runId] of expectedLooped) {
+    assert.ok(published.has(slot), `missing published T4 slot ${slot}`);
+    assert.equal(published.get(slot).id, runId);
+  }
+  assert.ok(runFiles.includes('looped-r4-t4-l32.json'), 'interior l32 record should be present');
+  assert.equal(published.has('looped-T4-L32'), false);
+  const open = openCells(published, t4);
+  assert.ok(!open.some(cell => cell.family === 'looped'));
+});
