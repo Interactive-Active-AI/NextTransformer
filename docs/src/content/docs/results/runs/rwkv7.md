@@ -92,5 +92,5 @@ Single seed 42. The result trails the Dense baseline on both BPB and CORE. The m
 the cause was not isolated beyond the logged losses and gradient norms. The fused-kernel path is covered by
 equivalence tests against the plain-torch chunk form for outputs and gradients.
 
-[Run record](https://github.com/limezc/NextTransformer/blob/feat/rwkv7-plugin/results/runs/rwkv7.json) ·
-[Cumulative audit](https://github.com/limezc/NextTransformer/blob/feat/rwkv7-plugin/evidence/audits/rwkv7.json)
+[Run record](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7.json) ·
+[Cumulative audit](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/rwkv7.json)

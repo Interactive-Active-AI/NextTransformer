@@ -19,8 +19,7 @@ at seed 42. The model has 23 layers, hidden width 1,536, FFN width 6,272, and 79
 Validation BPB lands near the published Dense baseline (`dense_full`: 0.667172 periodic validation BPB,
 0.664460 independent final BPB, 33.0952 CORE ×100): +0.0038 on periodic validation BPB. CORE stays below
 the baseline (−0.33 ×100) but above every published looped method — the best are Fixed Recursive
-(32.4469 ×100) and LoopFormer-Fixed2 (32.0341 ×100) — and above the [Hyperloop result](https://github.com/limezc/NextTransformer/blob/limezc/research-looped-transformer-feats/results/runs/hyperloop.json)
-on the fork's looped-features branch (32.1385 ×100). Against the published `rwkv7` run under the old recipe
+(32.4469 ×100) and LoopFormer-Fixed2 (32.0341 ×100) — including [Hyperloop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json) (32.1385 ×100). Against the published `rwkv7` run under the old recipe
 (0.816696 periodic validation BPB, 13.6613 CORE ×100), the recipe change recovers 19.10 CORE ×100 and
 0.1457 validation BPB. All comparisons are single-seed observations, not statistical results.
 
@@ -107,5 +106,5 @@ clipping weaker than the official global-norm clip). RWKV-7 has no Value Embeddi
 shell's value embeddings are dropped (restoring them is a separate follow-up), and the parameter-free
 RMSNorm replaces the paper's LayerNorm pre-norms and ln_out.
 
-[Run record](https://github.com/limezc/NextTransformer/blob/feat/rwkv7-official-recipe/results/runs/rwkv7_adamw.json) ·
-[Cumulative audit](https://github.com/limezc/NextTransformer/blob/feat/rwkv7-official-recipe/evidence/audits/rwkv7_adamw.json)
+[Run record](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7_adamw.json) ·
+[Cumulative audit](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/rwkv7_adamw.json)

@@ -86,5 +86,5 @@ tokens/更新）。训练耗时 270,581 s（约 75.2 h），约 5.47 s/更新（
 范数外未进一步定位原因。融合内核路径与纯 torch chunk 形式的输出和梯度等价性有测试
 覆盖。
 
-[运行记录](https://github.com/limezc/NextTransformer/blob/feat/rwkv7-plugin/results/runs/rwkv7.json) ·
-[累计审计](https://github.com/limezc/NextTransformer/blob/feat/rwkv7-plugin/evidence/audits/rwkv7.json)
+[运行记录](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7.json) ·
+[累计审计](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/rwkv7.json)

@@ -19,9 +19,7 @@ time mixing 与 ReLU² channel mixing 与已发布的 [`rwkv7`](../rwkv7/) 插�
 验证 BPB 接近已发布的 Dense 基线（`dense_full`：周期验证 BPB 0.667172、独立最终 BPB
 0.664460、CORE ×100 33.0952）：周期验证 BPB 高 0.0038。CORE 仍低于基线（−0.33 ×100），
 但高于所有已发布的循环方法——最好的是 Fixed Recursive（32.4469 ×100）与
-LoopFormer-Fixed2（32.0341 ×100）——也高于 fork 循环特性分支上的
-[Hyperloop 结果](https://github.com/limezc/NextTransformer/blob/limezc/research-looped-transformer-feats/results/runs/hyperloop.json)
-（32.1385 ×100）。相对旧配方下已发布的 `rwkv7` 运行（周期验证 BPB 0.816696、CORE ×100
+LoopFormer-Fixed2（32.0341 ×100）——也高于已发布的 [Hyperloop 结果](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json)（32.1385 ×100）。相对旧配方下已发布的 `rwkv7` 运行（周期验证 BPB 0.816696、CORE ×100
 13.6613），配方变更挽回了 19.10 CORE ×100 与 0.1457 验证 BPB。所有比较都是单种子观测，
 不是统计结论。
 
@@ -99,5 +97,5 @@ RWKV-7 用 AdamW 以小学习率训练这些辅助参数，并把梯度裁剪到
 embeddings（恢复它们是单独的后续工作），并用无参数的 RMSNorm 替代论文的 LayerNorm
 前置归一化与 ln_out。
 
-[运行记录](https://github.com/limezc/NextTransformer/blob/feat/rwkv7-official-recipe/results/runs/rwkv7_adamw.json) ·
-[累计审计](https://github.com/limezc/NextTransformer/blob/feat/rwkv7-official-recipe/evidence/audits/rwkv7_adamw.json)
+[运行记录](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7_adamw.json) ·
+[累计审计](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/rwkv7_adamw.json)

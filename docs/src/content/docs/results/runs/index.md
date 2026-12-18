@@ -34,8 +34,6 @@ AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed i
 - **RetNet** resumed once, at update 25,736; cumulative **−0.906%**.
 - [Lightning Attention](./lightning/) completed in one segment with eight sequences per GPU per microbatch.
   Periodic validation BPB was **0.674953** and CORE ×100 was **29.8092**. Cumulative compute was **0.519%** below the SSSL anchor.
-- **RWKV-7** (`rwkv7`) ran in one segment on eight ranks; cumulative **+0.04962%**. Its [run notes](./rwkv7/) record the hardware change from the pre-registration, the discarded first attempt and the mid-run loss spikes; the result trails the Dense baseline.
-- **RWKV-7 · official AdamW recipe** (`rwkv7_adamw`) re-admits the same WKV7 algebra with auxiliary AdamW, plugin-local clipping and frozen x0 scalars; one segment on eight ranks, cumulative **+0.04781%**, no instability recurrence. Its [run notes](./rwkv7_adamw/) record the fix rationale; validation BPB lands near the Dense baseline and CORE above every published looped method.
 
 Resumed segments are consistent to rounding, not bitwise; a guarantee is never claimed beyond what was tested.
 

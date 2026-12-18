@@ -153,8 +153,7 @@ group, initialized to the shell's x0 values; the forward mixing is unchanged. Th
 trainer's global `grad_clip` at 0 for every method, so the variant instead clips its own auxiliary
 gradients plugin-side via autograd hooks (per-parameter, per-microbatch, norm ≤ `aux_grad_clip`, default
 1.0, the official value; 0 disables) — the plugin-local analogue of the native Circle/LoopFormer
-per-group clipping, counted by the cost audit in the backward phase. A new formal run is required; no
-result is claimed.
+per-group clipping, counted by the cost audit in the backward phase. Its formal run is published separately in the run notes and leaderboard; the earlier `rwkv7` run remains reported as measured.
 
 ## Full-attention Dense and Residual family
 
