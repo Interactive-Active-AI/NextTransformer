@@ -13,7 +13,18 @@
     "value residual against the shared first-layer value; bonus (r·(ρ⊙k̃))v; per-head readout norm"
   ],
   "limitations": "Single seed 42. Validation BPB lands near the Dense baseline (0.6710 vs 0.6672 periodic) while CORE stays below it (32.76 vs 33.10 ×100) and above every published looped method. The WKV7 forward is identical to rwkv7; only the optimizer grouping of the method's own auxiliary parameters changes. The official per-parameter lr multipliers cannot be expressed inside the single shared auxiliary AdamW group, so every auxiliary parameter shares the protocol's auxiliary lr (adamw_lr·√2 ≈ 8.485e-4) — a documented adaptation, not an exact reproduction of the official schedule. The protocol fixes the trainer's global grad_clip at 0, so clipping is plugin-local (per-parameter, per-microbatch autograd hooks on the method's own auxiliary gradients, norm ≤ aux_grad_clip, default 1.0), a plugin-local, per-parameter/per-microbatch analogue of the native Circle/LoopFormer per-group clipping (native clips the group global norm post-accumulation); the effective accumulated bound is approximately accumulation × aux_grad_clip per parameter, and shell gradients are unclipped, so this is weaker than the official global-norm clip. The cost audit counts the hook arithmetic in the backward phase. RWKV-7 has no Value Embedding interface, so the shell's value embeddings are dropped (restoring them is a separate follow-up), and the parameter-free RMSNorm replaces the paper's LayerNorm pre-norms and ln_out. The cost proof was re-audited under the formal torch build (2.9.1+cu128) with the admitted structure locked; FLOPs per token are bit-identical to the admission proof.",
-  "diagram": "state",
+  "diagram": "custom",
+  "architecture": {
+    "kind": "custom",
+    "nodes": [
+      "Token shift",
+      "WKV7 DPLR state",
+      "First-layer value",
+      "Head norm + bonus",
+      "Aux AdamW + clip"
+    ],
+    "loop": false
+  },
   "blocks": 23,
   "ffn": 6272,
   "params": 792858719,
