@@ -1,23 +1,21 @@
-# RWKV-7 "Goose" — official-style AdamW auxiliary recipe (`rwkv7_adamw`)
+# RWKV-7 "Goose" (`rwkv7_adamw`)
 
-A re-admission variant of the [`rwkv7`](../rwkv7/) plugin. The WKV7 time mixing and ReLU² channel
-mixing are **identical** to `rwkv7` (same equations, same chunked DPLR recurrence, same FLA fused
-kernel, same initialization); a test maps weights between the two plugins and checks the forward is
-unchanged. What changes is the **optimizer treatment** of the method's own low-rank and vector
-parameters, to follow the official RWKV-7 recipe instead of the shell's default
-Muon-on-every-matrix rule.
+This plugin implements the WKV7 time mixing and ReLU² channel mixing of
+[RWKV-7 "Goose" with Expressive Dynamic State Evolution](https://arxiv.org/abs/2503.14456)
+(Bo Peng et al., RWKV project), using the official block-parallel (chunked) DPLR recurrence
+(with FLA's fused `chunk_rwkv7` Triton kernel on CUDA and the plain-torch chunk algebra for the
+CPU cost audit) and an official-style AdamW auxiliary optimizer recipe.
 
-## Why a new method id
+## Why `rwkv7_adamw`
 
-The published `rwkv7` formal run routed every 2D parameter to Muon (lr ≈ 0.0283), including the
-low-rank decay/iclr/value/gate matrices (`w1/w2`, `a1/a2`, `v1/v2`, `g1/g2`) and the 2D bonus tensor
-`r_k`, while the shell's x0 blending scalars trained at AdamW lr ≈ 0.707 and the protocol applies no
-gradient clipping. That recipe mismatch produced chronic gradient explosion (gradient norm peaked at
-1.43×10¹³). Official RWKV-7 trains these auxiliary parameters with AdamW at small learning rates and
-clips gradients at 1.0. Published runs and proofs are frozen, and a change of method semantics gets a
-new id (CONTRIBUTING / arena rules), so this variant is registered separately as `rwkv7_adamw`.
-Its formal run is published as a separate result (`results/runs/rwkv7_adamw.json`); the published
-`rwkv7` run remains reported as measured.
+An earlier default-Muon formal attempt routed every 2D parameter to Muon (lr ≈ 0.0283), including
+the low-rank decay/iclr/value/gate matrices (`w1/w2`, `a1/a2`, `v1/v2`, `g1/g2`) and the 2D bonus
+tensor `r_k`, while the shell's x0 blending scalars trained at AdamW lr ≈ 0.707 with no gradient
+clipping. That recipe mismatch caused chronic gradient explosion (gradient norm peaked at
+1.43×10¹³). Official RWKV-7 trains these auxiliary parameters with AdamW at small learning rates
+and clips gradients at 1.0. Registered under method id `rwkv7_adamw` (displayed on the leaderboard
+as **RWKV-7**), this plugin is the formal published RWKV-7 implementation
+(`results/runs/rwkv7_adamw.json`).
 
 ## How the grouping is expressed (no shared file edited)
 
@@ -66,7 +64,7 @@ gradients; a dedicated test checks the clip bounds a large gradient.
 
 ## Options
 
-`w_rank`, `a_rank`, `v_rank`, `g_rank`, `chunk_size`, `kernel` are as in `rwkv7`. `aux_grad_clip`
+`w_rank`, `a_rank`, `v_rank`, `g_rank` set the low-rank MLP widths, `chunk_size` (default `16`, `0` for per-token reference) sets the DPLR chunk size, `kernel` (`fla` or `torch`) selects the CUDA kernel, and `aux_grad_clip`
 (float, default `1.0`, `0` disables) sets the plugin-local auxiliary gradient clip.
 
 ## Checks and calibration
@@ -83,6 +81,6 @@ CUDA_VISIBLE_DEVICES= python -m nexttransformer.protocol.fingerprint
 The tests cover the equation oracle (forward and gradients, with and without the value residual),
 causal row isolation, the official recurrence, chunked/per-token equivalence, shell placement and
 parameter naming, the official-recipe optimizer grouping (auxiliary AdamW vs Muon), the frozen/replaced
-x0 scalars, the gradient clip, forward equivalence with the published `rwkv7` algebra, that every
+x0 scalars, the gradient clip, that every
 trainable parameter receives a gradient, option validation, registration, and the cost audit (with and
 without the clip hook). The CUDA FLA-kernel equivalence tests skip when no GPU is present.

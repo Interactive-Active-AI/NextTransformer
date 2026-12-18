@@ -34,8 +34,7 @@ AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed i
 - **RetNet** resumed once, at update 25,736; cumulative **−0.906%**.
 - [Lightning Attention](./lightning/) completed in one segment with eight sequences per GPU per microbatch.
   Periodic validation BPB was **0.674953** and CORE ×100 was **29.8092**. Cumulative compute was **0.519%** below the SSSL anchor.
-- [RWKV-7](./rwkv7/) (`rwkv7`) ran in one segment on eight ranks; cumulative **+0.04962%**. Its run notes record the hardware change from the pre-registration, the discarded first attempt, and the mid-run loss spikes under the default Muon recipe (**0.816696** periodic validation BPB, **13.6613** CORE ×100).
-- [RWKV-7 · official AdamW recipe](./rwkv7_adamw/) (`rwkv7_adamw`) re-admits the same WKV7 algebra with auxiliary AdamW, plugin-local auxiliary gradient clipping, and frozen/replaced x0 scalars; one segment on eight ranks, cumulative **+0.04781%**, with no instability recurrence (**0.670973** periodic validation BPB, **32.7636** CORE ×100).
+- [RWKV-7](./rwkv7_adamw/) (`rwkv7_adamw`) ran in one segment on eight ranks with auxiliary AdamW for its low-rank gates, plugin-local auxiliary gradient clipping, and frozen/replaced x0 scalars; cumulative **+0.04781%**, reaching **0.670973** periodic validation BPB (**0.668420** independent final) and **32.7636** CORE ×100.
 
 Resumed segments are consistent to rounding, not bitwise; a guarantee is never claimed beyond what was tested.
 

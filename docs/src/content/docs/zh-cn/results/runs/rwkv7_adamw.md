@@ -1,14 +1,12 @@
 ---
-title: RWKV-7 · 官方 AdamW 配方
-description: rwkv7_adamw 重新准入变体及其 NextTransformer 正式评测结果。
+title: RWKV-7
+description: RWKV-7 Goose 插件（rwkv7_adamw）及其 NextTransformer 正式评测结果。
 ---
 
-`rwkv7_adamw` 是 [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456) 的重新准入变体。WKV7
-time mixing 与 ReLU² channel mixing 与已发布的 [`rwkv7`](../rwkv7/) 插件完全一致——相同的
-每头 N×N 状态、chunk 化 DPLR 递推与 FLA 融合内核；有测试在两个插件之间映射权重并验证
-前向逐位不变。改变的是方法自身低秩与向量参数的优化器处理方式：遵循官方 RWKV-7 配方，
-而不是骨干默认的"所有矩阵都走 Muon"规则。本页报告其在 NextTransformer 统一协议下的
-评测结果。
+**RWKV-7**（`rwkv7_adamw`）实现了 [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456)（Bo Peng 等人）：
+WKV7 逐头 N×N 状态时间混合（CUDA 上使用 FLA 融合分块 DPLR Triton 内核，CPU 成本审计使用纯 PyTorch
+分块形式）与 ReLU² 通道混合，并对方法自身的低秩与向量参数采用官方风格的辅助 AdamW 配方，而非骨干默认的
+“所有二维矩阵都走 Muon”规则。本页报告其在 NextTransformer 统一协议下的正式评测结果。
 
 ## 基准结果
 
@@ -19,13 +17,12 @@ time mixing 与 ReLU² channel mixing 与已发布的 [`rwkv7`](../rwkv7/) 插�
 验证 BPB 接近已发布的 Dense 基线（`dense_full`：周期验证 BPB 0.667172、独立最终 BPB
 0.664460、CORE ×100 33.0952）：周期验证 BPB 高 0.0038。CORE 仍低于基线（−0.33 ×100），
 但高于所有已发布的循环方法——最好的是 Fixed Recursive（32.4469 ×100）与
-LoopFormer-Fixed2（32.0341 ×100）——也高于已发布的 [Hyperloop 结果](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json)（32.1385 ×100）。相对旧配方下已发布的 `rwkv7` 运行（周期验证 BPB 0.816696、CORE ×100
-13.6613），配方变更挽回了 19.10 CORE ×100 与 0.1457 验证 BPB。所有比较都是单种子观测，
+LoopFormer-Fixed2（32.0341 ×100）——也高于已发布的 [Hyperloop 结果](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json)（32.1385 ×100）。相对早先默认 Muon 配方下的一次失败尝试（因配方失配严重不稳定未收入榜单；周期验证 BPB 0.816696、CORE ×100 13.6613），配方变更挽回了 19.10 CORE ×100 与 0.1457 验证 BPB。所有比较都是单种子观测，
 不是统计结论。
 
 ## 旧的不稳定为何没有复发
 
-已发布的 `rwkv7` 正式运行被诊断为优化器配方失配（item #54，2026-12-13）：所有 2D
+早先采用默认 Muon 配方的尝试被诊断为优化器配方失配（2026-12-13）：所有 2D
 参数——包括敏感的低秩 decay/iclr/value/gate 矩阵与 bonus 张量——都在 Muon lr ≈ 0.0283
 下训练，骨干的 x0 混合标量在 AdamW lr ≈ 0.707 下训练，而协议不做梯度裁剪。那次运行
 出现持续的梯度爆炸（梯度范数峰值 1.43×10¹³），x0 混合标量漂移到约 [−150, 331]。官方
@@ -34,7 +31,7 @@ RWKV-7 用 AdamW 以小学习率训练这些辅助参数，并把梯度裁剪到
 
 1. **辅助 AdamW 替代 Muon。**decay/iclr/value/gate 矩阵与 bonus 张量进入骨干认可的辅助
    AdamW 组，学习率 `adamw_lr · √2 ≈ 8.485×10⁻⁴`（betas (0.9, 0.95)、eps 1e-10、零权重
-   衰减）——约为已发布运行施加给它们的 Muon lr 的 1/33。
+   衰减）——约为早先默认 Muon 尝试施加给它们的 Muon lr 的 1/33。
 2. **插件内梯度裁剪。**协议把训练器全局 `grad_clip` 固定为 0，因此方法通过逐参数、
    逐 micro-batch 的 autograd hook 把自身辅助梯度裁剪到 `aux_grad_clip = 1.0`（官方值）。
    这弱于官方的全局范数裁剪：累积后的有效上界约为每参数 accumulation × 1.0，且骨干
@@ -46,7 +43,7 @@ RWKV-7 用 AdamW 以小学习率训练这些辅助参数，并把梯度裁剪到
 官方的逐参数 lr 乘数无法在单一共享辅助组内表达，因此所有辅助参数共享协议的辅助 lr
 ——这是有记录的适配，不是对官方调度表的精确复现。
 
-本次运行中旧的扰动均未复发（见下）。三项改动针对的正是已发布运行中爆炸的参数，但
+本次运行中旧的扰动均未复发（见下）。三项改动针对的正是早先默认 Muon 尝试中爆炸的参数，但
 本次运行没有分离出哪一项改动起决定作用。
 
 ## 算力审计

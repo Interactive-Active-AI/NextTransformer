@@ -7,7 +7,6 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-import nexttransformer.methods.rwkv7 as rwkv7_orig
 import nexttransformer.methods.rwkv7_adamw as rwkv7
 from nexttransformer.models.config import candidate_config, debug_config
 from nexttransformer.models.lm import build_model
@@ -303,35 +302,6 @@ def test_aux_grad_clip_bounds_the_method_gradients():
     assert norms[0.0] > 1.0  # the unclipped gradient is large
     assert abs(norms[1.0] - 1.0) < 1e-3
     assert abs(norms[0.5] - 0.5) < 1e-3
-
-
-def test_forward_matches_the_published_rwkv7_algebra():
-    """With corresponding weights, the variant's forward equals the original rwkv7 plugin's."""
-    torch.manual_seed(42)
-    old = build_model(debug_config("rwkv7"))
-    new = build_model(debug_config("rwkv7_adamw"))  # debug aux_grad_clip=0
-    rename = {"w1": "decay_proj.w1", "w2": "decay_proj.w2", "a1": "beta_proj.a1", "a2": "beta_proj.a2",
-              "v1": "branch_gate.v1", "v2": "branch_gate.v2", "g1": "output_gate.g1", "g2": "output_gate.g2"}
-    mapped = {}
-    for key, value in old.state_dict().items():
-        new_key = key
-        if key == "x0_lambdas":
-            new_key = "transformer.branch_gate.x0_lambdas"
-        else:
-            for a, b in rename.items():
-                if f".attn.{a}." in key:
-                    new_key = key.replace(f".attn.{a}.", f".attn.{b}.")
-                    break
-        if new_key.endswith(".attn.r_k"):
-            value = value.reshape(-1)
-        mapped[new_key] = value
-    mapped["x0_lambdas"] = old.state_dict()["x0_lambdas"]  # frozen, still present
-    new.load_state_dict(mapped, strict=True)
-    tokens = torch.randint(old.config.vocab_size, (2, old.config.sequence_len))
-    old.eval()
-    new.eval()
-    with torch.no_grad():
-        torch.testing.assert_close(old(tokens), new(tokens), atol=1e-5, rtol=1e-5)
 
 
 def test_every_trainable_parameter_receives_a_gradient():

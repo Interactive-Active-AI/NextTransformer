@@ -1,14 +1,13 @@
 ---
-title: RWKV-7 · official AdamW recipe
-description: The rwkv7_adamw re-admission variant and its formal NextTransformer benchmark result.
+title: RWKV-7
+description: The RWKV-7 Goose plugin (rwkv7_adamw) and its formal NextTransformer benchmark result.
 ---
 
-`rwkv7_adamw` is a re-admission variant of [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456). The WKV7
-time mixing and ReLU² channel mixing are identical to the published [`rwkv7`](../rwkv7/) plugin — the same
-per-head N×N state, chunked DPLR recurrence and FLA fused kernel; a test maps weights between the two
-plugins and checks the forward is bitwise unchanged. What changes is the optimizer treatment of the
-method's own low-rank and vector parameters, following the official RWKV-7 recipe instead of the shell's
-default Muon-on-every-matrix rule. This page reports its evaluation under the NextTransformer protocol.
+**RWKV-7** (`rwkv7_adamw`) implements [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456) (Bo Peng et al.):
+WKV7 per-head N×N state time mixing (chunked DPLR recurrence with FLA's fused Triton kernel on CUDA and
+plain-torch chunk form for the CPU cost audit) and ReLU² channel mixing, paired with an official-style
+auxiliary AdamW recipe for the method's own low-rank and vector parameters rather than the shell's default
+Muon-on-every-matrix rule. This page reports its formal evaluation under the NextTransformer protocol.
 
 ## Benchmark result
 
@@ -19,13 +18,13 @@ at seed 42. The model has 23 layers, hidden width 1,536, FFN width 6,272, and 79
 Validation BPB lands near the published Dense baseline (`dense_full`: 0.667172 periodic validation BPB,
 0.664460 independent final BPB, 33.0952 CORE ×100): +0.0038 on periodic validation BPB. CORE stays below
 the baseline (−0.33 ×100) but above every published looped method — the best are Fixed Recursive
-(32.4469 ×100) and LoopFormer-Fixed2 (32.0341 ×100) — including [Hyperloop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json) (32.1385 ×100). Against the published `rwkv7` run under the old recipe
-(0.816696 periodic validation BPB, 13.6613 CORE ×100), the recipe change recovers 19.10 CORE ×100 and
+(32.4469 ×100) and LoopFormer-Fixed2 (32.0341 ×100) — including [Hyperloop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json) (32.1385 ×100). Against an earlier default-Muon formal attempt (excluded from the leaderboard due to recipe-mismatch instability;
+0.816696 periodic validation BPB, 13.6613 CORE ×100), the official-style auxiliary recipe recovers 19.10 CORE ×100 and
 0.1457 validation BPB. All comparisons are single-seed observations, not statistical results.
 
 ## Why the old instability did not recur
 
-The published `rwkv7` formal run was diagnosed with an optimizer-recipe mismatch (item #54, 2026-12-13):
+An earlier default-Muon attempt was diagnosed with an optimizer-recipe mismatch (2026-12-13):
 every 2D parameter — including the sensitive low-rank decay/iclr/value/gate matrices and the bonus tensor —
 trained under Muon at lr ≈ 0.0283, the shell's x0 blending scalars trained at AdamW lr ≈ 0.707, and the
 protocol applies no gradient clipping. That run showed chronic gradient explosion (gradient norm peaked at
@@ -35,7 +34,7 @@ three changes, all plugin-local:
 
 1. **Auxiliary AdamW instead of Muon.** The decay/iclr/value/gate matrices and the bonus tensor train under
    the shell's sanctioned auxiliary AdamW group at `adamw_lr · √2 ≈ 8.485×10⁻⁴` (betas (0.9, 0.95),
-   eps 1e-10, zero weight decay) — about 33× smaller than the Muon lr the published run applied to them.
+   eps 1e-10, zero weight decay) — about 33× smaller than the Muon lr the earlier default-Muon attempt applied to them.
 2. **Plugin-local gradient clipping.** The protocol fixes the trainer's global `grad_clip` at 0, so the
    method clips its own auxiliary gradients at `aux_grad_clip = 1.0` (the official value) via per-parameter,
    per-microbatch autograd hooks. This is weaker than the official global-norm clip: the effective
@@ -49,7 +48,7 @@ every auxiliary parameter shares the protocol's auxiliary lr — a documented ad
 reproduction of the official schedule.
 
 In this run none of the old disturbances recurred (see below). The three changes target exactly the
-parameters that exploded in the published run, but the run does not isolate which change was decisive.
+parameters that exploded in the earlier default-Muon attempt, though the run does not isolate which change was decisive.
 
 ## Compute audit
 

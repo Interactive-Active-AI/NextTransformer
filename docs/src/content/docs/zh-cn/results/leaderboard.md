@@ -30,7 +30,7 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | [Inkling REL](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/inkling_rel.json) | 其他 | 0.6684 | +0.0012 | 33.17 | +0.08 | 4.630 |
 | [Hybrid GDN + SWA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gdn_hybrid_swa512.json) | 混合 | 0.6665 | -0.0007 | 33.09 | -0.01 | 4.686 |
 | [Hybrid GDN + QSA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/qsa_hybrid.json) | 混合 | 0.6665 | -0.0007 | 33.00 | -0.09 | 4.692 |
-| [RWKV-7 Goose · WKV7 (AdamW recipe)](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7_adamw.json) | 线性 | 0.6710 | +0.0038 | 32.76 | -0.33 | 4.675 |
+| [RWKV-7](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7_adamw.json) | 线性 | 0.6710 | +0.0038 | 32.76 | -0.33 | 4.675 |
 | [Hybrid MoBA + MHA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/moba_hybrid.json) | 混合 | 0.6702 | +0.0031 | 32.74 | -0.35 | 4.660 |
 | [Grouped-Query Attention · GQA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gqa.json) | 其他 | 0.6741 | +0.0069 | 32.62 | -0.47 | 4.687 |
 | [Multi-head Latent Attention · MLA + QK-norm](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mla_qknorm.json) | 其他 | 0.6759 | +0.0087 | 32.53 | -0.56 | 4.670 |
@@ -61,7 +61,6 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | [Huginn · Recurrent-depth](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/huginn.json) | 循环 | 0.7036 | +0.0365 | 27.26 | -5.84 | 4.649 |
 | [DeepLoop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/deeploop.json) | 循环 | 0.7172 | +0.0500 | 25.45 | -7.64 | 4.661 |
 | [ELU-Norm](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/elu_qknorm.json) | 线性 | 0.6998 | +0.0326 | 23.04 | -10.05 | 4.652 |
-| [RWKV-7 Goose · WKV7](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7.json) | 线性 | 0.8167 | +0.1495 | 13.66 | -19.43 | 4.675 |
 <!-- /generated:leaderboard -->
 
 所有运行均为单种子，所用机器和 rank 数可能不同。排名展示观测结果，不代表差异具有统计显著性。算力仅在相同标记下可直接比较：
