@@ -7,7 +7,7 @@
  ],
  "arenaProtocol": "arena-v2",
  "status": "arena-only",
- "statusNote": "",
+ "statusNote": "Kept in Arena only under dense-conservation-v1: lookup-table parameters (1,145.8M, combining shell value embeddings and hashed bigram tables) exceed the 704.6M lookup-parameter ceiling. Its published run, checkpoint, and audit remain preserved in the arena.",
  "submitted": "2026-11-21",
  "verification": "self-reported",
  "researcher": {

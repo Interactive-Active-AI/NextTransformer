@@ -1,0 +1,371 @@
+{
+ "id": "looped-r4-t3-l16",
+ "name": "T3 Looped R4 l16",
+ "family": "looped",
+ "protocol": "nextt-scale-2k-v1",
+ "config": "configs/scaling/looped_r4/l16.json",
+ "configSha256": "bc58f249fbad202f8d076ad4b00a15f45d567049323ab52ff5e755142374dde4",
+ "model": {
+  "layers": 16,
+  "uniqueLayers": 7,
+  "preLayers": 2,
+  "coreLayers": 3,
+  "postLayers": 2,
+  "loops": 4,
+  "coreResidualScale": 0.5,
+  "width": 1024,
+  "heads": 8,
+  "expertWidth": 256,
+  "routedExperts": 256,
+  "topK": 8,
+  "sequenceLength": 2048,
+  "vocabSize": 32768,
+  "coreInput": "prelude",
+  "muonDecayReferenceParameters": 1298923520
+ },
+ "parameters": {
+  "total": 914882600,
+  "blocks": 847773696,
+  "activeUniqueBlocks": 67633152,
+  "activeExecutedBlocks": 150208512,
+  "blocksAndHead": 881328128
+ },
+ "training": {
+  "steps": 63357,
+  "inputTokens": 66434629632,
+  "globalBatchTokens": 1048576,
+  "worldSize": 8,
+  "microBatch": 8,
+  "gradientAccumulation": 8,
+  "recomputePolicy": "attention",
+  "recomputedPhysicalLayers": 7,
+  "cacheExpertWeights": true,
+  "theoreticalGflopsPerToken": 1.505230848,
+  "trainingFlopsEstimate": 9.999945389754129e+19,
+  "gpuHours": 409.73927107176223,
+  "medianMfu": 0.06809655464686802
+ },
+ "source": {
+  "sha256": "1166506fc5b3f0d454388c3538e9be1f9da3f6ca8260ea386a3e66f04c070746",
+  "nativeManifestSha256": "7f37aebc75cf8b451fd9c9a1b19d71a6012f7f94678bf5dfbcb23aa12f6c5474",
+  "dataSha256": "c694fefb96ebc78590c5b8d477ed8b8c64c5bbab56941e4eb4cc8ea24c24693a",
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "attention": "fa3"
+ },
+ "val": [
+  {
+   "step": 0,
+   "value": 3.1688187859433157
+  },
+  {
+   "step": 1000,
+   "value": 0.8752497561978614
+  },
+  {
+   "step": 2000,
+   "value": 0.8358213503268436
+  },
+  {
+   "step": 3000,
+   "value": 0.8227509826852184
+  },
+  {
+   "step": 4000,
+   "value": 0.8168706473756913
+  },
+  {
+   "step": 5000,
+   "value": 0.813361783998362
+  },
+  {
+   "step": 6000,
+   "value": 0.8112175691520843
+  },
+  {
+   "step": 7000,
+   "value": 0.8098572282604687
+  },
+  {
+   "step": 8000,
+   "value": 0.8088906288978396
+  },
+  {
+   "step": 9000,
+   "value": 0.8070182610267789
+  },
+  {
+   "step": 10000,
+   "value": 0.806417112480084
+  },
+  {
+   "step": 11000,
+   "value": 0.8052812927412331
+  },
+  {
+   "step": 12000,
+   "value": 0.804055128996914
+  },
+  {
+   "step": 13000,
+   "value": 0.8035917667008269
+  },
+  {
+   "step": 14000,
+   "value": 0.8026405933442862
+  },
+  {
+   "step": 15000,
+   "value": 0.8021959751008799
+  },
+  {
+   "step": 16000,
+   "value": 0.8017885539061169
+  },
+  {
+   "step": 17000,
+   "value": 0.8008490810296658
+  },
+  {
+   "step": 18000,
+   "value": 0.8001855299224928
+  },
+  {
+   "step": 19000,
+   "value": 0.7994341378976318
+  },
+  {
+   "step": 20000,
+   "value": 0.7987597594805251
+  },
+  {
+   "step": 21000,
+   "value": 0.7982728215902275
+  },
+  {
+   "step": 22000,
+   "value": 0.7995678493541786
+  },
+  {
+   "step": 23000,
+   "value": 0.7953295978399181
+  },
+  {
+   "step": 24000,
+   "value": 0.8856316329293377
+  },
+  {
+   "step": 25000,
+   "value": 0.7972102899331321
+  },
+  {
+   "step": 26000,
+   "value": 0.7905254738532628
+  },
+  {
+   "step": 27000,
+   "value": 0.7837644009131077
+  },
+  {
+   "step": 28000,
+   "value": 0.781273886782983
+  },
+  {
+   "step": 29000,
+   "value": 0.7794387741719092
+  },
+  {
+   "step": 30000,
+   "value": 0.7777330071666024
+  },
+  {
+   "step": 31000,
+   "value": 0.7771331974808133
+  },
+  {
+   "step": 32000,
+   "value": 0.7735655988576609
+  },
+  {
+   "step": 33000,
+   "value": 0.7713982158965789
+  },
+  {
+   "step": 34000,
+   "value": 0.7692451529260543
+  },
+  {
+   "step": 35000,
+   "value": 0.7675630779376454
+  },
+  {
+   "step": 36000,
+   "value": 0.7650568467447137
+  },
+  {
+   "step": 37000,
+   "value": 0.7627194866599415
+  },
+  {
+   "step": 38000,
+   "value": 0.760660667854915
+  },
+  {
+   "step": 39000,
+   "value": 0.7584125457600802
+  },
+  {
+   "step": 40000,
+   "value": 0.7562246141946616
+  },
+  {
+   "step": 41000,
+   "value": 0.754061014970922
+  },
+  {
+   "step": 42000,
+   "value": 0.7516887862912558
+  },
+  {
+   "step": 43000,
+   "value": 0.7497926099806097
+  },
+  {
+   "step": 44000,
+   "value": 0.7474875571916073
+  },
+  {
+   "step": 45000,
+   "value": 0.745285363846975
+  },
+  {
+   "step": 46000,
+   "value": 0.7433140949029178
+  },
+  {
+   "step": 47000,
+   "value": 0.7410907708405117
+  },
+  {
+   "step": 48000,
+   "value": 0.7390867871212785
+  },
+  {
+   "step": 49000,
+   "value": 0.7370440346471214
+  },
+  {
+   "step": 50000,
+   "value": 0.7349877189298754
+  },
+  {
+   "step": 51000,
+   "value": 0.7331022535064755
+  },
+  {
+   "step": 52000,
+   "value": 0.7311166645718609
+  },
+  {
+   "step": 53000,
+   "value": 0.7292386502004584
+  },
+  {
+   "step": 54000,
+   "value": 0.7273957372693248
+  },
+  {
+   "step": 55000,
+   "value": 0.7255511944205668
+  },
+  {
+   "step": 56000,
+   "value": 0.7238097438615538
+  },
+  {
+   "step": 57000,
+   "value": 0.7220322022694285
+  },
+  {
+   "step": 58000,
+   "value": 0.720382783844852
+  },
+  {
+   "step": 59000,
+   "value": 0.7187257979455907
+  },
+  {
+   "step": 60000,
+   "value": 0.7171366282617742
+  },
+  {
+   "step": 61000,
+   "value": 0.715631108278897
+  },
+  {
+   "step": 62000,
+   "value": 0.7142251879051411
+  },
+  {
+   "step": 63000,
+   "value": 0.7129392411108119
+  },
+  {
+   "step": 63357,
+   "value": 0.7125071965176512
+  }
+ ],
+ "core": [
+  {
+   "step": 20000,
+   "value": 0.19079528004355087
+  },
+  {
+   "step": 40000,
+   "value": 0.2369148208998859
+  },
+  {
+   "step": 60000,
+   "value": 0.25297793153823983
+  },
+  {
+   "step": 63357,
+   "value": 0.25877426088487065
+  }
+ ],
+ "finalBpb": {
+  "val": 0.7099023020817948,
+  "train": 0.711817744395877
+ },
+ "finalCore": {
+  "value": 0.25877426088487065,
+  "tasks": {
+   "hellaswag_zeroshot": 0.41206932067871094,
+   "jeopardy": 0.1100614070892334,
+   "bigbench_qa_wikidata": 0.5112937092781067,
+   "arc_easy": 0.5920313994089762,
+   "arc_challenge": 0.20364050070444742,
+   "copa": 0.31999993324279785,
+   "commonsense_qa": 0.10217035561800002,
+   "piqa": 0.5016322135925293,
+   "openbook_qa": 0.20533335208892822,
+   "lambada_openai": 0.4352804124355316,
+   "hellaswag": 0.4254796504974365,
+   "winograd": 0.2967033386230469,
+   "winogrande": 0.09707963466644287,
+   "bigbench_dyck_languages": 0.04800000041723251,
+   "agi_eval_lsat_ar": 0.09239128232002257,
+   "bigbench_cs_algorithms": 0.4151515066623688,
+   "bigbench_operators": 0.17619048058986664,
+   "bigbench_repeat_copy_logic": 0.03125,
+   "squad": 0.18202459812164307,
+   "coqa": 0.31817612051963806,
+   "boolq": 0.03830666291086299,
+   "bigbench_language_identification": 0.17876786000133216
+  }
+ },
+ "links": {
+  "wandb": null,
+  "checkpoint": null
+ }
+}

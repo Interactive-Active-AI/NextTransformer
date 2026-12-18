@@ -24,6 +24,7 @@ sidebar:
 - **ELU-Norm**（`elu_qknorm`）在 ELU+1 特征映射前归一化 q/k。16 个 rank 分两段完成，累计偏差 **−0.431%**。
 - **GDN** 使用 32 个 rank 一段完成，累计偏差 **+0.317%**。
 - **RetNet** 在第 25,736 步恢复一次，累计偏差 **−0.906%**。
+- [Lightning Attention](./lightning/) 使用每卡 8 条序列的微批量，单段完成训练。周期验证 BPB 为 **0.674953**，CORE ×100 为 **29.8092**，累计算力相对 SSSL 锚点低 **0.519%**。
 - **RWKV-7**（`rwkv7`）8 个 rank 单段完成，累计偏差 **+0.04962%**。其[运行说明](./rwkv7/)记录了相对预登记的硬件变更、废弃的首次尝试与中途 loss 尖峰；结果落后于 Dense 基线。
 - **RWKV-7 · 官方 AdamW 配方**（`rwkv7_adamw`）以辅助 AdamW、插件内裁剪与冻结 x0 标量重新准入同一 WKV7 代数；8 个 rank 单段完成，累计偏差 **+0.04781%**，旧的不稳定未复发。其[运行说明](./rwkv7_adamw/)记录了修复依据；验证 BPB 接近 Dense 基线，CORE 高于所有已发布的循环方法。
 
@@ -42,6 +43,8 @@ MQA、GQA、MLA-QK 和 MLA-NoPE-QK 均来自尚未移植到当前主线的冻结
 五者使用冻结源码，[DeltaNet–MHA](./deltanet_hybrid/)、GDN–MHA 1:1、[KDA–MLA-NoPE](./kda_hybrid/) 和 [MoBA–MHA](./moba_hybrid/) 另有一项启动环境补丁未留存源码差异。只读审计通过，累计偏差分别为 **+0.063%**（DeltaNet–MHA，单段完成，最终 CORE ×100 为 29.9012）、**+0.672%**（GDN–MHA 3:1）、**−0.542%**（GDN–MHA 1:1）、**+0.426%**（KDA–MLA-NoPE，单段去除值嵌入训练，最终 CORE ×100 为 31.5418）和 **−0.266%**（MoBA–MHA，单段完成，最终 CORE ×100 为 32.7422）。DeltaNet–MHA、KDA–MLA-NoPE 与 MoBA–MHA 提供了 8 个 rank 下 12 步新进程续训一致性验收记录；因缺少独立的 512 步 pilot 记录，最终验收仍待完成。GDN–MHA 1:1 注册为 2048 窗口的 GDN + SWA；在本基准的 2,048-token 上下文中，该窗口覆盖所有因果位置，所以它实际是 1:1 的 GDN 与完整注意力混合。
 
 ## 循环与稀疏结构
+
+[Hyperloop](./hyperloop/) 因磁盘配额耗尽在第 44,250 步中断，从第 44,000 步的检查点恢复，完成全部 46,875 步训练。周期验证 BPB 为 **0.676524**，CORE ×100 为 **32.1385**，累计算力相对 SSSL 锚点低 **0.138%**。
 
 UT-ACT、Fixed Recursive、Huginn、Ouro、DeepLoop、DSA、QSA、NSA、Seer 和 MoBA 均记录了完整训练、全部计划评测和训练器的累计审计。在对原运行目录完成独立只读审计前，记录中的 `complete` 保持为 `false`。稀疏方法训练使用 kernel 后端，CORE 评测始终走参考实现。
 

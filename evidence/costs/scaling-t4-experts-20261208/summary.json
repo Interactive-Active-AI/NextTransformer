@@ -1,0 +1,197 @@
+{
+  "protocol": "nextt-scale-2k-v1",
+  "main_term_version": "scaling-main-term-v1",
+  "ledger_version": "reference-aten-math-v2",
+  "training_flops": 230000000000000000000,
+  "cells": {
+    "kda-dsa-T4-L20": {
+      "family": "kda-dsa",
+      "updates": 94645,
+      "tokens": 99242475520,
+      "stage_updates": {
+        "burnin": 512,
+        "sparse": 94133
+      },
+      "cumulative_training_flops": 229999884993010360320,
+      "relative_error": -5.000303897606528e-07,
+      "main_term_gflops_per_token": {
+        "burnin": 2.4544359839296876,
+        "sparse": 2.3168103839296874
+      },
+      "ledger_gflops_per_token": {
+        "burnin": 2.3711723263457336,
+        "sparse": 2.3104960857207337
+      },
+      "manifest_estimated_updates": 94645,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "85e3aad4c37993e0b8e332f67830afd9738491409500ea57ae79974fca19e910",
+      "proof": "kda-dsa-T4-L20.json"
+    },
+    "kda-dsa-T4-L28": {
+      "family": "kda-dsa",
+      "updates": 37728,
+      "tokens": 39560675328,
+      "stage_updates": {
+        "burnin": 512,
+        "sparse": 37216
+      },
+      "cumulative_training_flops": 230000607228220145664,
+      "relative_error": 2.6401226962402546e-06,
+      "main_term_gflops_per_token": {
+        "burnin": 6.0799550879296875,
+        "sparse": 5.810208911929688
+      },
+      "ledger_gflops_per_token": {
+        "burnin": 5.915746418635237,
+        "sparse": 5.7968209870102365
+      },
+      "manifest_estimated_updates": 37728,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "85e3aad4c37993e0b8e332f67830afd9738491409500ea57ae79974fca19e910",
+      "proof": "kda-dsa-T4-L28.json"
+    },
+    "kda-dsa-T4-L36": {
+      "family": "kda-dsa",
+      "updates": 18540,
+      "tokens": 19440599040,
+      "stage_updates": {
+        "burnin": 512,
+        "sparse": 18028
+      },
+      "cumulative_training_flops": 229997521671106756608,
+      "relative_error": -1.0775343014080008e-05,
+      "main_term_gflops_per_token": {
+        "burnin": 12.264376463929688,
+        "sparse": 11.818469519929687
+      },
+      "ledger_gflops_per_token": {
+        "burnin": 11.992126388936702,
+        "sparse": 11.795535369311702
+      },
+      "manifest_estimated_updates": 18540,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "85e3aad4c37993e0b8e332f67830afd9738491409500ea57ae79974fca19e910",
+      "proof": "kda-dsa-T4-L36.json"
+    },
+    "looped-T4-L20": {
+      "family": "looped",
+      "updates": 83600,
+      "tokens": 87660953600,
+      "stage_updates": {
+        "joint": 83600
+      },
+      "cumulative_training_flops": 229999016011127193600,
+      "relative_error": -4.278212490493871e-06,
+      "main_term_gflops_per_token": {
+        "joint": 2.6237339039296876
+      },
+      "ledger_gflops_per_token": {
+        "joint": 2.315235539903285
+      },
+      "manifest_estimated_updates": 83600,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "3643ae94d862bda4231e3f69a5933dac220a1bb44a51783f02baa35225e0a0d8",
+      "proof": "looped-T4-L20.json"
+    },
+    "looped-T4-L28": {
+      "family": "looped",
+      "updates": 34746,
+      "tokens": 36433821696,
+      "stage_updates": {
+        "joint": 34746
+      },
+      "cumulative_training_flops": 230002578065082728448,
+      "relative_error": 1.1208978620613763e-05,
+      "main_term_gflops_per_token": {
+        "joint": 6.312886415929688
+      },
+      "ledger_gflops_per_token": {
+        "joint": 5.707629799844985
+      },
+      "manifest_estimated_updates": 34746,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "3643ae94d862bda4231e3f69a5933dac220a1bb44a51783f02baa35225e0a0d8",
+      "proof": "looped-T4-L28.json"
+    },
+    "looped-T4-L36": {
+      "family": "looped",
+      "updates": 17586,
+      "tokens": 18440257536,
+      "stage_updates": {
+        "joint": 17586
+      },
+      "cumulative_training_flops": 230005484783041757184,
+      "relative_error": 2.3846882790223844e-05,
+      "main_term_gflops_per_token": {
+        "joint": 12.473008271929688
+      },
+      "ledger_gflops_per_token": {
+        "joint": 11.472059165536747
+      },
+      "manifest_estimated_updates": 17586,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "3643ae94d862bda4231e3f69a5933dac220a1bb44a51783f02baa35225e0a0d8",
+      "proof": "looped-T4-L36.json"
+    },
+    "moe-T4-L20": {
+      "family": "moe",
+      "updates": 83600,
+      "tokens": 87660953600,
+      "stage_updates": {
+        "joint": 83600
+      },
+      "cumulative_training_flops": 229999016011127193600,
+      "relative_error": -4.278212490493871e-06,
+      "main_term_gflops_per_token": {
+        "joint": 2.6237339039296876
+      },
+      "ledger_gflops_per_token": {
+        "joint": 2.3152336738098613
+      },
+      "manifest_estimated_updates": 83600,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "3643ae94d862bda4231e3f69a5933dac220a1bb44a51783f02baa35225e0a0d8",
+      "proof": "moe-T4-L20.json"
+    },
+    "moe-T4-L28": {
+      "family": "moe",
+      "updates": 34746,
+      "tokens": 36433821696,
+      "stage_updates": {
+        "joint": 34746
+      },
+      "cumulative_training_flops": 230002578065082728448,
+      "relative_error": 1.1208978620613763e-05,
+      "main_term_gflops_per_token": {
+        "joint": 6.312886415929688
+      },
+      "ledger_gflops_per_token": {
+        "joint": 5.707623706564507
+      },
+      "manifest_estimated_updates": 34746,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "3643ae94d862bda4231e3f69a5933dac220a1bb44a51783f02baa35225e0a0d8",
+      "proof": "moe-T4-L28.json"
+    },
+    "moe-T4-L36": {
+      "family": "moe",
+      "updates": 17586,
+      "tokens": 18440257536,
+      "stage_updates": {
+        "joint": 17586
+      },
+      "cumulative_training_flops": 230005484783041757184,
+      "relative_error": 2.3846882790223844e-05,
+      "main_term_gflops_per_token": {
+        "joint": 12.473008271929688
+      },
+      "ledger_gflops_per_token": {
+        "joint": 11.472045067319398
+      },
+      "manifest_estimated_updates": 17586,
+      "manifest_sha256": "3abd60ff95d46604a8538573d0310b9aa2238de4cd67b6322a09fe29a57a5f93",
+      "source_sha256": "3643ae94d862bda4231e3f69a5933dac220a1bb44a51783f02baa35225e0a0d8",
+      "proof": "moe-T4-L36.json"
+    }
+  }
+}

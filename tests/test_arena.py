@@ -98,6 +98,8 @@ def test_scope_keeps_the_contract_and_published_evidence_fixed():
         ("A", "results/arena/ring.json"), ("D", "results/arena/circle-loop.json"), ("A", "results/methods/ring.json"),
         ("A", DOCS+"results/runs/ring.md"), ("M", DOCS+"methods/sources.md"), ("M", "README.md"),
         ("M", ".github/assets/readme/results-en.svg"), ("D", ".github/assets/readme/results-zh.svg"),
+        ("M", ".github/assets/readme/results-moe-d768-240tpp-en.svg"),
+        ("D", ".github/assets/readme/results-moe-d1024-240tpp-zh.svg"),
         ("M", ".github/workflows/ci.yml")])}
     assert verdicts == {
         "nexttransformer/models/ring.py": "ok", "nexttransformer/models/registry.py": "review",
@@ -108,6 +110,8 @@ def test_scope_keeps_the_contract_and_published_evidence_fixed():
         "results/arena/ring.json": "ok", "results/arena/circle-loop.json": "blocked", "results/methods/ring.json": "ok",
         DOCS+"results/runs/ring.md": "ok", DOCS+"methods/sources.md": "ok", "README.md": "review",
         ".github/assets/readme/results-en.svg": "review", ".github/assets/readme/results-zh.svg": "blocked",
+        ".github/assets/readme/results-moe-d768-240tpp-en.svg": "review",
+        ".github/assets/readme/results-moe-d1024-240tpp-zh.svg": "blocked",
         ".github/workflows/ci.yml": "blocked"}
 
 
@@ -145,3 +149,11 @@ def test_scope_distinguishes_arena_docs_from_entry_changes(tmp_path, monkeypatch
     assert verdicts[paths[0]] == "review"
     assert verdicts[paths[1]] == "blocked"
     assert verdicts["results/arena/entry.json"] == "ok"
+
+
+def test_pre_cap_lookup_entries_stay_arena_only():
+    hidden = arena.arena_only_runs(RESULTS)
+    assert {"hydra", "ngram_canon_attnres"}.issubset(hidden)
+    table = summary(RESULTS)
+    assert "results/runs/hydra.json" not in table
+    assert "results/runs/ngram_canon_attnres.json" not in table

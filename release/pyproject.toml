@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nexttransformer"
+dynamic = ["version"]
+description = "Build and compare Dense and Mixture-of-Experts language model architectures in PyTorch"
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [{name = "NextTransformer contributors"}]
+dependencies = ["torch==2.9.1", "numpy>=1.26,<3", "filelock>=3.20"]
+
+[project.optional-dependencies]
+gpu = ["kernels>=0.11.7", "fla-core==0.5.2", "einops==0.8.1"]
+hf = ["huggingface-hub>=1,<2"]
+transformers = ["transformers>=5.20.2,<5.21", "accelerate>=1.15,<2"]
+
+[project.urls]
+Homepage = "https://github.com/Interactive-Active-AI/NextTransformer"
+Documentation = "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/library/README.md"
+Issues = "https://github.com/Interactive-Active-AI/NextTransformer/issues"
+
+[tool.hatch.version]
+path = "nexttransformer/__init__.py"
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.sdist]
+include = ["/nexttransformer", "/README.md", "/pyproject.toml", "/LICENSE", "/THIRD_PARTY_NOTICES.md"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["nexttransformer"]

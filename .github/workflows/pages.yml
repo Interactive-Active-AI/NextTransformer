@@ -14,6 +14,7 @@ on:
       - "moe/evidence/audits/**"
       - "nexttransformer/evaluation/core-lengths.json"
       - "configs/scaling/t3.json"
+      - "configs/scaling/t4.json"
       - "nexttransformer/scaling/reference_blocks.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:

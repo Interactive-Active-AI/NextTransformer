@@ -3,7 +3,8 @@ title: Models API
 description: Build, load, evaluate and sample any registered method from Python.
 ---
 
-Every built-in method and every plugin is built through one interface.
+This page covers the research repository's Dense API and checkpoint loading. If you installed the package
+with pip, see the [architecture library guide](../library/) for `nexttransformer.library` and the Transformers adapter.
 
 ```python
 from nexttransformer.models import build_model, load_model, METHODS, FAMILY

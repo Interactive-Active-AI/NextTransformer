@@ -1,0 +1,17 @@
+{
+  "method": "gdn2",
+  "track": "d768-240tpp",
+  "model_hash": "e95bc509daa29b72751d796e37e4dce0fb1ac36e813aa1befcb57c5e49c4eb38",
+  "protocol_hash": "035e5de7331a708a5be9aa4712941a94b1cbddf0868cf181c592fea465b1bf24",
+  "track_hash": "9970ec00eab44ee4a90359b42cde7ed696636cb8e1ca0a3cdbec5d642d970c87",
+  "data_manifest_sha256": "d9b6fdab16e458f6ed80027d405bbfc72505e28742b7d0502cd7e7737b0a9a7e",
+  "segments": 1,
+  "world_sizes": [
+    8
+  ],
+  "cumulative_gap": 0.003939660726845373,
+  "updates": 53686,
+  "input_tokens": 14073462784,
+  "problems": [],
+  "passed": true
+}

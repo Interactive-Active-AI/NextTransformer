@@ -3,9 +3,10 @@
     python docs/scripts/generate.py           # rewrite the generated files
     python docs/scripts/generate.py --check   # exit 1 when a generated file is out of date (CI)
 
-Writes docs/src/content/docs/methods/zoo.md, methods/configurations.md and moe/results.md, the results charts in
-.github/assets/readme/, and the blocks between the `<!-- generated:leaderboard -->` and `<!-- generated:moe-results -->`
-markers in results/leaderboard.md, README.md and README.zh-CN.md.
+Writes docs/src/content/docs/methods/zoo.md, methods/configurations.md and moe/results.md, the Dense and MoE results
+charts in .github/assets/readme/, and the generated blocks (`<!-- generated:leaderboard -->`,
+`<!-- generated:moe-leaderboard -->`, `<!-- generated:model-zoo -->`, `<!-- generated:moe-results -->`) in
+results/leaderboard.md, README.md and README.zh-CN.md.
 """
 import argparse, html, json, math, sys
 from pathlib import Path
@@ -25,6 +26,13 @@ ASSETS = ROOT/".github/assets/readme"
 START, END = "<!-- generated:leaderboard -->", "<!-- /generated:leaderboard -->"
 MOE = ROOT/"moe"
 MOE_START, MOE_END = "<!-- generated:moe-results -->", "<!-- /generated:moe-results -->"
+MOE_LB_START, MOE_LB_END = "<!-- generated:moe-leaderboard -->", "<!-- /generated:moe-leaderboard -->"
+MOE_FAMILY = {
+    "baseline": "baseline",
+    "hc": "residual", "mhc": "residual", "simplehc": "residual", "ihc": "residual", "more": "residual",
+    "looped_moe": "looped", "loopmoe_full": "looped", "mor": "looped",
+    "gated_deltanet": "hybrid", "gdn2": "hybrid", "kda_plus": "hybrid", "mamba3_siso": "hybrid",
+}
 def load(path): return json.loads(path.read_text())
 
 
@@ -245,31 +253,30 @@ def finished():
     return rows
 
 
-def chart(lang):
-    """SVG bar chart of CORE at the final update for every finished run, with the Dense Baseline marked."""
-    zh, rows = lang == "zh", finished()
+def render_chart(rows, zh, title, subtitle, heads, base_label, families, tick, right=760, cols=None):
+    """Shared SVG horizontal bar chart card for Dense and MoE leaderboard snapshots."""
     base = next(r for r in rows if r["base"])
-    width, top, step, left, right = 980, 172, 24, 300, 760
-    lo, hi = 5*math.floor(min(r["core"] for r in rows)/5 - 1), 5*math.ceil(max(r["core"] for r in rows)/5)
+    width, top, step, left = 980, 172, 24, 300
+    c1, c2, c3 = (right + 52, right + 132, width - 36) if cols is None else cols
+    mn, mx = min(r["core"] for r in rows), max(r["core"] for r in rows)
+    lo, hi = tick * math.floor(mn / tick - 1), tick * math.ceil(mx / tick)
+    if hi <= lo:
+        hi = lo + tick
     x = lambda v: left + (v-lo)/(hi-lo)*(right-left)
     height = top + step*len(rows) + 40
     font = "'Avenir Next','Segoe UI',-apple-system,Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif"
-    title = "第 46,875 次更新时的 CORE" if zh else "CORE at update 46,875"
-    subtitle = (f"{len(rows)} 个已完成运行 · 单种子 · CORE 越高越好" if zh
-                else f"{len(rows)} completed runs · single seed · higher CORE is better")
-    heads = ("CORE ×100", "差值", "验证 BPB") if zh else ("CORE ×100", "vs Dense", "Val BPB")
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" font-family="{font}">',
            f'<rect x="1" y="1" width="{width-2}" height="{height-2}" rx="26" fill="#FFFFFF" stroke="#E6E9EE" stroke-width="1.5"/>',
-           f'<text x="36" y="56" font-size="25" font-weight="700" fill="#262C33">{title}</text>',
-           f'<text x="36" y="84" font-size="14.5" fill="#6B7480">{subtitle}</text>']
+           f'<text x="36" y="56" font-size="25" font-weight="700" fill="#262C33">{html.escape(title)}</text>',
+           f'<text x="36" y="84" font-size="14.5" fill="#6B7480">{html.escape(subtitle)}</text>']
     lx = 36
-    for family in ("baseline", "looped", "sparse", "linear", "residual", "hybrid", "others"):
+    for family in families:
         label = FAMILY_ZH[family] if zh else family.title()
         out.append(f'<rect x="{lx}" y="104" width="11" height="11" rx="3" fill="{COLOR[family]}"/>'
                    f'<text x="{lx+17}" y="114" font-size="13" font-weight="600" fill="#5A646E">{label}</text>')
         lx += 17 + 8*len(label) + 26 if not zh else 17 + 14*len(label) + 26
-    for text, cx in zip(heads, (right+52, right+132, width-36)):
-        out.append(f'<text x="{cx}" y="{top-12}" font-size="12.5" font-weight="700" fill="#8A939C" text-anchor="end">{text}</text>')
+    for text, cx in zip(heads, (c1, c2, c3)):
+        out.append(f'<text x="{cx}" y="{top-12}" font-size="12.5" font-weight="700" fill="#8A939C" text-anchor="end">{html.escape(text)}</text>')
     for i, r in enumerate(rows):
         y = top + i*step
         if r["base"]: out.append(f'<rect x="20" y="{y}" width="{width-40}" height="{step}" rx="8" fill="#FBF2F3"/>')
@@ -283,16 +290,28 @@ def chart(lang):
                    f'<circle cx="58" cy="{y+12}" r="4.5" fill="{COLOR[r["family"]]}"/>'
                    f'<text x="70" y="{y+16.5}" font-size="14" font-weight="{weight}" fill="#2F363D">{name}</text>'
                    f'<rect x="{left}" y="{y+6}" width="{x(r["core"])-left:.1f}" height="12" rx="6" fill="{COLOR[r["family"]]}" opacity="{1 if r["base"] else .9}"/>'
-                   f'<text x="{right+52}" y="{y+16.5}" font-size="14" font-weight="{weight}" fill="#2F363D" text-anchor="end">{r["core"]:.2f}</text>'
-                   f'<text x="{right+132}" y="{y+16.5}" font-size="13.5" font-weight="700" fill="{dcolor}" text-anchor="end">{dtext}</text>'
-                   f'<text x="{width-36}" y="{y+16.5}" font-size="13.5" fill="#5A646E" text-anchor="end">{r["bpb"]:.4f}</text>')
+                   f'<text x="{c1}" y="{y+16.5}" font-size="14" font-weight="{weight}" fill="#2F363D" text-anchor="end">{r["core"]:.2f}</text>'
+                   f'<text x="{c2}" y="{y+16.5}" font-size="13.5" font-weight="700" fill="{dcolor}" text-anchor="end">{dtext}</text>'
+                   f'<text x="{c3}" y="{y+16.5}" font-size="13.5" fill="#5A646E" text-anchor="end">{r["bpb"]:.4f}</text>')
     bx, bottom = x(base["core"]), top + step*len(rows)
     out.append(f'<line x1="{bx:.1f}" y1="{top-28}" x2="{bx:.1f}" y2="{bottom+4}" stroke="#CA6F6F" stroke-width="1.5" stroke-dasharray="4 4"/>'
-               f'<text x="{bx:.1f}" y="{top-34}" font-size="12.5" font-weight="700" fill="#CA6F6F" text-anchor="middle">Dense {base["core"]:.2f}</text>')
-    for v in range(lo, hi+1, 5):
+               f'<text x="{bx:.1f}" y="{top-34}" font-size="12.5" font-weight="700" fill="#CA6F6F" text-anchor="middle">{html.escape(base_label)}</text>')
+    for v in range(lo, hi+1, tick):
         out.append(f'<text x="{x(v):.1f}" y="{bottom+22}" font-size="12" fill="#A2AAB3" text-anchor="middle">{v}</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
+
+
+def chart(lang):
+    """SVG bar chart of CORE at the final update for every finished run, with the Dense Baseline marked."""
+    zh, rows = lang == "zh", finished()
+    base = next(r for r in rows if r["base"])
+    title = "第 46,875 次更新时的 CORE" if zh else "CORE at update 46,875"
+    subtitle = (f"{len(rows)} 个已完成运行 · 单种子 · CORE 越高越好" if zh
+                else f"{len(rows)} completed runs · single seed · higher CORE is better")
+    heads = ("CORE ×100", "差值", "验证 BPB") if zh else ("CORE ×100", "vs Dense", "Val BPB")
+    return render_chart(rows, zh, title, subtitle, heads, f"Dense {base['core']:.2f}",
+                        ("baseline", "looped", "sparse", "linear", "residual", "hybrid", "others"), 5)
 
 
 def snapshot(chinese):
@@ -327,7 +346,9 @@ def moe_results(chinese=False):
              "MoE 主榜按 240 TPP 的两个档位分别排名。" if chinese else
              "Choose Dense or MoE in the observatory’s Leaderboard, Results and Model atlas. "
              "The main MoE comparison ranks each 240 TPP budget independently.")
-    out = ["---", f"title: {title}", "---", "", intro]
+    description = ("按训练预算查看 MoE 榜单、学习曲线、任务分数和模型配置。" if chinese else
+                   "Explore MoE rankings, learning curves, task scores and model configurations by training budget.")
+    out = ["---", f"title: {title}", f"description: {description}", "---", "", intro]
     for t in moe_tracks():
         name = t["name"]
         heading = f"d{t['width']} · 240 TPP" if t["main"] else name
@@ -341,6 +362,101 @@ def moe_results(chinese=False):
                  "Rankings use the separate final MoE-CORE evaluation and full six-source macro BPB. "
                  "Curves use scheduled task evaluations and sampled validation. Model cards link to the run and audit.")]
     return "\n".join(out) + "\n"
+
+
+def moe_finished(track_name):
+    """Audited published MoE runs on one track, ranked by final MoE-CORE (x100)."""
+    rows = []
+    for config_path in sorted((MOE / "configs" / track_name).glob("*.json")):
+        cfg = load(config_path)
+        key = cfg["model"]["method"]
+        if cfg["track"]["name"] != track_name or cfg["calibration"]["status"] != "admitted":
+            continue
+        record_path = MOE / "results" / track_name / f"{key}.json"
+        audit_path = MOE / "evidence/audits" / track_name / f"{key}.json"
+        if not (record_path.is_file() and audit_path.is_file()):
+            continue
+        record, audit = load(record_path), load(audit_path)
+        updates = cfg["track"]["updates"]
+        tokens = updates * cfg["track"]["rows_per_update"] * cfg["protocol"]["sequence_len"]
+        final = record.get("final", {})
+        core_val, bpb_val = final.get("moe_core"), final.get("val_macro_bpb")
+        if (audit.get("passed") is not True
+                or record.get("audit") != f"moe/evidence/audits/{track_name}/{key}.json"
+                or record.get("track") != track_name or audit.get("track") != track_name
+                or record.get("method") != key or audit.get("method") != key
+                or record.get("model_hash") != cfg["model_hash"] or audit.get("model_hash") != cfg["model_hash"]
+                or audit.get("protocol_hash") != record.get("protocol_hash")
+                or audit.get("track_hash") != cfg["track_hash"]
+                or record.get("tokens") != tokens or audit.get("input_tokens") != tokens
+                or audit.get("updates") != updates
+                or not (isinstance(core_val, (int, float)) and math.isfinite(core_val))
+                or not (isinstance(bpb_val, (int, float)) and math.isfinite(bpb_val))):
+            continue
+        plugin_path = MOE / "methods" / key / "method.json"
+        plugin = load(plugin_path) if plugin_path.is_file() else {}
+        name = "MoE Baseline" if key == "baseline" else METHOD_LABELS.get(key, plugin.get("title", record["name"]))
+        family = plugin.get("family") if plugin.get("family") in COLOR else MOE_FAMILY.get(key, "others")
+        rows.append({"method": key, "name": name, "family": family, "bpb": bpb_val,
+                     "core": 100 * core_val, "base": key == "baseline"})
+    rows.sort(key=lambda r: (-r["core"], r["method"]))
+    previous_core = None
+    for position, row in enumerate(rows, 1):
+        if previous_core is None or abs(row["core"] - previous_core) > 1e-10:
+            rank = position
+        row["rank"] = rank
+        previous_core = row["core"]
+    return rows
+
+
+def moe_leaderboard_tracks():
+    """Main 240 TPP tracks that have audited published results including the baseline."""
+    tracks = []
+    for t in moe_tracks():
+        if not t["main"]:
+            continue
+        rows = moe_finished(t["name"])
+        if any(r["base"] for r in rows):
+            tracks.append((t, rows))
+    return tracks
+
+
+def moe_chart(track, lang, rows=None):
+    """SVG bar chart of final MoE-CORE for one 240 TPP MoE track, with its MoE Baseline marked."""
+    zh = lang == "zh"
+    rows = moe_finished(track["name"]) if rows is None else rows
+    base = next(r for r in rows if r["base"])
+    span = max(r["core"] for r in rows) - min(r["core"] for r in rows)
+    tick = 1 if span <= 5 else (2 if span <= 12 else 5)
+    present = {r["family"] for r in rows}
+    families = tuple(f for f in ("baseline", "looped", "sparse", "linear", "residual", "hybrid", "others") if f in present)
+    title = f"MoE-CORE · d{track['width']} · 240 TPP"
+    subtitle = (f"{len(rows)} 个已完成运行 · {track['updates']:,} 步 · {track['tokens']/1e9:.2f}B tokens · MoE-CORE 越高越好" if zh
+                else f"{len(rows)} completed runs · {track['updates']:,} updates · {track['tokens']/1e9:.2f}B tokens · higher MoE-CORE is better")
+    heads = ("MoE-CORE", "差值", "验证 BPB") if zh else ("MoE-CORE", "vs Baseline", "Val BPB")
+    return render_chart(rows, zh, title, subtitle, heads, f"Baseline {base['core']:.2f}", families, tick,
+                        right=746, cols=(802, 880, 944))
+
+
+def moe_leaderboard_snapshot(chinese):
+    """The README MoE results block: one SVG snapshot per 240 TPP track and its caption."""
+    lang = "zh" if chinese else "en"
+    tracks = moe_leaderboard_tracks()
+    blocks, links = [], []
+    for t, rows in tracks:
+        name, w, n = t["name"], t["width"], len(rows)
+        alt = (f"全部 {n} 个运行在 d{w}（240 TPP，{t['updates']:,} 步）时的 MoE-CORE，与 MoE Baseline 对比" if chinese
+               else f"MoE-CORE on d{w} (240 TPP) at update {t['updates']:,} for all {n} runs, against the MoE Baseline")
+        blocks.append(f'<a href="{SITE}#leaderboard?track={name}"><img src=".github/assets/readme/results-moe-{name}-{lang}.svg" '
+                      f'alt="{alt}" width="100%"></a>')
+        links.append(f"[d{w} 榜单]({SITE}#leaderboard?track={name})" if chinese
+                     else f"[d{w} leaderboard]({SITE}#leaderboard?track={name})")
+    if chinese:
+        links += [f"[MoE 结果]({SITE}docs/zh-cn/moe/results/)", "[MoE 协议](#moe-赛道)"]
+    else:
+        links += [f"[MoE results]({SITE}docs/moe/results/)", "[MoE protocol](#the-moe-track)"]
+    blocks.append(" · ".join(links))
+    return "\n\n".join(blocks)
 
 
 def moe_snapshot(chinese):
@@ -374,6 +490,7 @@ def readme_sections(path, chinese):
                  for card in cards if card["family"] == family]
         table.append(f"| {badge} | {' · '.join(names)} |")
     text = splice(path.read_text(), snapshot(chinese))
+    text = splice(text, moe_leaderboard_snapshot(chinese), MOE_LB_START, MOE_LB_END)
     text = splice(text, "\n".join(table), "<!-- generated:model-zoo -->", "<!-- /generated:model-zoo -->")
     return splice(text, moe_snapshot(chinese), MOE_START, MOE_END)
 
@@ -394,6 +511,10 @@ def outputs():
     leaderboard, readme, readme_zh = DOCS/"results/leaderboard.md", ROOT/"README.md", ROOT/"README.zh-CN.md"
     zh = DOCS / "zh-cn"
     zh_leaderboard = zh / "results/leaderboard.md"
+    moe_charts = {
+        ASSETS / f"results-moe-{t['name']}-{lang}.svg": moe_chart(t, lang, rows)
+        for t, rows in moe_leaderboard_tracks() for lang in ("en", "zh")
+    }
     return {DOCS/"methods/zoo.md": zoo(), DOCS/"methods/configurations.md": configurations(),
             zh/"methods/zoo.md": zoo(True), zh/"methods/configurations.md": configurations(True),
             DOCS/"moe/results.md": moe_results(), zh/"moe/results.md": moe_results(True),
@@ -401,7 +522,8 @@ def outputs():
             leaderboard: splice(leaderboard.read_text(), docs_table),
             readme: readme_sections(readme, False),
             readme_zh: readme_sections(readme_zh, True),
-            ASSETS/"results-en.svg": chart("en"), ASSETS/"results-zh.svg": chart("zh")}
+            ASSETS/"results-en.svg": chart("en"), ASSETS/"results-zh.svg": chart("zh"),
+            **moe_charts}
 
 
 def main():

@@ -53,9 +53,14 @@ T3 在固定预算下比较 Vanilla Dense、Vanilla MoE、Dense KDA–DSA 和 Fi
 - **Hybrid 结果：** GDN + QSA。模型卡片已经在观测站中，标注为“Results coming soon”；每个结果都通过与其他贡献相同的[结果 pull request](../guides/submit-a-result/)发布。
 - **审计：** looped 和 sparse 运行的独立运行目录审计；已发布 hybrid 的 pilot 和续训验收证据。
 
+## 架构库与模型发布
+
+[PyPI 架构库](../getting-started/library/)支持 PyTorch 和 Transformers。每次正式版本通过安装验证后，
+[方法目录](https://huggingface.co/spaces/NextTransformer/Methods)会自动更新。
+已发布的权重和分词器可在 [Hub 模型列表](https://huggingface.co/NextTransformer/models)中单独查看。
+
 ## 计划中
 
-- **在 Hugging Face Hub 上发布检查点和分词器。**
 - 把 Others 的实现（MQA、GQA、MLA）移植到当前代码。
 
 欢迎在 [Discussions](https://github.com/Interactive-Active-AI/NextTransformer/discussions) 提出想法。
