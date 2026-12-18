@@ -1,6 +1,6 @@
 ---
 title: Parcae（谱约束对角注入）
-description: 单段正式运行、稳定性审计，以及诚实的对比：Parcae 的终点成绩低于已发布的循环方法与 Dense 基线。
+description: 单段正式运行、稳定性审计，以及诚实的对比：Parcae 的终点成绩低于 Dense 基线与最强的已发布循环对照，高于六个已发布的循环方法。
 ---
 
 在第 46,875 次更新（49.152B 输入 tokens，种子 42）时，Parcae 的**独立最终训练 BPB 为 0.681032**，**独立最终验证
@@ -10,8 +10,13 @@ BPB 为 0.679147**，**CORE ×100 为 31.1908**（0.311908）。终点周期验�
 
 ## 诚实对比（阴性结果）
 
-Parcae **没有**超过已发布的方法。其终点 CORE 低于 Dense 基线和两个已发布的循环对照，验证 BPB 也比三者都差。本方法
-的贡献是一个由构造保证收缩、训练干净且可复现的循环机制，而不是分数上的改进。本文不作任何优越性声明。
+Parcae **没有**超过最强的已发布对照。其终点 CORE（31.1908）与周期验证 BPB（0.681856）低于 Dense 基线
+`dense_full`（33.0952 / 0.667172）、Fixed Recursive（32.4469 / 0.678398）、Hyperloop（32.1385 / 0.676524）与
+LoopFormer-Fixed2（32.03，历史 native 赛道）。在这两项指标上，Parcae 均高于六个已发布的循环方法：UT-ACT
+（30.07 / 0.6894）、MoR（30.37 / 0.6838）、Circle Loop（28.97 / 0.6912）、Ouro（27.70 / 0.7075）、Huginn
+（27.26 / 0.7036）与 DeepLoop（25.45 / 0.7172）。MoR、Circle Loop 与 LoopFormer-Fixed2 为历史 native 赛道运行，
+其余对照与参考协议一致。本方法的贡献是一个由构造保证收缩、训练干净且可复现的循环机制，而不是相对最强对照的
+分数改进。本文不作任何优越性声明。
 
 | 方法 | 终点周期验证 BPB ↓ | 终点 CORE ×100 ↑ |
 |---|---:|---:|
@@ -57,7 +62,7 @@ tokens）。
   ReLU² MLP、不共享输出头、RoPE 底数 100000 与 15·tanh softcap。
 - 参考实现，无优化内核；每步算力可精确审计，但未做速度优化。
 - 泊松上限截断使平均有效深度降至 ≈2.38（官方采样器 ≈3.05）。
-- 终点成绩不超过已发布的循环方法或 Dense 基线；这是一个稳定性/机制层面的结果。
+- 终点成绩不超过 Dense 基线或最强的已发布循环对照（Fixed Recursive、Hyperloop、LoopFormer-Fixed2）；这是一个稳定性/机制层面的结果。
 
 [运行数据](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/parcae.json) ·
 [累计审计](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/parcae.json) ·

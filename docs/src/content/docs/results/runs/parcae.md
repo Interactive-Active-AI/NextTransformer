@@ -1,6 +1,6 @@
 ---
 title: Parcae (spectral-constrained diagonal injection)
-description: A single-segment formal run, its stability audit, and an honest comparison placing Parcae below the published looped methods and the Dense Baseline.
+description: A single-segment formal run, its stability audit, and an honest comparison placing Parcae below the Dense Baseline and the strongest published looped controls, and above six published looped methods.
 ---
 
 At 46,875 updates (49.152B input tokens, seed 42), Parcae reached **0.681032 independent final training BPB**,
@@ -11,9 +11,14 @@ evaluations are present, and the read-only cumulative audit reproduces every agg
 
 ## Honest comparison (negative result)
 
-Parcae does **not** beat the published methods. Its final CORE is below the Dense Baseline and both published looped
-controls, and its validation BPB is worse than all three. The contribution is a looping mechanism that is contractive
-by construction and trains cleanly and reproducibly — not a score improvement. No superiority is claimed.
+Parcae does **not** beat the strongest published comparators. Its final CORE (31.1908) and periodic validation BPB
+(0.681856) are below the Dense Baseline `dense_full` (33.0952 / 0.667172), Fixed Recursive (32.4469 / 0.678398),
+Hyperloop (32.1385 / 0.676524) and LoopFormer-Fixed2 (32.03, historical native track). On both metrics Parcae is above
+six published looped methods: UT-ACT (30.07 / 0.6894), MoR (30.37 / 0.6838), Circle Loop (28.97 / 0.6912), Ouro
+(27.70 / 0.7075), Huginn (27.26 / 0.7036) and DeepLoop (25.45 / 0.7172). MoR, Circle Loop and LoopFormer-Fixed2 are
+historical native-track runs; the other comparators share the reference protocol. The contribution is a looping
+mechanism that is contractive by construction and trains cleanly and reproducibly — not a score improvement over the
+strongest comparators. No superiority is claimed.
 
 | Method | Final periodic val BPB ↓ | Final CORE ×100 ↑ |
 |---|---:|---:|
@@ -64,7 +69,8 @@ locally as `f91e330`. The published cost proof under `evidence/costs/parcae-2026
   ReLU² MLP, untied head, RoPE base 100000 and 15·tanh softcap are retained.
 - Reference implementation with no optimized kernel; the per-step compute is exactly auditable but not speed-optimized.
 - The upper Poisson clamp lowers the mean effective depth to ≈2.38 versus ≈3.05 for the official sampler.
-- Final scores do not beat the published looped methods or the Dense Baseline; this is a stability/mechanism result.
+- Final scores do not beat the Dense Baseline or the strongest published looped controls (Fixed Recursive, Hyperloop,
+  LoopFormer-Fixed2); this is a stability/mechanism result.
 
 [Run record](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/parcae.json) ·
 [Cumulative audit](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/parcae.json) ·

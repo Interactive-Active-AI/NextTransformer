@@ -103,10 +103,14 @@ fingerprint matches, and the full CPU suite passes. The admitted cost audit runs
 build (2.9.1); a verification-only re-audit under the formal CUDA build (2.9.1+cu128) reproduced
 bit-identical FLOPs per token, parameter count and model hash (local commit `322bc974`).
 
-Honest result: the run does **not** beat the published methods. Final CORE is below the Dense Baseline
-`dense_full` (0.330952), Fixed Recursive (0.324469) and Hyperloop (0.321385), and validation BPB is
-worse than all three. The contribution is a by-construction contractive looping mechanism that trains
-stably (run-wide max gradient norm 7.124 at warmup update 20, none above 10 afterwards; no NaN, OOM or
-NCCL faults), not a score improvement. See the
+Honest result: the run does **not** beat the strongest published comparators. Final CORE (0.311908) and periodic
+validation BPB (0.681856) are below the Dense Baseline `dense_full` (0.330952 / 0.667172), Fixed Recursive
+(0.324469 / 0.678398), Hyperloop (0.321385 / 0.676524) and LoopFormer-Fixed2 (0.3203, historical native track), and
+above six published looped methods on both metrics: UT-ACT (0.3007 / 0.6894), MoR (0.3037 / 0.6838), Circle Loop
+(0.2897 / 0.6912), Ouro (0.2770 / 0.7075), Huginn (0.2726 / 0.7036) and DeepLoop (0.2545 / 0.7172). MoR, Circle Loop
+and LoopFormer-Fixed2 are historical native-track runs; the other comparators share the reference protocol. The
+contribution is a by-construction contractive looping mechanism that trains stably (run-wide max gradient norm 7.124
+at warmup update 20, none above 10 afterwards; no NaN, OOM or NCCL faults), not a score improvement over the strongest
+comparators. See the
 [run notes](../../../docs/src/content/docs/results/runs/parcae.md) for the comparison table, stability
 audit and caveats.
