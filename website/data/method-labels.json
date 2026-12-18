@@ -36,6 +36,8 @@
   "qsa": "QSA",
   "qsa_hybrid": "GDN–QSA",
   "retnet": "RetNet",
+  "rwkv7": "RWKV-7",
+  "rwkv7_adamw": "RWKV-7 (AdamW)",
   "simplehc": "SimpleHC",
   "ut_act": "UT-ACT"
 }
