@@ -45,11 +45,9 @@ MQA、GQA、MLA-QK 和 MLA-NoPE-QK 均来自尚未移植到当前主线的冻结
 
 [Hyperloop](./hyperloop/) 因磁盘配额耗尽在第 44,250 步中断，从第 44,000 步的检查点恢复，完成全部 46,875 步训练。周期验证 BPB 为 **0.676524**，CORE ×100 为 **32.1385**，累计算力相对 SSSL 锚点低 **0.138%**。
 
+- [Parcae](./parcae/)（`parcae`）单段完成、只读审计无问题：周期验证 BPB **0.681856**，CORE ×100 **31.1908**，累计算力相对 SSSL 锚点 **−0.8485%**。
+
 UT-ACT、Fixed Recursive、Huginn、Ouro、DeepLoop、DSA、QSA、NSA、Seer 和 MoBA 均记录了完整训练、全部计划评测和训练器的累计审计。在对原运行目录完成独立只读审计前，记录中的 `complete` 保持为 `false`。稀疏方法训练使用 kernel 后端，CORE 评测始终走参考实现。
-
-## Parcae（`parcae`）
-
-[Parcae](./parcae/) 单段完成 46,875 次更新、189 次验证与六次完整 CORE-22 评测，只读审计无任何问题。终点周期验证 BPB 为 **0.681856**，独立最终验证 BPB 为 **0.679147**，CORE ×100 为 **31.1908**，累计算力相对 SSSL 锚点为 **−0.8485%**。该运行是由构造保证收缩的对角注入机制的干净稳定性结果：终点成绩低于 Dense 基线、Fixed Recursive 与 Hyperloop，运行说明明确给出了这一阴性对比。
 
 ## 历史原生模型
 
