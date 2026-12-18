@@ -36,6 +36,8 @@ comparable bit for bit:
 On a run of `dense_full`, the loss of `all` stays within what two runs of the default path differ by,
 since SDPA flash is not deterministic either. Use `exact` where a run must match the default path.
 
+The residual, RMSNorm, `depth_attention`, and `hyper_connection` Triton kernels live canonically in `flash_residuals/` and are re-exported here for `--speedups` compatibility.
+
 ## Off by default; formal runs accept `exact`
 
 The kernel and prefetch patches in this package remain off unless `--speedups` is given. Formal runs accept only

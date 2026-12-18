@@ -15,7 +15,7 @@ import torch.nn.functional as F
 from nanochat.flash_attention import flash_attn
 from nexttransformer.models.backbone import apply_rotary_emb, norm
 from nexttransformer.models.lm import ReferenceLM
-from .kernels import (
+from flash_residuals.ops.butterfly_res import (
     can_use_butterfly_triton,
     triton_butterfly_bf_write_nextstats,
     triton_butterfly_read_reduce,
