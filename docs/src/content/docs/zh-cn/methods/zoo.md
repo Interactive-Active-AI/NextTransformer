@@ -13,7 +13,7 @@ description: 按模型族浏览已注册的架构、论文和结果状态。
 | 循环 | Huginn · Recurrent-depth (`huginn`) | [Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach](https://arxiv.org/abs/2502.05171) | 已发布 |
 | 循环 | Ouro · LoopLM (`ouro`) | [Scaling Latent Reasoning via Looped Language Models](https://arxiv.org/abs/2510.25741) | 已发布 |
 | 循环 | DeepLoop (`deeploop`) | [DeepLoop · v2](https://arxiv.org/abs/2607.13491v2) | 已发布 |
-| 循环 | Parcae · Spectral-constrained injection (`parcae`) | [Parcae: Scaling Laws For Stable Looped Language Models](https://arxiv.org/abs/2604.12946) | 已注册 |
+| 循环 | Parcae · Spectral-constrained injection (`parcae`) | [Parcae: Scaling Laws For Stable Looped Language Models](https://arxiv.org/abs/2604.12946) | 已发布 |
 | 循环 | Mixture-of-Recursions · MoR (`mor`) | [Mixture-of-Recursions: Learning Dynamic Recursive Depths for Adaptive Token-Level Computation](https://arxiv.org/abs/2507.10524) | 已发布 |
 | 循环 | LoopFormer-Fixed2 (`loopformer`) | [LoopFormer: Elastic-Depth Looped Transformers for Latent Reasoning via Shortcut Modulation](https://arxiv.org/abs/2602.11451) | 已发布 |
 | 循环 | Circle Loop (`circle`) | Circle Loop · method specification | 已发布 |

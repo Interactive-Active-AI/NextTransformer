@@ -16,7 +16,7 @@ shown in the [arena](https://interactive-active-ai.github.io/NextTransformer/#ar
 | Looped | Huginn · Recurrent-depth (`huginn`) | [Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach](https://arxiv.org/abs/2502.05171) | published |
 | Looped | Ouro · LoopLM (`ouro`) | [Scaling Latent Reasoning via Looped Language Models](https://arxiv.org/abs/2510.25741) | published |
 | Looped | DeepLoop (`deeploop`) | [DeepLoop · v2](https://arxiv.org/abs/2607.13491v2) | published |
-| Looped | Parcae · Spectral-constrained injection (`parcae`) | [Parcae: Scaling Laws For Stable Looped Language Models](https://arxiv.org/abs/2604.12946) | registered |
+| Looped | Parcae · Spectral-constrained injection (`parcae`) | [Parcae: Scaling Laws For Stable Looped Language Models](https://arxiv.org/abs/2604.12946) | published |
 | Looped | Mixture-of-Recursions · MoR (`mor`) | [Mixture-of-Recursions: Learning Dynamic Recursive Depths for Adaptive Token-Level Computation](https://arxiv.org/abs/2507.10524) | published |
 | Looped | LoopFormer-Fixed2 (`loopformer`) | [LoopFormer: Elastic-Depth Looped Transformers for Latent Reasoning via Shortcut Modulation](https://arxiv.org/abs/2602.11451) | published |
 | Looped | Circle Loop (`circle`) | Circle Loop · method specification | published |

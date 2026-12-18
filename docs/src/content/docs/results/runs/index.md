@@ -64,6 +64,14 @@ scheduled evaluation, with the trainer's cumulative compute audit. Their records
 independent read-only audits of the original run directories are done. Sparse methods trained with the kernel backend;
 CORE always uses the reference path.
 
+## Parcae (`parcae`)
+
+[Parcae](./parcae/) completed 46,875 updates in one segment with 189 validation events and six full CORE-22
+evaluations, audited with no problems. Final periodic validation BPB is **0.681856**, independent final validation BPB
+**0.679147**, CORE ×100 **31.1908**, cumulative compute **−0.8485%** versus the SSSL anchor. The run is a clean
+stability result for a by-construction contractive injection: its final scores are below the Dense Baseline, Fixed
+Recursive and Hyperloop, and the run notes state this negative comparison explicitly.
+
 ## Historical native track (SSSL, MoR, LoopFormer, Circle Loop)
 
 The first runs of the project, trained with the original native implementations and reported with the historical

@@ -95,7 +95,18 @@ otherwise (debug layouts excepted).
 
 ## Status
 
-Registered, **no published run**. Calibrated to 16 layers / FFN 7168 / 1,011,355,834 params /
+**Published formal run** (seed 42, 49.152B tokens, 46,875 updates, one segment, 189 validations and six
+full CORE-22 events, no restarts): final independent BPB 0.681032 (train) / 0.679147 (validation),
+final CORE 0.311908 (31.19 ×100). Calibrated to 16 layers / FFN 7168 / 1,011,355,834 params /
 4.632755 GFLOPs per token (−0.85% vs the SSSL anchor); `admit_config` passes with no findings, the
-fingerprint matches, and the full CPU suite passes. The local cost audit runs under the CPU torch build
-(2.9.1); a formal run needs a GPU re-audit under the formal torch build and is pending allocation.
+fingerprint matches, and the full CPU suite passes. The admitted cost audit runs under the CPU torch
+build (2.9.1); a verification-only re-audit under the formal CUDA build (2.9.1+cu128) reproduced
+bit-identical FLOPs per token, parameter count and model hash (local commit `322bc974`).
+
+Honest result: the run does **not** beat the published methods. Final CORE is below the Dense Baseline
+`dense_full` (0.330952), Fixed Recursive (0.324469) and Hyperloop (0.321385), and validation BPB is
+worse than all three. The contribution is a by-construction contractive looping mechanism that trains
+stably (run-wide max gradient norm 7.124 at warmup update 20, none above 10 afterwards; no NaN, OOM or
+NCCL faults), not a score improvement. See the
+[run notes](../../../docs/src/content/docs/results/runs/parcae.md) for the comparison table, stability
+audit and caveats.
