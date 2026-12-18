@@ -33,6 +33,7 @@ AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed i
 - **Gated DeltaNet** ran in one segment on 32 ranks; cumulative **+0.317%**.
 - **RetNet** resumed once, at update 25,736; cumulative **−0.906%**.
 - **RWKV-7** (`rwkv7`) ran in one segment on eight ranks; cumulative **+0.04962%**. Its [run notes](./rwkv7/) record the hardware change from the pre-registration, the discarded first attempt and the mid-run loss spikes; the result trails the Dense baseline.
+- **RWKV-7 · official AdamW recipe** (`rwkv7_adamw`) re-admits the same WKV7 algebra with auxiliary AdamW, plugin-local clipping and frozen x0 scalars; one segment on eight ranks, cumulative **+0.04781%**, no instability recurrence. Its [run notes](./rwkv7_adamw/) record the fix rationale; validation BPB lands near the Dense baseline and CORE above every published looped method.
 
 Resumed segments are consistent to rounding, not bitwise; a guarantee is never claimed beyond what was tested.
 

@@ -15,8 +15,9 @@ low-rank decay/iclr/value/gate matrices (`w1/w2`, `a1/a2`, `v1/v2`, `g1/g2`) and
 gradient clipping. That recipe mismatch produced chronic gradient explosion (gradient norm peaked at
 1.43×10¹³). Official RWKV-7 trains these auxiliary parameters with AdamW at small learning rates and
 clips gradients at 1.0. Published runs and proofs are frozen, and a change of method semantics gets a
-new id (CONTRIBUTING / arena rules), so this variant is registered separately as `rwkv7_adamw`. A new
-formal run is required; no result is claimed here.
+new id (CONTRIBUTING / arena rules), so this variant is registered separately as `rwkv7_adamw`.
+Its formal run is published as a separate result (`results/runs/rwkv7_adamw.json`); the published
+`rwkv7` run remains reported as measured.
 
 ## How the grouping is expressed (no shared file edited)
 
