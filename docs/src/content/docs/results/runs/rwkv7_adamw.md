@@ -64,11 +64,14 @@ token limit, longest evaluated input 5,835 tokens.
 
 ## Run identity and hardware
 
-One formal segment from random initialization, no resumes, trained at commit `790deae` of the
-`feat/rwkv7-official-recipe` branch; `a8ab314` is the verification-only cost recalibration in the target
-environment and is the export's recorded source head. PyTorch 2.9.1+cu128, CUDA 12.8, NCCL 2.27.5, BF16,
-SDPA shell attention. The recurrence runs through FLA's fused chunk DPLR Triton kernel at `chunk_size` 16;
-the plain-torch chunk form is the equivalence reference and the path the CPU cost audit counts.
+One formal segment from random initialization, no resumes. A first launch attempt at commit `790deae`
+of the `feat/rwkv7-official-recipe` branch was rejected by the fail-closed admission torch-version gate
+before any training step (exit code 1, zero updates). The successful formal run was trained at
+`a8ab314` — `790deae` plus the verification-only cost re-audit in the target environment (model and
+training code unchanged, FLOPs per token bit-identical) — which is also the export's recorded source
+head. PyTorch 2.9.1+cu128, CUDA 12.8, NCCL 2.27.5, BF16, SDPA shell attention. The recurrence runs
+through FLA's fused chunk DPLR Triton kernel at `chunk_size` 16; the plain-torch chunk form is the
+equivalence reference and the path the CPU cost audit counts.
 
 The run used **eight 80 GB Hopper-generation GPUs on one node**, with micro-batch 4 and 16 accumulation
 steps (8 × 4 × 16 × 2,048 = 1,048,576 tokens per update). Training took 280,802 s (~78.0 h) at a median
@@ -84,10 +87,12 @@ hyperparameter change was made.
   42,790); zero events above 100 and zero non-finite losses or gradient norms. The largest logged training
   loss was the step-1 value 10.40; the final loss was 2.2036.
 - The old run's anomaly zones are all clean: near update 2,700 the gradient norm peaked at 1.19; in
-  3,900–4,300 at 1.22; near 16,700 at 1.71; near 18,250 at 1.85; near 40,900 at 5.12.
+  3,900–4,400 at 1.22 (peak at update 4,310); near 16,700 at 1.71; near 18,250 at 1.85; near 40,900
+  at 5.12.
 - The frozen native `x0_lambdas` stayed at their initialization range [0.05, 0.20] (the old run's trained
   scalars reached roughly [−150, 331]); the trained replacement finished bounded in [−1.11, 4.61].
-  Per-parameter norms stayed bounded (largest weight-matrix L2 norm ≈ 319).
+  Per-parameter norms stayed bounded (largest transformer-block weight-matrix L2 norm ≈ 319, MLP
+  c_fc; embeddings excluded).
 - Periodic validation BPB declined from 3.1687 at initialization to 0.6710 at the final update, with only
   small fluctuations and no spike; it decreased at every CORE checkpoint (0.7808, 0.7659, 0.7400, 0.7134,
   0.6878, 0.6710).
