@@ -16,10 +16,12 @@ SOURCES = [
     "nexttransformer/runtime/files.py", "nexttransformer/runtime/process.py",
     "nanochat/__init__.py", "nanochat/common.py", "nanochat/flash_attention.py", "nanochat/optim.py",
     "moe/__init__.py", "moe/budgets.py", "moe/compute.py", "moe/model.py", "moe/optim.py",
-    "moe/plugins.py", "moe/spec.py", "moe/methods", "moe/configs", "configs",
+    "moe/plugins.py", "moe/spec.py", "moe/methods", "moe/configs",
+    "flash_residuals/__init__.py", "flash_residuals/ops", "flash_residuals/modules", "flash_residuals/utils",
+    "configs",
     ":(exclude)configs/native", ":(exclude)configs/scaling",
 ]
-PRIVATE = {"moe": "nexttransformer._moe", "nanochat": "nexttransformer._nanochat"}
+PRIVATE = {"moe": "nexttransformer._moe", "nanochat": "nexttransformer._nanochat", "flash_residuals": "nexttransformer._flash_residuals"}
 
 
 def relocate(source):

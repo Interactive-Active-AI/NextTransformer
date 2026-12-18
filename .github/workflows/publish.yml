@@ -11,6 +11,7 @@ on:
       - "configs/**"
       - "moe/**"
       - "nanochat/**"
+      - "flash_residuals/**"
       - "tests/test_library*.py"
       - "LICENSE"
       - "THIRD_PARTY_NOTICES.md"
