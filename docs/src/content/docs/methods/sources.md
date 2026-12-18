@@ -97,11 +97,63 @@ accompany the code.
 | `elu_qknorm` (ELU-Norm) | [Linear Transformer](https://arxiv.org/abs/2006.16236) | Per-head RMSNorm and a fixed scale of 8 precede the positive feature map. The output uses per-head RMSNorm on the accumulated state readout. |
 | `gdn` | [Gated DeltaNet](https://arxiv.org/abs/2412.06464) | `S ← α(I − βkkᵀ)S + βkvᵀ`; scalar per-head decay before the delta update; output RMSNorm × gain × SiLU gate. K/V dimension 128. |
 | `lightning` | [Lightning Attention (MiniMax-01)](https://arxiv.org/abs/2501.08313) §2.2.1, Algorithm 1; [released MiniMax-Text-01 code](https://huggingface.co/MiniMaxAI/MiniMax-Text-01) | NormAttention linearized to `O = Norm(Q (Kᵀ V))`, tiled into a within-block left product `[(Q_t K_tᵀ) ⊙ M ⊙ D] V_t` and a between-block right product `(Q_t ⊙ d_q) (KV)` with the released model's per-head decay `D[t,u] = exp(-s_h (t-u))` and `KV ← exp(-s_h B) KV + (K_t ⊙ d_k)ᵀ V_t` accumulated in FP32. Q/K RMS-normalized, RoPE, `1/√d` Q scale; the attention output is RMS-normalized over the full width before a SiLU output gate (the paper's "SiLU and gating"), as in the released code. The MiniMax hybrid ratio (one softmax block every eight) and MoE FFN are not reproduced. Plugin `nexttransformer/methods/lightning`. |
+| `rwkv7` | [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456) | `S ← S diag(w) − (S κ̂) ⊗ (a ⊙ κ̂) + v ⊗ k̃`; token shift, vector-valued in-context learning rate, decoupled removal/replacement keys, shared first-layer value residual, bonus and per-head readout norm. Plugin `nexttransformer/methods/rwkv7`. |
+| `rwkv7_adamw` | [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456) | The same WKV7 algebra as `rwkv7`, re-admitted with an official-style optimizer recipe: the low-rank decay/iclr/value/gate matrices and the bonus tensor train under the auxiliary AdamW group (small lr) instead of Muon, the x0 blending scalars are frozen and replaced by an auxiliary-AdamW copy, and the method clips its own auxiliary gradients at 1.0. Plugin `nexttransformer/methods/rwkv7_adamw`. |
 
 `elu_norm` follows the NormAttention idea: remove the denominator and apply a per-head output RMSNorm with a learned
 gain. `elu_qknorm` additionally applies a parameter-free FP32 RMSNorm to q and k **before** φ and multiplies by a fixed
 τ = 8, chosen from an earlier pilot's stable scales, related to pre-kernel normalization in
 [ReBased](https://arxiv.org/abs/2402.10644) without its learned affine map or quadratic kernel.
+
+`rwkv7` implements the RWKV-7 time mixing with the paper's exact token shift, channel-wise decay
+`w_t = exp(−exp(−0.5)·sigmoid(tanh(x^w W_w1) W_w2 + λ_w))`, the sigmoid-gated in-context learning rate `a_t`, the
+per-head-normalized removal key κ̂ = k⊙ξ, the replacement key k̃ = k⊙(1 + (a−1)⊙α), the value residual against the
+shared first-layer value precursor, the bonus `(r·(ρ⊙k̃))v` and the per-head readout norm (the paper's GroupNorm, eps =
+head size × 1e-5, the official 64e-5 at head size 64). The gate uses the paper's order `sigmoid(x^g W_g1) W_g2`. The
+state is a per-head N×N matrix kept in FP32 for BF16/FP16 input. The recurrence runs in the official
+block-parallel (chunked) DPLR form — pairwise decay, the Woodbury inverse of the rank-1 removal terms, and one
+state read/update per chunk, built from operators the cost ledger counts (cumsum, exp, matmul, triangular solve) —
+with the exact per-token scan kept as the equivalence reference (`chunk_size` 16 by default; 0 selects the reference).
+On CUDA with BF16/FP16 activations the `kernel="fla"` option trains the same chunked algebra through FLA's fused
+chunk DPLR Triton kernel (`chunk_rwkv7`, `fla-core==0.5.2`, hash-pinned in `requirements/linear.txt`) with BF16
+operands and an FP32 carry and log decay inside the kernel; the CPU cost audit and every FP32/FP64 run keep the
+plain-torch chunk form, whose arithmetic is unchanged (the protocol charges the chunk training algorithm, not
+fused-kernel instructions), and the fused and plain paths are checked against the per-token scan on outputs and
+gradients. The chunked ledger accounting is a few percent cheaper per token than the per-token scan: at `chunk_size`
+16 the small C×C (16×16) intra-chunk matmuls and the triangular solve are already cheaper than the per-token scan's
+N×N elementwise outer-product update at every one of the 2,048 positions, and the chunked backward differentiates a
+fixed set of batched matmuls and one triangular solve per chunk instead of re-running that update. The ledger charges
+each path the arithmetic it actually runs, so this is the block-parallel algebra's real FLOP reduction, not a
+miscount; it is why calibration admitted 23 layers (up from 21) at a slightly smaller FFN (6144 vs 6272) within the
+same budget. Adaptations to the shell: the
+parameter-free RMSNorm replaces the paper's LayerNorm pre-norms and `ln_out`, the learned residual/x0 coefficients,
+smear, backout and logit softcap are retained, and the shell's value embeddings are dropped (RWKV-7 has no Value
+Embedding interface). The official initialization (layer-dependent token-shift profiles, orthonormal low-rank
+up-projections with zero down-projections, ξ/α/ρ biases) is reproduced in the plugin's `init` hook.
+
+`rwkv7_adamw` is a re-admission of RWKV-7 with an official-style optimizer recipe; the WKV7 forward is
+identical to `rwkv7` (a test maps weights between the two and checks the forward is unchanged). The
+published `rwkv7` run routed every 2D parameter to Muon (lr ≈ 0.0283), including the low-rank
+decay/iclr/value/gate matrices and the 2D bonus tensor `r_k`, while the shell's x0 blending scalars
+trained at AdamW lr ≈ 0.707 and the protocol applies no gradient clipping; that recipe mismatch
+produced chronic gradient explosion (norm peaked at 1.43×10¹³). Official RWKV-7 trains these auxiliary
+parameters with AdamW at small learning rates and clips gradients at 1.0. The variant expresses this
+without editing any shared file, using the optimizer's existing method-auxiliary AdamW namespace
+(the same mechanism `gated_attention` and `ngram_canon_attnres` use): the low-rank MLPs are named
+`decay_proj`/`beta_proj`/`branch_gate`/`output_gate`, the bonus `r_k` is stored flat so the non-matrix
+AdamW rule owns it, and the 1D token-shift/bias/norm parameters already train under that rule. The
+standard shell matrices, embeddings, `lm_head`, `resid_lambdas` and smear/backout stay on the repo's
+default path. The auxiliary AdamW lr is `adamw_lr·√2 ≈ 8.485×10⁻⁴` (betas 0.9/0.95, eps 1e-10, zero
+weight decay), the same order as the official RWKV-7 lr; the official per-parameter lr multipliers
+cannot be expressed inside the single shared auxiliary group, so every auxiliary parameter shares that
+lr (a documented adaptation). The shell's `x0_lambdas` are owned by the shared optimizer at `scalar_lr`
+and cannot be re-grouped by name, so, following the DeepLoop precedent, they are frozen (listed in
+`frozen`) and replaced by a method-owned `transformer.branch_gate.x0_lambdas` in the auxiliary AdamW
+group, initialized to the shell's x0 values; the forward mixing is unchanged. The protocol fixes the
+trainer's global `grad_clip` at 0 for every method, so the variant instead clips its own auxiliary
+gradients plugin-side via autograd hooks (per-parameter, per-microbatch, norm ≤ `aux_grad_clip`, default
+1.0, the official value; 0 disables) — the plugin-local analogue of the native Circle/LoopFormer
+per-group clipping, counted by the cost audit in the backward phase. Its formal run is published separately in the run notes and leaderboard; the earlier `rwkv7` run remains reported as measured.
 
 ## Full-attention Dense and Residual family
 
@@ -189,7 +241,8 @@ comparison would require independent full-cost evidence. Circle Loop's design hi
 ## Backend and numerical limits
 
 Readable recurrent scans are correctness references, not FLA chunked-training kernels. KDA calls
-`chunk_kda(disable_recompute=True)`; RetNet calls `chunk_simple_gla` with head log decay. CUDA causal convolutions use
+`chunk_kda(disable_recompute=True)`; RetNet calls `chunk_simple_gla` with head log decay; RWKV-7 calls
+`chunk_rwkv7` (the fused chunk DPLR delta rule). CUDA causal convolutions use
 FLA `causal_conv1d(activation="silu")`; CPU uses equivalent PyTorch operations. Explicit `scale=1` and
 `FLA_DISABLE_BACKEND_DISPATCH=1` fix the registered path.
 
