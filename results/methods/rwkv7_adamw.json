@@ -1,0 +1,38 @@
+{
+  "id": "rwkv7_adamw",
+  "name": "RWKV-7",
+  "family": "linear",
+  "tagline": "Vector-gated delta rule with in-context learning rates, shared first-layer value, and official-style auxiliary AdamW recipe.",
+  "description": "The WKV7 time mixing and ReLU² channel mixing of RWKV-7 \"Goose\": a per-head N×N state evolved by channel-wise decay, decoupled removal and replacement keys, a vector-valued in-context learning rate, a value residual against the first layer's value, a bonus term, and per-head readout normalization. Token shift precedes every projection. The recurrence runs in the official block-parallel (chunked) DPLR form (FLA fused chunk DPLR Triton kernel on CUDA; plain-torch chunk form for the CPU cost audit). To follow the official RWKV-7 optimization recipe without editing shared files, the method's own low-rank decay/iclr/value/gate matrices and bonus tensor train under the shell's sanctioned auxiliary AdamW group rather than Muon, native x0 scalars are frozen and replaced by an auxiliary-AdamW copy, and auxiliary gradients are clipped at 1.0 plugin-side (method id rwkv7_adamw).",
+  "paperTitle": "RWKV-7 \"Goose\" with Expressive Dynamic State Evolution",
+  "paperUrl": "https://arxiv.org/abs/2503.14456",
+  "mechanism": [
+    "S ← S diag(w) − (S κ̂) ⊗ (a ⊙ κ̂) + v ⊗ k̃, per-head N×N state",
+    "w = exp(−exp(−0.5)·sigmoid(tanh(x^w W_w1) W_w2 + λ_w)); token shift",
+    "a = sigmoid(x^a W_a1 W_a2 + λ_a); κ̂ = normalize(k⊙ξ); k̃ = k⊙(1+(a−1)⊙α)",
+    "value residual against the shared first-layer value; bonus (r·(ρ⊙k̃))v; per-head readout norm"
+  ],
+  "limitations": "Single seed 42. Validation BPB lands near the Dense baseline (0.6710 vs 0.6672 periodic) while CORE stays slightly below it (32.76 vs 33.10 ×100), highest among pure linear-attention methods and above every published looped method. The official per-parameter lr multipliers cannot be expressed inside the single shared auxiliary AdamW group, so every auxiliary parameter shares the protocol's auxiliary lr (adamw_lr·√2 ≈ 8.485e-4) — a documented adaptation. Because the protocol fixes global grad_clip at 0, auxiliary gradients are clipped plugin-side (per-parameter, per-microbatch autograd hooks, norm ≤ aux_grad_clip = 1.0; shell gradients remain unclipped), analogous to native Circle/LoopFormer per-group auxiliary clipping and counted by the cost audit in the backward phase. RWKV-7 has no Value Embedding interface, so the shell's value embeddings are dropped, and parameter-free RMSNorm replaces the paper's LayerNorm pre-norms and ln_out. An earlier default-Muon attempt without auxiliary AdamW/clipping suffered chronic gradient explosion and is excluded from the leaderboard.",
+  "diagram": "custom",
+  "architecture": {
+    "kind": "custom",
+    "nodes": [
+      "Token shift",
+      "WKV7 DPLR state",
+      "First-layer value",
+      "Head norm + bonus",
+      "Aux AdamW + clip"
+    ],
+    "loop": false
+  },
+  "blocks": 23,
+  "ffn": 6272,
+  "params": 792858719,
+  "flops": 4.674632,
+  "error": 0.04781,
+  "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/rwkv7_adamw/__init__.py",
+  "cohort": "reference-v1",
+  "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#linear-attention",
+  "costModel": "reference-aten-math-v2",
+  "order": 56
+}

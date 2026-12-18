@@ -1,0 +1,46 @@
+{
+  "formula": "moe-matmul-measured-attention-rule-v1",
+  "method": "mamba3_siso",
+  "track": "d768-240tpp",
+  "model_hash": "f39355a314ffcdb26d180c1aa77d918146818b525df150373eb0343671227d53",
+  "torch": "2.9.1",
+  "source": {
+    "files": {
+      "moe/model.py": "e5facb8a024ebac4d5b30bd320a0f381c76041589d1fe0e8e284def1ebb575c6",
+      "moe/optim.py": "ffe1e09b6a7f690b7058237e30774d2bcb0ede1c8a788a4deaf64537ce3515e7",
+      "moe/plugins.py": "4c39c26509a07cb866dd797ae483fb7a0554d7b08bb786416e0ae810d68eb2d5",
+      "moe/compute.py": "ae8c90faffcb5944a24d3bf9254b2770759e3261816d87f252880ece68d2d78c",
+      "moe/spec.py": "918161de04dd30cd62354ebdee12cabf2d54146075a8156e2873dd3c2c5f0f6c",
+      "moe/methods/mamba3_siso/__init__.py": "09e9d0cbfa4436c34a438467cd4f0a76c0f86ae91b9f646d777006c889bc8850",
+      "moe/methods/mamba3_siso/cpu_reference.py": "8666f464a7ba4b52eb535d10090e64289b6df3d910b4ec1799bc22c5b0695b67"
+    },
+    "sha256": "2649d40a4e824955f5fc710d37f30baa83a4a26d7a852efaf4d2b50a1a1d862d"
+  },
+  "flops_per_token": 934272000.0,
+  "matmul_per_token": 896514048.0,
+  "attention_per_token": 37757952.0,
+  "per_block": [
+    58576896.0,
+    58576896.0,
+    58576896.0,
+    40135680.0,
+    58576896.0,
+    58576896.0,
+    58576896.0,
+    40135680.0
+  ],
+  "training_flops": 1.3148442222133248e+19,
+  "parameters": {
+    "total": 1709064480,
+    "active": 222708000,
+    "embedding": 77070336,
+    "head": 77070336,
+    "active_non_embedding": 68567328,
+    "total_non_embedding": 1554923808
+  },
+  "anchor_flops_per_token": 936884736.0,
+  "relative_gap": -0.0027887486043960408,
+  "admitted": true,
+  "knob": "expert_width",
+  "created": "2026-12-08"
+}

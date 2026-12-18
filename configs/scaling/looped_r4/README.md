@@ -11,6 +11,24 @@ All six cells train a recurrent MoE from scratch under the 2K T3 protocol. Each 
 | l20-shell | 1280 | 4 | 3 | 4 | 4 | 11 | 36,348 | Prelude output |
 | l32-embed | 2048 | 4 | 6 | 4 | 4 | 14 | 10,545 | Original embedding |
 
+## Completed T3 results
+
+All six full-budget records are published under [`results/scaling/runs/`](../../../results/scaling/runs/). Each run completed its scheduled validation curve, independent final BPB pass and full 22-task CORE-22 evaluation under `nextt-scale-2k-v1` (seed 42, 1,048,576 input tokens per update, ~10²⁰ main-term training FLOPs). The four primary four-pass runs (`l16`, `l20`, `l28`, `l32`) populate the Looped T3 slots in the [observatory](https://interactive-active-ai.github.io/NextTransformer/#scaling), alongside the `l20-shell` and `l32-embed` controls; two-pass reference configs remain in [`configs/scaling/`](../) ([issue #99](https://github.com/Interactive-Active-AI/NextTransformer/issues/99)).
+
+| Cell | Stored params | Updates | Input tokens | Final val BPB ↓ | Final train BPB | Full CORE-22 ↑ | GPU hours | Record |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| l16 | 0.915B | 63,357 | 66.43B | 0.709902 | 0.711818 | 0.2588 | 409.7 | [`looped-r4-t3-l16.json`](../../../results/scaling/runs/looped-r4-t3-l16.json) |
+| l20 | 1.625B | 36,348 | 38.11B | 0.688591 | 0.690450 | 0.2833 | 325.5 | [`looped-r4-t3-l20.json`](../../../results/scaling/runs/looped-r4-t3-l20.json) |
+| l28 | 5.267B | 15,107 | 15.84B | 0.673338 | 0.675240 | 0.3114 | 134.4 | [`looped-r4-t3-l28.json`](../../../results/scaling/runs/looped-r4-t3-l28.json) |
+| l32 | 7.416B | 10,545 | 11.06B | 0.679604 | 0.681484 | 0.2896 | 251.4 | [`looped-r4-t3-l32.json`](../../../results/scaling/runs/looped-r4-t3-l32.json) |
+| l20-shell | 2.278B | 36,348 | 38.11B | 0.676803 | 0.678879 | 0.2970 | 158.6 | [`looped-r4-t3-l20-shell.json`](../../../results/scaling/runs/looped-r4-t3-l20-shell.json) |
+| l32-embed | 7.416B | 10,545 | 11.06B | 0.683554 | 0.685367 | 0.2787 | 259.2 | [`looped-r4-t3-l32-embed.json`](../../../results/scaling/runs/looped-r4-t3-l32-embed.json) |
+
+- **Primary sweep (`l16`, `l20`, `l28`, `l32`)**: `l28` achieves the lowest final validation BPB (`0.673338`) and highest full CORE-22 (`0.3114`).
+- **Input-source control (`l32` vs `l32-embed`)**: feeding prelude output into each core pass improves final validation BPB by `-0.003949` (`0.679604` vs `0.683554`) and full CORE-22 by `+0.0109` (`0.2896` vs `0.2787`) at matched capacity, updates and seed.
+- **Depth-allocation control (`l20-shell` vs `l20`)**: moving from `2+4×4+2` (`8` stored blocks, `1.625B` total parameters) to `4+3×4+4` (`11` stored blocks, `2.278B` total parameters) at the same `20` executed layers and `36,348` updates improves final validation BPB by `-0.011788` (`0.676803` vs `0.688591`) and full CORE-22 by `+0.0137` (`0.2970` vs `0.2833`), reflecting the larger resident parameter capacity.
+- **Execution provenance**: `l16`, `l20`, `l32` and `l32-embed` ran with attention-only recomputation (`source.sha256` `1166506f`), while `l20-shell` and `l28` ran with no activation recomputation and larger microbatch (`source.sha256` `3f8576f2`) under identical configurations (`configSha256` unchanged), which accounts for their lower GPU hours. All six runs used a single 8-GPU node with `EP=8`.
+
 ## Architecture and comparisons
 
 For the primary cells, reserve an equal number of untied layers for the prelude and coda, close to one eighth of logical depth each, subject to a whole number of four-pass core layers. The prelude forms a contextual representation and includes the dense first FFN. Each core pass reuses full Transformer blocks including their attention, router and experts. The untied coda transforms the final recurrent state for prediction. The second through fourth passes backpropagate through the earlier passes. There is no token dropping or truncated backward pass. The exact ratios and four passes are hypotheses for this budget.

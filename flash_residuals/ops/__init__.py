@@ -1,0 +1,107 @@
+"""Functional residual operators across all supported families."""
+
+from .attnres import depth_attention, depth_attention_ref
+from .base import (
+    add_mix_norm,
+    add_mix_norm_ref,
+    add_norm,
+    add_norm_ref,
+    mix_norm,
+    mix_norm_ref,
+    residual_mix,
+    residual_mix_ref,
+    value_residual,
+    value_residual_ref,
+)
+from .butterfly_res import (
+    butterfly_read_reduce,
+    butterfly_read_stats,
+    butterfly_so8,
+    butterfly_write,
+    butterfly_write_stats,
+    can_use_butterfly_triton,
+)
+from .common import rms_norm, rms_norm_ref
+from .hc import hc_read, hc_read_ref, hc_write, hc_write_ref
+from .ihc import ihc_read, ihc_write
+from .mhc import (
+    mhc_maps,
+    mhc_maps_ref,
+    mhc_read,
+    mhc_read_ref,
+    mhc_write,
+    mhc_write_ref,
+    sinkhorn_knopp,
+    sinkhorn_knopp_ref,
+)
+from .more import more_group_offsets, more_group_read, more_group_write
+from .msar import (
+    completed_read,
+    completed_read_ref,
+    completed_values,
+    completed_values_ref,
+    merge_partial,
+    source_key,
+    temporal,
+    temporal_ref,
+)
+from .simplehc import (
+    simplehc_group_gates,
+    simplehc_group_read_base,
+    simplehc_group_sizes,
+    simplehc_group_write,
+    simplehc_sublayer_input,
+)
+
+__all__ = [
+    "add_mix_norm",
+    "add_mix_norm_ref",
+    "add_norm",
+    "add_norm_ref",
+    "butterfly_read_reduce",
+    "butterfly_read_stats",
+    "butterfly_so8",
+    "butterfly_write",
+    "butterfly_write_stats",
+    "can_use_butterfly_triton",
+    "completed_read",
+    "completed_read_ref",
+    "completed_values",
+    "completed_values_ref",
+    "depth_attention",
+    "depth_attention_ref",
+    "hc_read",
+    "hc_read_ref",
+    "hc_write",
+    "hc_write_ref",
+    "ihc_read",
+    "ihc_write",
+    "merge_partial",
+    "mhc_maps",
+    "mhc_maps_ref",
+    "mhc_read",
+    "mhc_read_ref",
+    "mhc_write",
+    "mhc_write_ref",
+    "mix_norm",
+    "mix_norm_ref",
+    "more_group_offsets",
+    "more_group_read",
+    "more_group_write",
+    "residual_mix",
+    "residual_mix_ref",
+    "rms_norm",
+    "rms_norm_ref",
+    "simplehc_group_gates",
+    "simplehc_group_read_base",
+    "simplehc_group_sizes",
+    "simplehc_group_write",
+    "simplehc_sublayer_input",
+    "sinkhorn_knopp",
+    "sinkhorn_knopp_ref",
+    "source_key",
+    "temporal",
+    "temporal_ref",
+    "value_residual",
+    "value_residual_ref",
+]

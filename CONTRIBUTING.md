@@ -39,9 +39,10 @@ uv run python -m nexttransformer.checks.changes --base origin/main   # what your
 uv run python -m pytest -q -n auto                                   # the same fast suite CI runs
 ```
 
-CI runs the same commands. Results-only and documentation-only pull requests skip the test suite. Slow tests
-(full-size cost-audit reproductions and multi-rank layouts) run with `pytest -m slow`; maintainers trigger them in
-CI when a change needs them.
+On pull requests and pushes to `main`, CI selects fast tests and site checks from the changed files.
+To run the slow suite (`pytest -m slow`), start **Full tests** in Actions or add the `full-ci` label to a
+pull request. Adding the label also checks every method against the base branch bit for bit. To test a later
+revision of the pull request, remove and reapply the label.
 
 ## Rules that keep comparisons fair
 

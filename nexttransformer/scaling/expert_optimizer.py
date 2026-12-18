@@ -131,8 +131,28 @@ class ExpertOptimizer(ExperimentOptimizer):
     """
 
     def __init__(self, groups, replica_group=None):
-        super().__init__(groups)
         self.replica_group = replica_group
+        super().__init__(groups)
+
+    def _sharding_layout(self, world_size=None):
+        layout = super()._sharding_layout(world_size)
+        if self.replica_group is not None:
+            layout = dict(
+                layout,
+                expert_replicas=dist.get_world_size(self.replica_group),
+                expert_owner=dist.get_rank(self.replica_group),
+            )
+        return layout
+
+    def _expected_muon_shapes(self, group, layout):
+        if not group.get("expert"):
+            return super()._expected_muon_shapes(group, layout)
+        params = group["params"]
+        local, m, n = params[0].shape
+        total = local * len(params)
+        replicas = dist.get_world_size(self.replica_group) if self.replica_group is not None else 1
+        chunk = -(-total // replicas)
+        return (chunk, m, n), ((chunk, m, 1) if m >= n else (chunk, 1, n))
 
     @torch.no_grad()
     def step(self):

@@ -18,6 +18,7 @@ export default defineConfig({
       description: 'An open framework and fair benchmark for next-generation Transformer architectures.',
       logo: { src: './src/assets/logo.svg' },
       favicon: '/favicon.svg',
+      routeMiddleware: './src/social-preview.ts',
       social: [
         { icon: 'github', label: 'GitHub', href: REPO },
       ],
@@ -32,8 +33,8 @@ export default defineConfig({
         { label: 'Observatory ↗', translations: { 'zh-CN': '观测站 ↗' }, link: observatory, attrs: { target: '_self' } },
         { label: 'Research blog ↗', translations: { 'zh-CN': '研究博客 ↗' }, link: 'https://interactive-active-ai.github.io/NextT-Blogs/' },
         group('Start here', '开始', [
-          'getting-started/installation', 'getting-started/quick-start', 'getting-started/data',
-          'getting-started/models', 'getting-started/repository',
+          'getting-started/library', 'getting-started/installation', 'getting-started/quick-start',
+          'getting-started/data', 'getting-started/models', 'getting-started/repository',
         ]),
         group('Protocol', '协议', [
           'protocol/overview', 'protocol/data-and-evaluation', 'protocol/model-shell', 'protocol/training',

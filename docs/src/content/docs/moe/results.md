@@ -1,5 +1,6 @@
 ---
 title: MoE results
+description: Explore MoE rankings, learning curves, task scores and model configurations by training budget.
 ---
 
 Choose Dense or MoE in the observatory’s Leaderboard, Results and Model atlas. The main MoE comparison ranks each 240 TPP budget independently.

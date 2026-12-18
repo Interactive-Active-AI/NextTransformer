@@ -1,0 +1,9 @@
+{
+ "name": "mqa",
+ "family": "others",
+ "title": "Multi-Query Attention · MQA",
+ "paper": {"title": "Fast Transformer Decoding: One Write-Head is All You Need", "url": "https://arxiv.org/abs/1911.02150"},
+ "options": {"kv_heads": 1},
+ "debug_options": {"kv_heads": 1},
+ "shell": {"layers": 27, "mlp_width": 6016, "window_pattern": "L"}
+}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {LEVELS,arenaOnlyRuns,arenaRows,coreOnly,listed,originOf,provenance,researcherName,researchers} from '../app/lib/arena.ts';
+import {ARENA_POST_URL,ARENA_TRACE_URL,BLOG_URL,arenaPublication} from '../app/lib/links.ts';
 import {fullDenseBaseline} from '../app/lib/baseline.ts';
 import {FINAL_STEP,leaderboardEntries,preferredRuns} from '../app/lib/leaderboard.ts';
 import {arena,methods,runs} from './results.mjs';
@@ -19,6 +20,20 @@ test('every published card names a model card and its runs, with a known involve
   assert.ok(['arena-v1','arena-v2'].includes(card.arenaProtocol),card.id);
   if(card.status==='arena-only')assert.equal(card.arenaProtocol,'arena-v2',card.id);
  }
+});
+
+test('each published research trace opens the matching session, without assigning new entries a replay',()=>{
+ const cards=arena();
+ const sessions=[['hydra','opus'],['ngram-canon-attnres','fable'],['canon-depth-lab','gpt6']];
+ for(const [id,session] of sessions){
+  const entry=cards.find(c=>c.id===id);
+  assert.equal(entry.arenaProtocol,'arena-v2');
+  assert.deepEqual(arenaPublication(entry.id),{post:ARENA_POST_URL,trace:ARENA_TRACE_URL+'?session='+session});
+ }
+ const post=BLOG_URL+'attnres-canon/';
+ assert.deepEqual(arenaPublication('attnres-canon'),{post,trace:post+'trace/'});
+ assert.equal(arenaPublication('circle-loop'),undefined);
+ assert.equal(arenaPublication('future-entry'),undefined);
 });
 
 test('Circle Loop is the legacy L3 example and keeps its measured leaderboard place',()=>{

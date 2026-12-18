@@ -43,10 +43,10 @@ def attention_edges(length, left):
     return width * (width + 1) // 2 + (length - width) * width
 
 
-def attention_flops(config):
+def attention_flops(config, layers=None):
     """Training FLOPs per token of the softmax-attention kernels (QK^T and AV, forward + backward)."""
     S = config.sequence_len
-    edges = sum(attention_edges(S, config.window(i)) for i in range(config.layers))
+    edges = sum(attention_edges(S, config.window(i)) for i in (range(config.layers) if layers is None else layers))
     return 3 * 4 * config.heads * config.head_dim * edges / S
 
 
@@ -73,14 +73,17 @@ def charged_attention():
     """Replace softmax attention by a zero-matmul stand-in that keeps every input in the autograd graph."""
     original = model_lib.attention
 
+    calls = []
+
     def stand_in(q, k, v, mask):
+        calls.append(None)
         groups = q.size(2) // k.size(2)
         k, v = (t.repeat_interleave(groups, dim=2) for t in (k, v))
         return v + 0 * (q + k)
 
     model_lib.attention = stand_in
     try:
-        yield
+        yield calls
     finally:
         model_lib.attention = original
 
@@ -102,7 +105,8 @@ def measure(config, tokens=256, seed=0):
     rows = max(rows, config.qb_group_rows)        # the router balances whole groups of rows
     tokens = rows * length
     per_block = []
-    with charged_attention():
+    softmax_layers = None
+    with charged_attention() as calls:
         if hooks.model is not None:
             lm = model_lib.build_model(config, "cpu").train()
             idx = torch.randint(0, config.vocab_size, (rows, length))
@@ -111,7 +115,9 @@ def measure(config, tokens=256, seed=0):
         else:
             cos_sin = model_lib.rotary(config, length, "cpu")
             masks = model_lib.Masks(torch.zeros(rows, length, dtype=torch.long), config)
+            softmax_layers = []
             for layer in range(config.layers):
+                calls.clear()
                 block = model_lib.Block(config, layer, hooks)
                 if hooks.block:
                     block = hooks.block(block, config, layer)
@@ -119,6 +125,7 @@ def measure(config, tokens=256, seed=0):
                 block.train()
                 x = torch.randn(rows, length, config.width, requires_grad=True)
                 per_block.append(_count(lambda: block(x, cos_sin, masks).float().square().mean().backward()) / tokens)
+                softmax_layers.extend([layer] * len(calls))
                 del block
             ends = torch.nn.ModuleDict(dict(embed_gated=model_lib.GatedNorm(config.width, config.gated_norm_rank),
                                             final_gated=model_lib.GatedNorm(config.width, config.gated_norm_rank),
@@ -128,7 +135,7 @@ def measure(config, tokens=256, seed=0):
             outer = _count(lambda: ends.head(ends.final_gated(ends.embed_gated(h))).square().mean().backward()) / tokens
             matmul = (sum(per_block) + outer) * tokens
     matmul_per_token = matmul / tokens
-    attention = attention_flops(config)
+    attention = attention_flops(config, softmax_layers)
     return dict(matmul_per_token=matmul_per_token, attention_per_token=attention,
                 flops_per_token=matmul_per_token + attention, per_block=per_block, tokens_measured=tokens)
 

@@ -66,9 +66,14 @@ or longer budgets enter as new tracks, each with its own fingerprint.
 - **Audits:** independent run-directory audits for the looped and sparse runs; pilot and resume acceptance evidence
   for the published hybrids.
 
+## Architecture and model releases
+
+The [PyPI package](../getting-started/library/) supports PyTorch and Transformers.
+The [method catalog](https://huggingface.co/spaces/NextTransformer/Methods) updates after each verified release.
+The [Hub model list](https://huggingface.co/NextTransformer/models) tracks available weights and tokenizers separately.
+
 ## Planned
 
-- **Checkpoints and the tokenizer on the Hugging Face Hub.**
 - Port the Others implementation (MQA, GQA, MLA) into the current code.
 
 Have an idea or want to help? Open a [discussion](https://github.com/Interactive-Active-AI/NextTransformer/discussions).

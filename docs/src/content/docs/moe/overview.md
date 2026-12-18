@@ -16,13 +16,15 @@ schedule, quantile-balanced routing, context, batch and updates.
 
 The [240 TPP comparison](../protocol/#240-tpp-comparison) runs these backbones for longer. Both the d768
 track (14,073,462,784 input tokens) and the d1024 track (34,064,564,224 input tokens) admit baseline, HC, mHC,
-SimpleHC and iHC, keeping the global batch of their May reference tracks.
+SimpleHC, iHC and MoRE, keeping the global batch of their May reference tracks.
 
 - **Data.** Dolma 3 HQ (300B tokens, shuffled and cleaned), tokenized with the dolma2 tokenizer. Shards are read in a
   fixed order.
-- **Score.** **MoE-CORE** is the mean centered accuracy over 14 published tasks:
-  - 10 short: ARC-E/C, HellaSwag, PIQA, WinoGrande, CSQA, OBQA, LAMBADA, SQuAD, TriviaQA, in DCLM formats.
-  - 4 long: RULER S-NIAH-1 at 2,048 and 4,096 tokens, FDA, SWDE, in lm-evaluation-harness formats.
+- **Score.** **MoE-CORE** is a precision-weighted centered accuracy benchmark over 11 final tasks across four capability clusters (priors `0.25 / 0.35 / 0.30 / 0.10` dampened by $\mathrm{SE}_d^{-1/2}$ to effective weights `21.1% / 42.7% / 31.1% / 5.1%`, plus a 6-task scheduled subset during training and four unscored probes):
+  - STEM (21.1%): MMLU-STEM (18 subjects, 5-shot cloze), ARC-E, ARC-C, SciQ.
+  - Knowledge (42.7%): TriviaQA, MMLU-NonSTEM (39 subjects, 5-shot cloze), Jeopardy.
+  - General (31.1%): HellaSwag, LAMBADA, PIQA.
+  - Long-context (5.1%): SWDE (structured HTML extraction).
 - **Throughput.** `moe.throughput` measures every method back to back with the baseline on the same node. The
   relative throughput is published with the result.
 - **Compute.** Matmul FLOPs are measured block by block, and attention edges are charged by rule. A method is admitted

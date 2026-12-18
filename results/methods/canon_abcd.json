@@ -1,0 +1,35 @@
+{
+ "id": "canon_abcd",
+ "name": "Standalone Canon layers A–D",
+ "family": "others",
+ "tagline": "Full-attention Dense with four-tap causal convolutions at all four Canon sites.",
+ "description": "The dense_full shell with bias-free, zero-initialized causal depthwise convolutions at the four Canon positions. A and C filter the attention and FFN branch inputs before RMSNorm. B filters q, k and v after projection and before value embeddings, rotary embedding and QK-norm. D filters the FFN hidden activations before squared ReLU. The four placements and kernel size match AttnRes-Canon. The 138 convolutions add 1,271,808 parameters to Dense.",
+ "paperTitle": "Physics of Language Models: Part 4.1, Architecture Design and the Magic of Canon Layers",
+ "paperUrl": "https://arxiv.org/abs/2512.17351",
+ "mechanism": [
+  "Dense shell with full causal attention, value embeddings, learned residual and x0 coefficients, and backout",
+  "Canon A/C on the sublayer branch inputs, B on the projected q/k/v, and D on the FFN hidden activations",
+  "Four-tap causal depthwise filters with residual skips and zero weights at initialization"
+ ],
+ "limitations": "The formal result uses one seed and a single configuration. Historical Dense and AttnRes-Canon CORE results truncate prompts to 2,048 tokens. The Canon result evaluates complete prompts. The convolution layers use eager PyTorch kernels.",
+ "diagram": "custom",
+ "architecture": {
+  "kind": "custom",
+  "nodes": [
+   "Dense residual stream",
+   "Canon A → Attention with Canon B",
+   "Canon C → FFN with Canon D"
+  ],
+  "loop": false
+ },
+ "blocks": 23,
+ "ffn": 6144,
+ "params": 1357082376,
+ "flops": 4.682928,
+ "error": 0.225369,
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/canon_abcd/__init__.py",
+ "cohort": "reference-v1",
+ "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#full-attention-dense-and-residual-family",
+ "costModel": "reference-aten-math-v2",
+ "order": 56
+}

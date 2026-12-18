@@ -13,6 +13,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | looped | `deeploop` | 12 | 6,144 | 742,392,722 | 4.660529 | -0.254% | joint |
 | looped | `fixed_recursive` | 15 | 6,144 | 927,990,968 | 4.663054 | -0.200% | joint |
 | looped | `huginn` | 14 | 6,528 | 870,581,286 | 4.649327 | -0.494% | joint |
+| looped | `hyperloop` | 16 | 6,144 | 956,528,359 | 4.665965 | -0.138% | joint |
 | looped | `ouro` | 9 | 6,144 | 607,127,805 | 4.658210 | -0.304% | joint, gate_only |
 | looped | `parcae` | 16 | 7,168 | 1,011,355,834 | 4.632755 | -0.848% | joint |
 | looped | `ut_act` | 12 | 6,144 | 742,394,259 | 4.660085 | -0.264% | joint |
@@ -27,9 +28,12 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | linear | `gdn` | 23 | 6,144 | 1,411,349,680 | 4.687197 | +0.317% | joint |
 | linear | `gla` | 23 | 6,144 | 1,411,207,816 | 4.642048 | -0.650% | joint |
 | linear | `kda` | 23 | 6,144 | 1,412,126,344 | 4.692443 | +0.429% | joint |
+| linear | `lightning` | 23 | 6,144 | 1,410,074,376 | 4.648153 | -0.519% | joint |
 | linear | `retnet` | 23 | 6,144 | 1,410,077,320 | 4.630060 | -0.906% | joint |
+| linear | `rwkv7_adamw` | 23 | 6,272 | 792,858,719 | 4.674632 | +0.048% | joint |
 | residual | `attnres` | 23 | 6,144 | 1,355,882,760 | 4.679857 | +0.160% | joint |
 | residual | `attnres_full_canon_abcd` | 23 | 6,144 | 1,357,154,568 | 4.695110 | +0.486% | joint |
+| residual | `butterfly_res` | 23 | 6,016 | 1,354,727,688 | 4.713380 | +0.877% | joint |
 | residual | `hc` | 23 | 6,144 | 1,356,235,700 | 4.698483 | +0.558% | joint |
 | residual | `mhc` | 23 | 6,016 | 1,353,550,818 | 4.674363 | +0.042% | joint |
 | residual | `msar` | 23 | 6,144 | 1,358,888,937 | 4.716253 | +0.939% | joint |
@@ -42,14 +46,17 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | hybrid | `kda_hybrid` | 24 | 6,016 | 793,542,986 | 4.692309 | +0.426% | joint |
 | hybrid | `moba_hybrid` | 25 | 6,016 | 1,452,935,068 | 4.659989 | -0.266% | joint |
 | hybrid | `qsa_hybrid` | 24 | 5,760 | 1,405,174,202 | 4.691637 | +0.412% | burnin, joint |
+| others | `canon_abcd` | 23 | 6,144 | 1,357,082,376 | 4.682928 | +0.225% | joint |
 | others | `canon_depth_lab` | 23 | 6,144 | 1,357,578,504 | 4.697832 | +0.544% | joint |
 | others | `dense` (SSSL) | 24 | 6,144 | 1,384,122,122 | 4.672398 | +0.000% | joint |
 | others | `gated_attention` | 21 | 6,272 | 1,306,658,420 | 4.641914 | -0.652% | joint |
 | others | `gated_attention_headwise` | 23 | 6,144 | 1,356,234,504 | 4.677384 | +0.107% | joint |
+| others | `gqa` | 26 | 6,144 | 744,751,182 | 4.686943 | +0.311% | joint |
 | others | `hydra` | 27 | 4,608 | 1,780,828,720 | 4.702309 | +0.640% | joint |
 | others | `inkling_rel` | 22 | 6,272 | 1,293,026,934 | 4.629593 | -0.916% | joint |
 | others | `mla_nope_qknorm` | 26 | 6,144 | 744,751,182 | 4.685569 | +0.282% | joint |
 | others | `mla_qknorm` | 26 | 6,144 | 742,195,278 | 4.670459 | -0.042% | joint |
+| others | `mqa` | 27 | 6,016 | 737,673,296 | 4.663762 | -0.185% | joint |
 | others | `sconv_dynamic_out` | 23 | 6,144 | 1,359,767,304 | 4.700459 | +0.601% | joint |
 | others | `sconv_out` | 23 | 6,144 | 1,356,375,816 | 4.678336 | +0.127% | joint |
 | others | `xsa` | 23 | 6,144 | 1,355,810,568 | 4.675545 | +0.067% | joint |

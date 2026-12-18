@@ -1,6 +1,6 @@
 ---
 title: NextTransformer
-description: 面向下一代 Transformer 架构的开源框架与公平基准。
+description: 安装 NextTransformer，训练 Dense 和 MoE 模型，复现已发布的基准测试结果。
 template: splash
 hero:
   tagline: 在同一份明确的协议下训练前沿 Transformer 架构、公平地比较它们，并让 AI agent 研究出下一个。
@@ -49,6 +49,7 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 ## 从这里开始
 
 <CardGrid>
+  <LinkCard title="Dense 与 MoE 架构库" description="用 PyTorch 和 Hugging Face Transformers 构建模型、核对输出，并用 Trainer 训练一步。" href="getting-started/library/" />
   <LinkCard title="快速开始" description="安装、准备数据，并在单机或多机上训练。" href="getting-started/quick-start/" />
   <LinkCard title="协议" description="什么是固定的、什么是对齐的，以及运行如何被审计。" href="protocol/overview/" />
   <LinkCard title="添加方法" description="编写插件、完成校准并获得准入。" href="guides/plugins/" />

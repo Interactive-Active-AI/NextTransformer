@@ -3,7 +3,7 @@ title: 模型 API
 description: 在 Python 中构建、加载、评测任意已注册的方法并采样。
 ---
 
-所有内置方法和插件都通过同一个接口构建。
+本页介绍研究仓库中的 Dense 模型 API 和检查点加载方式。通过 pip 安装的用户请参阅 [Dense 与 MoE 架构库](../library/)，了解 `nexttransformer.library` 和 Transformers 接口。
 
 ```python
 from nexttransformer.models import build_model, load_model, METHODS, FAMILY

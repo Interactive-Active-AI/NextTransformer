@@ -41,7 +41,7 @@ def test_temporal_training_kernel(length, width):
 
 @pytest.mark.parametrize("queries,depth,width", [(1, 1, 48), (5, 3, 96), (6, 8, 1536)])
 def test_completed_value_training_kernel(queries, depth, width):
-    from nexttransformer.methods.msar.kernels import completed_values
+    from flash_residuals.ops.msar import completed_values
     torch.manual_seed(51)
     sources = [torch.randn(2, 7, 4, width, device="cuda", dtype=torch.bfloat16,
                            requires_grad=True) for _ in range(depth)]

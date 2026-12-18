@@ -62,6 +62,7 @@ from nexttransformer.scaling.expert_checkpoint import consolidated_state, load_e
 from nexttransformer.scaling.expert_cost import ROWS, main_term_formula, stages
 from nexttransformer.scaling.expert_model import (MANIFEST, ExpertArchitecture, build_expert_model, load_architecture,
                                                   parameter_counts)
+from nexttransformer.scaling.moe_recipe import manifest_for_cell
 from nexttransformer.scaling.expert_optimizer import (EXPERT_BANKS, build_optimizer, logical_parameters,
                                                       muon_weight_decay, synchronize_gradients)
 from nexttransformer.scaling.train import (NONFINITE_EXIT, archive_records, check_nodes, data_identity, peak_flops,
@@ -89,7 +90,7 @@ def config_hash(arch, train):
 
 
 def is_manifest_cell(cell):
-    return any(c['id'] == cell for c in json.loads(MANIFEST.read_text())['cells'])
+    return any(c['id'] == cell for c in json.loads(manifest_for_cell(cell).read_text())['cells'])
 
 
 def check_cell(arch, train, proof_path):

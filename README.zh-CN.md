@@ -35,6 +35,10 @@ AI agent 也可以在完全相同的规则下研究新架构。
 
 ## 新闻
 
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-17** · **容量守恒与训前预检协议**正式上线，覆盖 Dense（[`dense-conservation-v1`](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/protocol/admission/)）与 MoE（[`moe-conservation-v1`](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/protocol/)）双赛道：Dense 限制查表参数上限 704.6M、计算参数密度下限 ρ_compute ≥ 3.0 FLOPs/param/token 及持久训练状态 ≤ 32 GiB；MoE 严格禁用 value embedding 与任何额外查表，并约束总参数量 ≤ 1.50×、训练状态 ≤ 1.60× 基线；可通过 `python -m nexttransformer.checks.preflight` 及 `--formal` 在正式开训前数秒内自动完成合规校验。两项规则生效前超出 Dense 查表上限的 Arena 条目（**Hydra** 与 **N-gram AttnRes-Canon**）已退回至[竞技场](https://interactive-active-ai.github.io/NextTransformer/#arena)单独展示，不再出现在主模型排行榜与图谱中。
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-15** · **[NextTransformer 0.2.0](#dense-与-moe-的统一架构接口)** 已在 [PyPI](https://pypi.org/project/nexttransformer/0.2.0/) 发布。[65 个 Dense 和 MoE 方法](https://huggingface.co/spaces/NextTransformer/Methods)均可通过 PyTorch 和 Hugging Face Transformers 调用。
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-14** · **[MoRE](moe/methods/more/)**（多通道残差丰富化）上线 [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) 与 [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) 两档 MoE 榜单，配套研究笔记 [On the Design of Enriching Residuals](https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/)。由 [@Selen-Suyue](https://github.com/Selen-Suyue) 和 [@Enderfga](https://github.com/Enderfga) 共同提交。
+- <img src="https://img.shields.io/badge/BLOG-F6D7AB?style=flat-square" alt="博客" height="18"> **2026-12-09** · 博客新文章：[走进 Arena v2](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/zh/) 介绍 Arena v2 的设计、首批三个全自主会话的结果，以及它们暴露出的四个基准问题和 Arena v3 的改进方向。文章附带三个会话的[研究轨迹](https://interactive-active-ai.github.io/NextT-Blogs/arena-v2/zh/trace/)。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-02** · [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) 补齐 **mHC、SimpleHC、HC**。两档 MoE 的五种基线均已发布正式结果与审计。本次结果由 [@Selen-Suyue](https://github.com/Selen-Suyue) 和 [@Enderfga](https://github.com/Enderfga) 共同提交。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-11-26** · **240 TPP MoE 残差系列结果上线**：小档位 [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) 全部 5 臂（Baseline、HC、mHC、SimpleHC、iHC）与大档位 [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) 首期 2 臂（Baseline、iHC）已发布至观测站榜单。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-11-23** · **[MoE 赛道](#moe-赛道)**开放：两个 Marin 口径的骨干网络、[240 TPP 对照](moe/PROTOCOL.md#240-tpp-comparison)（14.07B 与 34.06B tokens）、MoE-CORE 评测和统一的吞吐基准。[查看 MoE 协议](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/protocol/)。
@@ -64,13 +68,101 @@ AI agent 也可以在完全相同的规则下研究新架构。
 
 ## 结果
 
+### Dense
+
 <!-- generated:leaderboard -->
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard"><img src=".github/assets/readme/results-zh.svg" alt="全部 48 个运行在第 46,875 次更新时的 CORE，与 Dense Baseline 对比" width="100%"></a>
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard"><img src=".github/assets/readme/results-zh.svg" alt="全部 52 个运行在第 46,875 次更新时的 CORE，与 Dense Baseline 对比" width="100%"></a>
 
 [完整排行榜](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/leaderboard/) · [训练回放](https://interactive-active-ai.github.io/NextTransformer/#leaderboard)
 <!-- /generated:leaderboard -->
 
+### MoE（240 TPP）
+
+<!-- generated:moe-leaderboard -->
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp"><img src=".github/assets/readme/results-moe-d768-240tpp-zh.svg" alt="全部 13 个运行在 d768（240 TPP，53,686 步）时的 MoE-CORE，与 MoE Baseline 对比" width="100%"></a>
+
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp"><img src=".github/assets/readme/results-moe-d1024-240tpp-zh.svg" alt="全部 6 个运行在 d1024（240 TPP，64,973 步）时的 MoE-CORE，与 MoE Baseline 对比" width="100%"></a>
+
+[d768 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) · [d1024 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) · [MoE 结果](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/results/) · [MoE 协议](#moe-赛道)
+<!-- /generated:moe-leaderboard -->
+
+<a name="pypi-与-hugging-face"></a>
+
+## Dense 与 MoE 的统一架构接口
+
+[PyPI 上的 NextTransformer 0.2.0](https://pypi.org/project/nexttransformer/0.2.0/) 提供 **65 个方法**（52 个 Dense、13 个 MoE）。**PyTorch** 和 **Hugging Face Transformers** 共用同一套方法名。下面的示例在 CPU 上随机初始化小模型，无需克隆仓库或下载权重。NextTransformer 已[注册为 Hugging Face Hub 第三方模型库](https://github.com/huggingface/huggingface.js/pull/3066)。
+
+| 在独立的 Python 3.10–3.13 环境中安装 | 用途 |
+| --- | --- |
+| `pip install nexttransformer` | 构建 [PyTorch 模型](nexttransformer/library/README.md)，或在自己的模型中复用 [HC、mHC、AttnRes 和因果自注意力](nexttransformer/layers/README.md) |
+| `pip install 'nexttransformer[transformers]'` | 通过 [Transformers 的 AutoClass](nexttransformer/hf/README.md) 构建模型，用 `Trainer` 在单个设备上从头训练 |
+| `pip install 'nexttransformer[hf]'` | 在 Python 中用 `nt.list_models(source="hub")` 查询 [Hugging Face Hub 方法目录](https://huggingface.co/spaces/NextTransformer/Methods) |
+
+### PyTorch
+
+先跑 Dense 版和 MoE 版 mHC，再切换到 MoRE。三个模型使用相同的输入、词表大小和随机种子。用 PyTorch 接口时，将目标序列向前移一位，让每个输入预测下一个 token。
+
+```python
+import torch
+from nexttransformer import library as nt
+
+ids = torch.arange(1, 9).unsqueeze(0)
+for method in ("dense/mhc", "moe/mhc", "moe/more"):
+    model = nt.create_model(method, vocab_size=1024, seed=42)
+    loss = model(ids[:, :-1], targets=ids[:, 1:])
+    loss.backward()
+    print(method, loss.item())
+```
+
+这段代码检查随机初始化模型的前向和反向传播。训练后的表现见[排行榜](#结果)。
+
+Dense 的 `tiny` 预设和自定义尺寸默认关闭标准值嵌入（VE）。传入 `value_embeddings="native"` 可沿用该方法原有的 VE 策略。参考配置保留原实验的设置。
+
+### Hugging Face Transformers
+
+导入 `nexttransformer.hf` 时，NextTransformer 会在当前 Python 进程中注册适配器。用同一个 MoRE 配置训练时，直接传入**未移位的标签**，`AutoModelForCausalLM` 会在内部对齐输入和下一个 token。
+
+```python
+import torch
+from nexttransformer.hf import NextTransformerConfig
+from transformers import AutoModelForCausalLM
+
+ids = torch.arange(1, 9).unsqueeze(0)
+config = NextTransformerConfig.from_method("moe/more", vocab_size=1024, seed=42)
+model = AutoModelForCausalLM.from_config(config)
+output = model(input_ids=ids, labels=ids)
+output.loss.backward()
+print(output.logits.shape)  # torch.Size([1, 8, 1024])
+```
+
+提取隐藏状态可以用 `AutoModel`。用 [`Trainer` 训练](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/#用-trainer-训练一步)时，传入 `NextTransformerCallback()`，使 Dense 的训练阶段和 MoE 的路由更新与优化器步数保持同步。
+
+<details>
+<summary><b>无需分配权重内存，查看两个 MoRE 参考配置的总参数量</b></summary>
+
+```python
+from nexttransformer import library as nt
+
+for track in ("d768-240tpp", "d1024-240tpp"):
+    config = nt.reference_config("moe/more", track=track)
+    model = nt.create_model(config, device="meta")
+    print(track, f"{sum(p.numel() for p in model.parameters()):,}")
+```
+
+```text
+d768-240tpp 1,997,701,062
+d1024-240tpp 4,709,672,526
+```
+
+这里统计的是包含**全部专家**的总参数量。[MoE 协议](moe/PROTOCOL.md#240-tpp-comparison)按相应宽度下基线模型的激活参数量确定训练的 token 预算，计算预算时排除词嵌入和输出头。保存 `config.to_dict()` 和 `config.fingerprint` 可以记录这次使用的架构和初始化设置。
+
+</details>
+
+[验证两个接口的 logits 是否一致](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/#对比两个接口的-logits) · [浏览全部方法](https://huggingface.co/spaces/NextTransformer/Methods) · [安装和升级](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/)
+
 ## 快速开始
+
+以下步骤使用仓库中的参考配置进行 GPU 训练。在 CPU 上试用架构可直接跳到 [Dense 与 MoE 的统一架构接口](#dense-与-moe-的统一架构接口)。
 
 **1. 安装**（Linux、NVIDIA GPU、[uv](https://docs.astral.sh/uv/)）：
 
@@ -128,12 +220,12 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 | 模型族 | 模型 |
 |---|---|
 | <img src="https://img.shields.io/badge/Baseline-7A8288?style=flat-square" alt="基线"> | Dense Baseline |
-| <img src="https://img.shields.io/badge/Residual-33456E?style=flat-square" alt="残差"> | Standard Residual · AttnRes · HC · mHC · MSAR · AttnRes-Canon · SimpleHC |
-| <img src="https://img.shields.io/badge/Looped-8B5CF6?style=flat-square" alt="循环"> | UT-ACT · Fixed Recursive · Huginn · Ouro · DeepLoop · Parcae · MoR · LoopFormer · Circle Loop |
+| <img src="https://img.shields.io/badge/Residual-33456E?style=flat-square" alt="残差"> | Standard Residual · AttnRes · HC · mHC · MSAR · AttnRes-Canon · SimpleHC · ButterflyRes |
+| <img src="https://img.shields.io/badge/Looped-8B5CF6?style=flat-square" alt="循环"> | UT-ACT · Fixed Recursive · Huginn · Ouro · DeepLoop · Parcae · MoR · LoopFormer · Circle Loop · Hyperloop |
 | <img src="https://img.shields.io/badge/Sparse-E5607E?style=flat-square" alt="稀疏"> | DSA · QSA · NSA · SeerAttention-style · MoBA |
-| <img src="https://img.shields.io/badge/Linear-3F7FD9?style=flat-square" alt="线性"> | DeltaNet · GSA + QK-norm · GLA · KDA · RetNet · ELU-Norm · GDN |
+| <img src="https://img.shields.io/badge/Linear-3F7FD9?style=flat-square" alt="线性"> | DeltaNet · GSA + QK-norm · GLA · KDA · RetNet · ELU-Norm · GDN · Lightning · RWKV-7 |
 | <img src="https://img.shields.io/badge/Hybrid-F07856?style=flat-square" alt="混合"> | GDN–MHA 3:1 · GDN–MHA 1:1 · GDN–SWA · DeltaNet–MHA · KDA–MLA-NoPE · GDN–QSA · MoBA–MHA |
-| <img src="https://img.shields.io/badge/Others-D99A2B?style=flat-square" alt="其他"> | SSSL · MQA · GQA · MLA-QK · MLA-NoPE-QK · Gated Attention · elementwise · Gated Attention · headwise · XSA · Exclusive Self Attention · Inkling REL · Static ShortConv · MLP output · Dynamic-KV ShortConv · MLP output · Hydra |
+| <img src="https://img.shields.io/badge/Others-D99A2B?style=flat-square" alt="其他"> | SSSL · MQA · GQA · MLA-QK · MLA-NoPE-QK · Gated Attention · elementwise · Gated Attention · headwise · XSA · Exclusive Self Attention · Inkling REL · Static ShortConv · MLP output · Dynamic-KV ShortConv · MLP output · Standalone Canon layers A–D |
 <!-- /generated:model-zoo -->
 
 \* 结果即将发布。论文、调整和配置见[模型库](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/methods/zoo/)。
@@ -156,7 +248,7 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 
 稀疏模型用的是同一套做法，只是另有一份约定：相同的数据和数据顺序、相同的每 token 训练 FLOPs、相同的评测。两个骨干网络复现 Marin 的 compute-optimal Grug MoE 配置，[240 TPP 对照](moe/PROTOCOL.md#240-tpp-comparison)按基线每个激活主干参数（不含输入嵌入和输出头）240 个 token 训练它们。
 
-训练数据是 Dolma 3 HQ，优化器为 MuonH，用 **MoE-CORE** 计分：14 个公开任务的中心化准确率均值，其中 10 个短任务，另加 2K 与 4K 的 RULER S-NIAH-1、FDA 和 SWDE。每个结果还会报告验证 BPB，以及在同一节点上相对 baseline 的吞吐；每份配置在准入时对齐到赛道锚点的 1% 以内，整个运行的累计偏差控制在 2% 以内。
+训练数据是 Dolma 3 HQ，优化器为 MuonH，用 **MoE-CORE** 计分：终点覆盖 STEM、Knowledge、General、Long-context 四个能力簇共 11 个公开任务的精度加权中心化准确率，训练中途采用 6 任务计划内评测子集。每个结果还会报告验证 BPB，以及在同一节点上相对 baseline 的吞吐；每份配置在准入时对齐到赛道锚点的 1% 以内，整个运行的累计偏差控制在 2% 以内。
 
 在观测站切换赛道即可查看[模型榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp)、[训练曲线和逐任务结果](https://interactive-active-ai.github.io/NextTransformer/#results?track=d768-240tpp)。
 
@@ -223,7 +315,7 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 - **2K Scaling**：先做 [T3 尺寸扫描](https://interactive-active-ai.github.io/NextTransformer/#scaling)，再完善拟合、校验预测，最终在 C200 盲测。
 - **MoE 赛道**：[240 TPP 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp)随正式记录更新。
 - **Hybrid GDN + QSA：** 正式结果、累计审计与[运行说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/runs/qsa_hybrid/)已发布。
-- **计划中：** 在 Hugging Face Hub 上发布检查点和分词器。
+- **模型发布** · 在 [Hugging Face Hub](https://huggingface.co/NextTransformer/models) 查看已公开的权重和分词器，在[方法目录](https://huggingface.co/spaces/NextTransformer/Methods) 查看已发布的架构。
 
 详见[路线图](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/roadmap/)。
 

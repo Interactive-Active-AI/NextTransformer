@@ -48,8 +48,8 @@ rules, and `python -m nexttransformer.protocol.fingerprint` confirms that every 
 
 ## How to enter
 
-1. Open a proposal issue describing the method and run plan. Before the formal run, post the fork commit SHA, calibrated configuration and cost proof (within ±1%) in that issue. This dated record freezes the method for scoring.
-2. Train the preregistered configuration on the fork with `--formal`. Audit the completed run and export its record.
+1. Open a proposal issue describing the method and run plan. Before the formal run, run `python -m nexttransformer.checks.preflight --config <config> --control-flow` to confirm compliance with both the ±1% FLOPs anchor and `dense-conservation-v1`, then post the fork commit SHA, calibrated configuration and cost proof in that issue. This dated record freezes the method for scoring.
+2. Train the preregistered configuration on the fork with `--formal` (which re-checks admission and step-0 control-flow parity). Audit the completed run and export its record.
 3. Once the cumulative audit is `matched`, open one PR to upstream `main`. Link the preregistration and include the plugin, configuration, proof set, tests, model card, run record, audit and run notes. Submit the disclosure card with `status: complete` (or `arena-only`) and links to the final checkpoint and training logs. A `complete` entry joins the leaderboard after review and merge.
 
 The formal run uses the admitted configuration: its record's `model_hash` must equal the configuration's. Every formal
@@ -97,7 +97,9 @@ controlled, so comparisons between researchers are descriptive.
 
 An `arena-only` entry is not ranked. The arena shows its measured CORE and validation BPB; its run, run notes and
 evidence stay published, but the leaderboard, the result charts and the README leave it out. An entrant who trains
-several entries can use it to enter only one of them on the leaderboard.
+several entries can use it to enter only one of them on the leaderboard, and historical pre-policy entries that exceed
+later additive guardrails (such as `Hydra` and `N-gram AttnRes-Canon` under `dense-conservation-v1`) are preserved as
+`arena-only` with a status note rather than rewritten or deleted.
 
 ## Checks
 

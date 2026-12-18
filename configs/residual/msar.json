@@ -89,13 +89,13 @@
   "calibration": {
     "status": "theoretical_preflight_passed",
     "formula_version": "reference-aten-math-v2",
-    "source_hash": "8b6f899af5af45f0399a52fd9f3d32ccecf0dab38e04828a250c9c4ce9b8e4be",
-    "method_source_hash": "436aa85f830277ee69786e09c5d70bcc9060e5830075cc73c2fb34a4384e97b4",
+    "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
+    "method_source_hash": "b38460cf9c7022a3b5459b20e1a31d51106fb000a06624de90915ebc61ffe05b",
     "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
     "flops_per_token": 4716253377.789318,
     "relative_error": 0.009385983233196171,
     "cumulative_run_audit": "not_run",
-    "cost_record": "../../evidence/costs/msar/msar.json"
+    "cost_record": "../../evidence/costs/flash-residuals-2026-12-18/msar.json"
   }
 }

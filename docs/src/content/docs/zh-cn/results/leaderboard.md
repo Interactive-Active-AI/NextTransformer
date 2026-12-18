@@ -11,12 +11,13 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | 模型 | 模型族 | 验证 BPB ↓ | Δ BPB | CORE ↑ | Δ CORE | 训练 GFLOPs/token |
 |---|---|---:|---:|---:|---:|---:|
 | **[Dense Baseline](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/dense_full.json)** | 基线 | 0.6672 | — | 33.10 | — | 4.675 |
-| [Hydra](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hydra.json) | 其他 | 0.6577 | -0.0094 | 37.04 | +3.94 | 4.702 |
+| [ButterflyRes](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) | 残差 | 0.6554 | -0.0117 | 36.76 | +3.66 | 4.713 |
 | [MSAR](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/msar.json) | 残差 | 0.6610 | -0.0061 | 36.75 | +3.65 | 4.716 |
 | [AttnRes-Canon](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/attnres_full_canon_abcd.json) | 残差 | 0.6605 | -0.0067 | 35.99 | +2.90 | 4.695 |
 | [Manifold-Constrained Hyper-Connections · mHC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mhc.json) | 残差 | 0.6617 | -0.0055 | 35.33 | +2.23 | 4.674 |
 | [SimpleHC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/simplehc.json) | 残差 | 0.6628 | -0.0043 | 35.11 | +2.02 | 4.693 |
 | [Hyper-Connections · HC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hc.json) | 残差 | 0.6644 | -0.0028 | 35.09 | +2.00 | 4.698 |
+| [Standalone Canon layers A–D](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/canon_abcd.json) | 其他 | 0.6642 | -0.0030 | 34.93 | +1.84 | 4.683 |
 | [Static ShortConv · MLP output](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/sconv_out.json) | 其他 | 0.6650 | -0.0022 | 34.53 | +1.43 | 4.678 |
 | [Gated Attention · headwise](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gated_attention_headwise.json) | 其他 | 0.6674 | +0.0002 | 34.27 | +1.18 | 4.677 |
 | [Block Attention Residuals · AttnRes](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/attnres.json) | 残差 | 0.6630 | -0.0042 | 34.00 | +0.90 | 4.680 |
@@ -29,10 +30,12 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | [Inkling REL](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/inkling_rel.json) | 其他 | 0.6684 | +0.0012 | 33.17 | +0.08 | 4.630 |
 | [Hybrid GDN + SWA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gdn_hybrid_swa512.json) | 混合 | 0.6665 | -0.0007 | 33.09 | -0.01 | 4.686 |
 | [Hybrid GDN + QSA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/qsa_hybrid.json) | 混合 | 0.6665 | -0.0007 | 33.00 | -0.09 | 4.692 |
+| [RWKV-7](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/rwkv7_adamw.json) | 线性 | 0.6710 | +0.0038 | 32.76 | -0.33 | 4.675 |
 | [Hybrid MoBA + MHA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/moba_hybrid.json) | 混合 | 0.6702 | +0.0031 | 32.74 | -0.35 | 4.660 |
 | [Grouped-Query Attention · GQA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gqa.json) | 其他 | 0.6741 | +0.0069 | 32.62 | -0.47 | 4.687 |
 | [Multi-head Latent Attention · MLA + QK-norm](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mla_qknorm.json) | 其他 | 0.6759 | +0.0087 | 32.53 | -0.56 | 4.670 |
 | [Fixed Recursive](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/fixed_recursive.json) | 循环 | 0.6784 | +0.0112 | 32.45 | -0.65 | 4.663 |
+| [Hyperloop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json) | 循环 | 0.6765 | +0.0094 | 32.14 | -0.96 | 4.666 |
 | [LoopFormer-Fixed2](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/loopformer.json) | 循环 | 0.6792 | +0.0121 | 32.03 | -1.06 | 4.776¹ |
 | [Multi-Query Attention · MQA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mqa.json) | 其他 | 0.6769 | +0.0098 | 31.96 | -1.13 | 4.664 |
 | [Standard Residual](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/residual_standard.json) | 残差 | 0.6740 | +0.0068 | 31.95 | -1.14 | 4.674 |
@@ -49,6 +52,7 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | [Universal Transformer · ACT](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/ut_act.json) | 循环 | 0.6894 | +0.0222 | 30.07 | -3.03 | 4.660 |
 | [Hybrid DeltaNet + MHA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/deltanet_hybrid.json) | 混合 | 0.6731 | +0.0059 | 29.90 | -3.19 | 4.675 |
 | [Qwen Sparse Attention · QSA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/qsa.json) | 稀疏 | 0.6708 | +0.0036 | 29.82 | -3.27 | 4.628 |
+| [Lightning Attention · Lightning](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/lightning.json) | 线性 | 0.6750 | +0.0078 | 29.81 | -3.29 | 4.648 |
 | [RetNet · Retention](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/retnet.json) | 线性 | 0.6825 | +0.0153 | 29.36 | -3.73 | 4.630 |
 | [Circle Loop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/circle.json) | 循环 | 0.6912 | +0.0240 | 28.97 | -4.12 | 4.977¹ |
 | [DeltaNet](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/deltanet.json) | 线性 | 0.6787 | +0.0115 | 28.34 | -4.76 | 4.685² |

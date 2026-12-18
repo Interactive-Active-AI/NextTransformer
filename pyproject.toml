@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nexttransformer"
-version = "0.1.0"
+version = "0.2.0"
 description = "Compute-controlled research on next-generation language model architectures"
 readme = "README.md"
 requires-python = ">=3.10,<3.14"
@@ -33,14 +33,26 @@ dev = ["pytest==8.4.2", "pytest-xdist==3.8.0"]
 notebooks = ["ipykernel>=7.1.0", "matplotlib>=3.10.8", "python-dotenv>=1.2.1"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["nexttransformer", "nanochat"]
+# Keep the training checkout intact. Ship the MoE model runtime and both sets
+# of reference presets, without the experiment records, audits or datasets.
+only-include = [
+    "nexttransformer", "nanochat", "configs",
+    "moe/__init__.py", "moe/budgets.py", "moe/spec.py", "moe/model.py",
+    "moe/plugins.py", "moe/compute.py", "moe/optim.py", "moe/methods", "moe/configs",
+    "flash_residuals/__init__.py", "flash_residuals/ops", "flash_residuals/modules",
+    "flash_residuals/utils", "flash_residuals/README.md", "flash_residuals/THIRD_PARTY_NOTICES.md",
+]
+exclude = ["/configs/native", "/configs/scaling"]
+
+[tool.hatch.build.targets.wheel.sources]
+"configs" = "nexttransformer/library/configs"
 
 [tool.pytest.ini_options]
 markers = [
     "slow: full-size cost-audit reproductions and multi-rank data-layout runs; skipped by default, run with -m slow",
 ]
 addopts = "-m 'not slow'"
-testpaths = ["tests"]
+testpaths = ["tests", "flash_residuals/tests"]
 norecursedirs = [".agent-work", "local", "scratch", "node_modules", ".venv"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]

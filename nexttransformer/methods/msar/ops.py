@@ -29,7 +29,7 @@ class TemporalAugmentation(nn.Module):
 
     def forward(self, raw):
         if _cuda_kernel_supported(raw):
-            from .kernels import temporal
+            from flash_residuals.ops.msar.fused import temporal
             return temporal(raw, self.taps)
         channels = raw.transpose(1, 2)
         branches = [raw]
@@ -85,7 +85,7 @@ def completed_read(queries, sources, keys):
     weights = (exponents / denominator).to(sources[0].dtype)
     lse = (maximum + denominator.log()).squeeze(1)
     if _cuda_kernel_supported(sources[0]) and all(s.is_contiguous() for s in sources):
-        from .kernels import completed_values
+        from flash_residuals.ops.msar.fused import completed_values
         return completed_values(weights, sources), lse
     value = weights[:, 0].unsqueeze(-1) * sources[0]
     for index, source in enumerate(sources[1:], 1):

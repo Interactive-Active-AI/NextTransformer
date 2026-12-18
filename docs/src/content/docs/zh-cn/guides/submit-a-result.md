@@ -8,6 +8,16 @@ Dense 的流程如下。MoE 使用[独立的准入与审计流程](https://githu
 一个结果是已准入配置的一次完成的**正式**运行：46,875 次更新、全部 189 次验证事件、全部 6 次 CORE-22 事件，每个分段都用 `--formal` 训练。
 贡献新方法时，将下列结果材料与方法实现放在同一个 PR 中提交。
 
+## 0. 正式训练（`--formal`）前的 CPU 预检
+
+在投入 GPU 启动正式训练前，先在 CPU 上用数秒确认校准配置同时满足 ±1% 算力锚点与容量守恒门禁（`dense-conservation-v1` 或 `moe-conservation-v1`）：
+
+```bash
+python -m nexttransformer.checks.preflight --config configs/<family>/<method>.json --control-flow
+```
+
+传入 `--formal` 时，训练器也会在开训前自动复核准入策略与第 0 步控制流一致性。
+
 ## 1. 审计运行目录
 
 ```bash
