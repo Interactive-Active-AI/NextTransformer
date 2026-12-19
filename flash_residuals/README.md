@@ -147,6 +147,8 @@ Every accelerated kernel family in `flash_residuals` is validated across three g
    - **SimpleHC (`naive` vs `fast`)**: Step 1 `|Δloss| = 0.00e+00`, Step 50 `|Δloss| = 2.58e-4` (`rel = 4.14e-5`), `grad_norm` relative diff `<= 1.0e-4` across all 50 steps.
    - *Note*: The 50-step small-batch run validates forward/backward numerical parity and optimization stability. Strict long-horizon convergence equivalence should be verified with larger global batch sizes (e.g., 128–256) over ~5k training steps.
 
+See [`benchmarks/README.md`](benchmarks/README.md) for the standalone benchmark suite, 50-step parity gate, and exact reproduction commands.
+
 ## Installation
 
 Inside a NextTransformer checkout, `flash_residuals` is directly importable from the repository
