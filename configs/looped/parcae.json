@@ -97,7 +97,7 @@
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
     "method_source_hash": "3ae400c1e08606e08462731d1ba2c4e30617b33bdef5f582a1ac7818ccf13b71",
-    "torch": "2.9.1",
+    "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
     "flops_per_token": 4632754509.602244,
     "relative_error": -0.008484682401688426,

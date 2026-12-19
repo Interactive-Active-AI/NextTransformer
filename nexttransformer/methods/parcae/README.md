@@ -99,9 +99,9 @@ otherwise (debug layouts excepted).
 full CORE-22 events, no restarts): final independent BPB 0.681032 (train) / 0.679147 (validation),
 final CORE 0.311908 (31.19 ×100). Calibrated to 16 layers / FFN 7168 / 1,011,355,834 params /
 4.632755 GFLOPs per token (−0.85% vs the SSSL anchor); `admit_config` passes with no findings, the
-fingerprint matches, and the full CPU suite passes. The admitted cost audit runs under the CPU torch
-build (2.9.1); a verification-only re-audit under the formal CUDA build (2.9.1+cu128) reproduced
-bit-identical FLOPs per token, parameter count and model hash (local commit `322bc974`).
+fingerprint matches, and the full CPU suite passes. The committed cost proof under `evidence/costs/parcae-20261215/` was re-audited under the formal
+CUDA build (2.9.1+cu128), reproducing bit-identical FLOPs per token, parameter count and model hash
+as the original CPU (2.9.1) audit.
 
 Honest result: the run does **not** beat the strongest published comparators. Final CORE (0.311908) and periodic
 validation BPB (0.681856) are below the Dense Baseline `dense_full` (0.330952 / 0.667172), Fixed Recursive

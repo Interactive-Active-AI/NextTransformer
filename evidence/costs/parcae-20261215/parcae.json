@@ -23,7 +23,7 @@
   },
   "protocol_hash": "f8cd1b56fe75a6cf1fcc76aaa9ddd15c0ed054268071b67739a677476fd291dc",
   "formula_version": "reference-aten-math-v2",
-  "torch": "2.9.1",
+  "torch": "2.9.1+cu128",
   "parameters": 1011355834,
   "total_training_flops": 227709149655969515625,
   "flops_per_token": 4632754509.602244,
@@ -399,10 +399,10 @@
           "batch": 512,
           "optimizer": true,
           "formula": "reference-aten-math-v2",
-          "torch": "2.9.1",
+          "torch": "2.9.1+cu128",
           "fingerprint": "method-source-v1"
         },
-        "audit_seconds": 1.5962226251140237,
+        "audit_seconds": 6.987310461699963,
         "source_files": [
           "nanochat/optim.py",
           "nexttransformer/methods/parcae/__init__.py",
@@ -425,64 +425,29 @@
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
     "method_source_hash": "3ae400c1e08606e08462731d1ba2c4e30617b33bdef5f582a1ac7818ccf13b71",
-    "torch": "2.9.1",
+    "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
     "flops_per_token": 4632754509.602244,
     "relative_error": -0.008484682401688426,
     "cumulative_run_audit": "not_run",
     "cost_record": "../../evidence/costs/parcae-20261215/parcae.json"
   },
-  "initial_ffn": 6144,
+  "initial_ffn": 7168,
   "selected_ffn": 7168,
   "physical_layers": 16,
   "core_layers": 9,
-  "structural_trials": {
-    "rule": "v2 tie-break",
-    "start": {
-      "layers": 16,
-      "mlp_width": 6144
-    },
-    "depths": [
-      {
-        "layers": 16,
-        "flops_per_token": 4228493953.2116194,
-        "ffn_slope": 394785.6996002197
-      },
-      {
-        "layers": 20,
-        "flops_per_token": 5922330061.257056,
-        "ffn_slope": 567234.1332893372
-      },
-      {
-        "layers": 24,
-        "flops_per_token": 7616166169.302493,
-        "ffn_slope": 739682.5669784546
-      },
-      {
-        "layers": 28,
-        "flops_per_token": 9310002277.34793,
-        "ffn_slope": 912131.000667572
-      },
-      {
-        "layers": 32,
-        "flops_per_token": 11003838385.393368,
-        "ffn_slope": 1084579.4343566895
-      }
-    ],
-    "candidates": [
-      {
-        "layers": 16,
-        "mlp_width": 7168,
-        "estimated_error": -0.008484682401688426,
-        "audited_error": -0.008484682401688426
-      },
-      {
-        "layers": 16,
-        "mlp_width": 7296,
-        "estimated_error": 0.00233044208665123
-      }
-    ]
-  },
-  "verification_only": false,
-  "selection_provenance": null
+  "structural_trials": [],
+  "verification_only": true,
+  "selection_provenance": {
+    "status": "theoretical_preflight_passed",
+    "formula_version": "reference-aten-math-v2",
+    "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
+    "method_source_hash": "3ae400c1e08606e08462731d1ba2c4e30617b33bdef5f582a1ac7818ccf13b71",
+    "torch": "2.9.1",
+    "dense_flops_per_token": 4672398325.44785,
+    "flops_per_token": 4632754509.602244,
+    "relative_error": -0.008484682401688426,
+    "cumulative_run_audit": "not_run",
+    "cost_record": "../../evidence/costs/parcae-20261215/parcae.json"
+  }
 }

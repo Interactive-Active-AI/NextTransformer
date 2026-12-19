@@ -66,8 +66,6 @@ the 2,048-token context that window covers every causal key, so it is a 1:1 GDN/
 and completed all 46,875 updates. Periodic validation BPB was **0.676524** and CORE ×100 was **32.1385**.
 Cumulative compute was **0.138%** below the SSSL anchor.
 
-- [Parcae](./parcae/) (`parcae`) completed one segment with a clean read-only audit: periodic validation BPB **0.681856**, CORE ×100 **31.1908**, cumulative compute **−0.8485%** versus the SSSL anchor.
-
 UT-ACT, Fixed Recursive, Huginn, Ouro, DeepLoop, DSA, QSA, NSA, Seer and MoBA report complete training and every
 scheduled evaluation, with the trainer's cumulative compute audit. Their records keep `complete: false` until
 independent read-only audits of the original run directories are done. Sparse methods trained with the kernel backend;

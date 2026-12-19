@@ -57,7 +57,9 @@ cost re-audit `322bc974` under the formal CUDA torch build (2.9.1+cu128). Admiss
 torch identity (2.9.1 vs 2.9.1+cu128); the re-audit reproduced **bit-identical** FLOPs per token
 (4.632754509602244 GFLOPs), parameter count (1,011,355,834) and model hash, changing only the recorded torch identity
 and audit timing — no code, configuration structure or numerics changed. The read-only audit and export were committed
-locally as `f91e330`. The published cost proof under `evidence/costs/parcae-20261215/` is unchanged.
+locally as `f91e330`. During PR review, `evidence/costs/parcae-20261215/` and `configs/looped/parcae.json`
+were re-audited under `2.9.1+cu128` to match CI admission, reproducing bit-identical FLOPs, parameter count,
+operator counts and model hash.
 
 ## Limitations
 
