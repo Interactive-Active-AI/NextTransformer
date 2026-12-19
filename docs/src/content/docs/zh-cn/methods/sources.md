@@ -22,6 +22,7 @@ description: 对照原论文及锁定的参考代码，说明各方法在统一�
 | [Attention Residuals](https://arxiv.org/abs/2603.15031v1) | arXiv v1，第 3 节、图 2； [官方仓库](https://github.com/MoonshotAI/Attention-Residuals/tree/85e22310fe5ee860b4a023de312d791de8a5a5e6) |
 | [lucidrains/hyper-connections](https://github.com/lucidrains/hyper-connections/blob/e89e30357d1f79945b0d3558e6721451ff68789a/hyper_connections/manifold_constrained_hyper_connections.py) | 仅用于核对 mHC 的静态偏置初始化 |
 | [Hyperloop Transformers](https://github.com/azeitoun/hyperloop-transformer/tree/0fc076739de5f4be2ef062eef1a3fe9a325eb063) | `0fc076739de5f4be2ef062eef1a3fe9a325eb063`；Apache-2.0；`litgpt_model.py`（PreMapping / PostMapping / DiagonalGateResMapping、逐轮位置嵌入、残差流均值合并） |
+| [Parcae](https://github.com/sandyresearch/parcae/tree/4b86c2a34f6e8ca40d2f5e0bd3fc7925bf3db062) | `4b86c2a34f6e8ca40d2f5e0bd3fc7925bf3db062`，用于核对对角注入、初始化与逐序列采样器 |
 
 除下文注明来源的 MSAR 内核依赖外，数学参考实现独立编写。CUDA 线性注意力训练调用 MIT 许可的 `fla-core==0.5.2`，版本及哈希锁定在 `requirements/linear.txt`。
 
@@ -41,6 +42,7 @@ description: 对照原论文及锁定的参考代码，说明各方法在统一�
 | `ouro` | [Ouro v1](https://arxiv.org/html/2510.25741v1)：多深度目标、熵奖励、门控专训 | 每轮运行后置层和输出头，联合目标为退出概率加权 CE 减 0.1 倍熵。最后 1,024 步仅训练停止门，使用分离梯度的下一轮 CE 改善量。评测在累计退出概率达到 0.5 时选 logits，参考实现仍执行所有候选。 |
 | `deeploop` | [DeepLoop v2](https://arxiv.org/abs/2607.13491v2)：共享深度的 α/β 稳定化 | 完整堆栈执行两遍。注意力和 MLP 子层使用 `RMSNorm(α·x + F(RMSNorm(x)))`，α = √(2N)。V/O 与两组 FFN 矩阵的 Xavier 增益 β = 1/√(8N)，Q/K 沿用原初始化。关闭原生残差/x0 混合，额外 VE 路径也乘 β。 |
 | `hyperloop` | [Hyperloop Transformers](https://arxiv.org/abs/2604.21254)（Zeitoun、Torroba-Hennigen、Kim；Apache-2.0 [代码](https://github.com/azeitoun/hyperloop-transformer)）：在循环中间块外包裹超连接——sigmoid 读门（偏置 1/n）、2·sigmoid 写门（偏置 0）、对角 sigmoid 残差门（偏置 1）、门尺度 α = 0.01、可学习的逐轮位置嵌入，以及对残差流取均值合并 | 前置堆栈运行一次，输出复制到 `streams` 路残差流；共享中间堆栈循环 `loops` 次，内部沿用普通跳连。每轮经 sigmoid PreMapping 读取一路分支输入，运行整个中间块，加上该轮位置嵌入，再经 `HyperConnection.write` 写回：对角 sigmoid 残差门缩放旧流，2·sigmoid PostMapping 加入新分支输出；进入后置堆栈前对各路取均值。采用论文的 `diagonal_gate` 混合（非 mHC 的 Sinkhorn 投影）与均值合并（`average_fin_res_proj`）。算力对齐布局——前置/后置固定、中间块按 SSSL 算力锚点取小——而非论文按比例的前/中/后划分；投影与位置嵌入按本仓库约定 std 从零初始化。外壳保留 VE、backout、SSSL 窗口及块内可学习残差/x0 标量。缓存生成不在参考契约内（仅全序列训练/评测）。 |
+| `parcae` | [Parcae](https://arxiv.org/abs/2604.12946)（式 3、算法 4 / 表 18、算法 2/4；[官方代码](https://github.com/sandyresearch/parcae/tree/4b86c2a34f6e8ca40d2f5e0bd3fc7925bf3db062)）：谱约束对角注入、逐序列深度、截断反传 | 前置层一次，共享核心 3 次，后置层一次。注入 `h' = exp(-dt·exp(A_log))·h + dt·(e@B.T)`，`dt = softplus(dt_bias)`；衰减由构造落在 (0,1)。`A_log=0`、`B` 单位阵、`C` 正交增益 √(2/5)、初始衰减 √(1/5)、按行确定的截断正态 `h0`（std √(2/(5d))）。逐行 `T~clamp(Poisson(3),1,3)`，最后 `min(T,2)` 轮反传。上限截断泊松上尾（官方采样器仅在 1 处截断、无上界），平均有效深度降至 ≈2.38（官方 ≈3.05）。A/dt/B/C 进入受认可的辅助 AdamW 组（无权重衰减）；原生残差/x0 混合冻结为恒等，无 backout。主干始终执行完整 `(loops−backprop)+backprop` 网格并对被掩码的非活跃行计费（官方 `max(n_i)/max(k_i)` 的节省依赖数据、无法认证）；深度用按行的 Python Knuth 泊松。固定算力锚下循环数取 3 而非论文的 8。无参数 RMSNorm；保留骨干 VE/smear/ReLU²/不共享头/RoPE-100k/softcap。非官方完整模型。 |
 
 Ouro 门的 logits 表示**退出**。门 t 使用 `CE(t) − CE(t+1)`，下一轮改善越大，越倾向继续。最后一轮接收剩余概率。阶段切换时保留门的 Adam 动量、更新步、数据游标及 DDP 语义。即使没有梯度，后置层和输出头仍计入算力。
 

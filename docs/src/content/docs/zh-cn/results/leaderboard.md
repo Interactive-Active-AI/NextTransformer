@@ -42,6 +42,7 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | [DeepSeek Sparse Attention · DSA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/dsa.json) | 稀疏 | 0.6679 | +0.0007 | 31.77 | -1.33 | 4.651 |
 | [XSA · Exclusive Self Attention](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/xsa.json) | 其他 | 0.6668 | -0.0003 | 31.73 | -1.36 | 4.676 |
 | [Hybrid KDA + MLA-NoPE](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/kda_hybrid.json) | 混合 | 0.6738 | +0.0066 | 31.54 | -1.55 | 4.692 |
+| [Parcae · Spectral-constrained injection](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/parcae.json) | 循环 | 0.6819 | +0.0147 | 31.19 | -1.90 | 4.633 |
 | [Gated Linear Attention · GLA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gla.json) | 线性 | 0.6690 | +0.0018 | 31.11 | -1.99 | 4.701² |
 | [Kimi Delta Attention · KDA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/kda.json) | 线性 | 0.6671 | ±0.0000 | 31.06 | -2.03 | 4.692 |
 | [Mixture of Block Attention · MoBA](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/moba.json) | 稀疏 | 0.6740 | +0.0068 | 31.04 | -2.05 | 4.674 |
