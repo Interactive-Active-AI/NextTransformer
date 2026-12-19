@@ -232,3 +232,47 @@ def test_simplehc_ihc_more_reference_cpu():
     )
     torch.testing.assert_close(more_group_write(streams3.detach(), u_mf * 0.3, post_mf), out_more.detach())
     _check_finite_grads(out_more.sum(), [streams3, *more.parameters()])
+
+
+def test_mhc_fast_cpu_fallback():
+    from flash_residuals.ops.mhc import mhc_read, mhc_write
+
+    torch.manual_seed(91)
+    b, t, n, d = 2, 8, 4, 64
+    mhc = ManifoldHyperConnection(width=d, streams=n, iterations=10, exact=False)
+    with torch.no_grad():
+        mhc.projection.normal_(std=0.02)
+        mhc.bias.normal_(std=0.1)
+    s = torch.randn(b, t, n, d, requires_grad=True)
+    sub = torch.randn(b, t, d, requires_grad=True)
+    li_f, mx_f, po_f = mhc.read(s)
+    out_f = mhc.write(mx_f, sub + 0.1 * li_f, po_f)
+    li_r, mx_r, po_r = mhc_read(s, mhc.projection, mhc.bias, mhc.gates, mhc.iterations, fused=False)
+    out_r = mhc_write(mx_r, sub + 0.1 * li_r, po_r, fused=False)
+    torch.testing.assert_close(out_f, out_r)
+    _check_finite_grads(out_f.sum(), [s, sub, *mhc.parameters()])
+
+
+def test_mhc_phase2_cpu_fallback():
+    torch.manual_seed(77)
+    b, t, n, d = 2, 8, 4, 32
+    mhc = ManifoldHyperConnection(width=d, streams=n, iterations=10)
+    with torch.no_grad():
+        mhc.projection.normal_(std=0.05)
+        mhc.bias.normal_(std=0.1)
+        mhc.gates.fill_(0.05)
+    s = torch.randn(b, t, n, d, requires_grad=True)
+    sub = torch.randn(b, t, d, requires_grad=True)
+
+    li, mx, po = mhc.read(s, fused=False)
+    ref_out = mhc.write(mx, sub + 0.1 * li, po, fused=False)
+    li2, st2, po2 = mhc.read_pre(s, fused=False)
+    out2 = mhc.mix_write(st2, sub + 0.1 * li2, po2, fused=False)
+    torch.testing.assert_close(out2, ref_out, atol=1e-5, rtol=1e-5)
+
+    nh, st3, po3 = mhc.read_pre_norm(s, fused=False)
+    ys = mhc.mix_write_sum(st3, sub + 0.1 * nh, po3, fused=False)
+    ref_nh = torch.nn.functional.rms_norm(li, (d,))
+    ref_ys = mhc.write(mx, sub + 0.1 * ref_nh, po, fused=False).sum(dim=2)
+    torch.testing.assert_close(ys, ref_ys, atol=1e-5, rtol=1e-5)
+
