@@ -46,7 +46,9 @@ def main() -> None:
         xi = np.arange(len(xs))
         for idx, m in enumerate(methods):
             ys = [
-                (r["results"][m]["ms"] / r["results"]["dense"]["ms"] - 1.0) * 100.0
+                r["results"][m]["overhead_pct"]
+                if "overhead_pct" in r["results"][m]
+                else (r["results"][m]["ms"] / r["results"]["dense"]["ms"] - 1.0) * 100.0
                 for r in data["rows"]
             ]
             c = palette[idx % len(palette)]
@@ -61,14 +63,17 @@ def main() -> None:
         ax.set_xlabel(xlabel)
         ax.set_ylabel("E2E Step Overhead vs dense (%)")
         ax.set_title(title)
+        ymin, ymax = ax.get_ylim()
+        ax.set_ylim(min(ymin, -1.0), ymax * 1.14)
         ax.grid(True, axis="y")
-        ax.legend(frameon=False, loc="upper right")
 
     plot_panel(ax1, dh, "width", "Hidden Size (D)", "Scaling with Hidden Size")
     plot_panel(ax2, dl, "layers", "Model Depth (Layers L)", "Scaling with Depth")
     fig.suptitle("flash_residuals: End-to-End Training Step Overhead (BF16 + Fused AdamW, Eager)",
                  fontsize=12.5, fontweight="bold", y=1.01)
-    fig.tight_layout()
+    handles, lbls = ax1.get_legend_handles_labels()
+    fig.legend(handles, lbls, loc="lower center", ncol=len(lbls), frameon=False, bbox_to_anchor=(0.5, -0.04), fontsize=10)
+    fig.tight_layout(rect=[0.0, 0.04, 1.0, 0.98])
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, bbox_inches="tight", facecolor="white")

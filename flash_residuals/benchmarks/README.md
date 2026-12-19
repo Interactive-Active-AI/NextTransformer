@@ -13,6 +13,8 @@ same minimal BF16 Transformer (`model.py`) under identical conditions.
 | `bench_e2e.py` | End-to-end training step latency & peak VRAM benchmark (single-point, Hidden Size sweep, Depth sweep) |
 | `verify_parity.py` | 50-step short-run training parity gate (`naive` vs `fast` with identical seed, data, and Fused AdamW) |
 | `plot_overhead.py` | Dual-panel scaling plot generator from `bench_e2e.py` JSON outputs |
+| `leaderboard.json` | Data-driven Quality-Efficiency leaderboard aligned with NextTransformer `methodId` keys |
+| `plot_leaderboard.py` | Pareto leaderboard figure & Markdown table generator (optional NextTransformer sync) |
 
 ## Standard evaluation protocol
 
@@ -44,7 +46,7 @@ python -m flash_residuals.benchmarks.verify_parity     --methods mhc,simplehc   
 
 Exits with code `0` if both `loss` (`max_loss_rel <= 1e-3`) and `grad_norm`
 (`max_gnorm_rel <= 1e-2`) stay aligned across all 50 optimizer steps; exits non-zero otherwise.
-*(For strict long-horizon convergence equivalence, run larger global batch sizes such as `128–256`
+*(For strict long-horizon convergence equivalence, run larger global batch sizes such as `128-256`
 over `~5k` training steps.)*
 
 ### 3. End-to-end Hidden Size & Depth sweeps + scaling figure
@@ -66,10 +68,24 @@ python -m flash_residuals.benchmarks.plot_overhead     --hidden-json /tmp/hidden
 python -m flash_residuals.benchmarks.bench_e2e     --width 1536 --layers 23 --batch-size 4 --seq-len 2048     --methods dense,simplehc_fast,mhc_fast
 ```
 
+### 5. Quality-Efficiency Pareto Leaderboard
+
+```bash
+# Standalone (reads bundled leaderboard.json)
+python -m flash_residuals.benchmarks.plot_leaderboard \
+    --out flash_residuals/assets/leaderboard_pareto.png --markdown
+
+# Inside a NextTransformer checkout (syncs latest official 49B Val BPB & CORE scores)
+python -m flash_residuals.benchmarks.plot_leaderboard \
+    --sync-nextt-results results/runs --write-json \
+    --out flash_residuals/assets/leaderboard_pareto.png --markdown
+```
+
 ## Adding a new residual family
 
 To onboard a new operator family (e.g., `ihc`, `more`, `attnres`, `butterfly_res`) into this suite:
 
 1. Register `<family>_torch` and `<family>_fast` in `BenchmarkTransformerLM` (`model.py`).
 2. Add `"<family>": ("<family>_torch", "<family>_fast")` to `PARITY_PAIRS` in `verify_parity.py`.
-3. Run the 3 verification gates (unit tests + 50-step `verify_parity.py` + `bench_e2e.py` sweeps) and include the results in your PR and `flash_residuals/README.md`.
+3. Run the 3 verification gates (unit tests + 50-step `verify_parity.py` + `bench_e2e.py` sweeps).
+4. Update your method entry in `benchmarks/leaderboard.json`, run `plot_leaderboard.py`, and include the updated Pareto figure and tables in your PR.

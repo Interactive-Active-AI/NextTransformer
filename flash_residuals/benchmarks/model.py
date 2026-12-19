@@ -1,8 +1,9 @@
 """Minimal standalone Transformer LM for benchmarking and parity-testing flash_residuals.
 
 Zero dependency on any external training framework: uses PyTorch SDPA + MLP blocks
-and dispatches residual connections through a pluggable registry so new residual
-families (HC, mHC, SimpleHC, iHC, MoRE, etc.) can be evaluated under identical conditions.
+and dispatches residual connections through a pluggable registry so all residual
+families (HC, mHC, SimpleHC, AttnRes, MSAR, ButterflyRes, etc.) can be evaluated
+under identical conditions.
 """
 
 from __future__ import annotations
@@ -11,10 +12,17 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from flash_residuals.modules.attnres import AttentionResidualRead
+from flash_residuals.modules.butterfly_res import ButterflyReadout, ButterflySublayer
 from flash_residuals.modules.hc import HyperConnection
-from flash_residuals.ops.common import rms_norm
 from flash_residuals.modules.mhc import ManifoldHyperConnection
+from flash_residuals.modules.msar import DepthRead as MsarDepthRead
+from flash_residuals.modules.msar import TemporalAugmentation as MsarTemporalAugmentation
 from flash_residuals.modules.simplehc import SimpleHCGroupGates, apply_simplehc_groups_prenormed
+from flash_residuals.ops.common import rms_norm
+from flash_residuals.ops.msar import completed_read as msar_completed_read
+from flash_residuals.ops.msar import merge_partial as msar_merge_partial
+from flash_residuals.ops.msar import source_key as msar_source_key
 from flash_residuals.ops.simplehc import simplehc_group_sizes
 
 
@@ -35,6 +43,15 @@ class CausalSelfAttention(nn.Module):
         y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         return self.proj(y.transpose(1, 2).contiguous().view(b, t, d))
 
+    def forward_qkv(self, xq: torch.Tensor, xk: torch.Tensor, xv: torch.Tensor) -> torch.Tensor:
+        b, t, d = xq.shape
+        wq, wk, wv = self.qkv.weight.chunk(3, dim=0)
+        q = F.linear(xq, wq).view(b, t, self.heads, self.head_dim).transpose(1, 2)
+        k = F.linear(xk, wk).view(b, t, self.heads, self.head_dim).transpose(1, 2)
+        v = F.linear(xv, wv).view(b, t, self.heads, self.head_dim).transpose(1, 2)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        return self.proj(y.transpose(1, 2).contiguous().view(b, t, d))
+
 
 class MLP(nn.Module):
     def __init__(self, width: int, mlp_width: int):
@@ -46,16 +63,35 @@ class MLP(nn.Module):
         return self.fc2(F.relu(self.fc1(x)).square())
 
 
+def _depth_group_boundaries(layers: int, block_size: int = 3) -> set[int]:
+    """Return 0-based layer indices that end a depth group (e.g. 23 layers -> 3,3,3,3,3,3,3,2)."""
+    bounds = set()
+    idx = block_size - 1
+    while idx < layers - 1:
+        bounds.add(idx)
+        idx += block_size
+    bounds.add(layers - 1)
+    return bounds
+
+
 class BenchmarkTransformerLM(nn.Module):
     """Standalone Transformer LM supporting pluggable residual connection backends."""
 
     SUPPORTED_METHODS = (
         "dense",
         "hc",
+        "hc_torch",
+        "hc_fast",
         "mhc_torch",
         "mhc_fast",
         "simplehc_torch",
         "simplehc_fast",
+        "attnres_torch",
+        "attnres_fast",
+        "msar_torch",
+        "msar_fast",
+        "butterfly_res_torch",
+        "butterfly_res_fast",
     )
 
     def __init__(
@@ -87,9 +123,14 @@ class BenchmarkTransformerLM(nn.Module):
         self.lm_head = nn.Linear(width, vocab_size, bias=False)
 
         n_sublayers = 2 * layers
-        if method == "hc":
+        self.residual_maps = nn.ModuleList()
+        self.msar_temporals = nn.ModuleList()
+        self.butterfly_readout: ButterflyReadout | None = None
+
+        if method in ("hc", "hc_torch", "hc_fast"):
+            fused = False if method == "hc_torch" else True
             self.residual_maps = nn.ModuleList(
-                [HyperConnection(width, streams=streams, index=k) for k in range(n_sublayers)]
+                [HyperConnection(width, streams=streams, index=k, fused=fused) for k in range(n_sublayers)]
             )
         elif method in ("mhc_torch", "mhc_fast"):
             self.residual_maps = nn.ModuleList(
@@ -100,8 +141,45 @@ class BenchmarkTransformerLM(nn.Module):
             self.residual_maps = nn.ModuleList(
                 [SimpleHCGroupGates(width, streams=streams, size=s) for s in sizes]
             )
-        else:
-            self.residual_maps = nn.ModuleList()
+        elif method in ("attnres_torch", "attnres_fast"):
+            fused = method == "attnres_fast"
+            self._attnres_bounds = _depth_group_boundaries(layers, block_size=3)
+            self.residual_maps = nn.ModuleList(
+                [AttentionResidualRead(width, fused=fused) for _ in range(n_sublayers + 1)]
+            )
+        elif method in ("msar_torch", "msar_fast"):
+            fused = method == "msar_fast"
+            self._msar_bounds = _depth_group_boundaries(layers, block_size=3)
+            # One temporal augmentation per completed source (embedding + each depth group except final)
+            n_groups = len(self._msar_bounds)
+            self.msar_temporals = nn.ModuleList(
+                [MsarTemporalAugmentation(width, fused=fused) for _ in range(n_groups)]
+            )
+            # Depth reads for every sublayer except first attention (k=0 reads embedding directly)
+            self.residual_maps = nn.ModuleList(
+                [MsarDepthRead(width) for _ in range(n_sublayers)]
+            )
+        elif method in ("butterfly_res_torch", "butterfly_res_fast"):
+            fused = method == "butterfly_res_fast"
+            bf_groups = max(1, width // 64)
+            bf_streams = 8
+            self._bf_groups = bf_groups
+            self._bf_streams = bf_streams
+            self.residual_maps = nn.ModuleList(
+                [
+                    ButterflySublayer(
+                        width,
+                        groups=bf_groups,
+                        streams=bf_streams,
+                        n_roles=3 if (k % 2 == 0) else 1,
+                        rank=56,
+                        reverse_bf=(k % 2 == 1),
+                        fused=fused,
+                    )
+                    for k in range(n_sublayers)
+                ]
+            )
+            self.butterfly_readout = ButterflyReadout(width, groups=bf_groups, streams=bf_streams)
 
     def _run_sublayer(self, h: torch.Tensor, k: int, *, prenormed: bool) -> torch.Tensor:
         x = h if prenormed else (rms_norm(h) if self.method == "dense" else F.rms_norm(h, (self.width,)))
@@ -116,13 +194,16 @@ class BenchmarkTransformerLM(nn.Module):
             for k in range(2 * self.layers):
                 x = x + self._run_sublayer(x, k, prenormed=False)
             hidden = x
-        elif self.method == "hc":
-            streams = x[:, :, None, :].expand(-1, -1, self.streams, -1)
+
+        elif self.method in ("hc", "hc_torch", "hc_fast"):
+            fused = False if self.method == "hc_torch" else True
+            streams = x[:, :, None, :].expand(-1, -1, self.streams, -1).contiguous()
             for k, hc in enumerate(self.residual_maps):
-                h, mixed, weights = hc.read(streams)
+                h, mixed, weights = hc.read(streams, fused=fused)
                 out = self._run_sublayer(h, k, prenormed=False)
-                streams = hc.write(mixed, out, weights)
+                streams = hc.write(mixed, out, weights, fused=fused)
             hidden = streams.sum(dim=2).to(x.dtype)
+
         elif self.method == "mhc_torch":
             streams = x[:, :, None, :].expand(-1, -1, self.streams, -1)
             for k, mhc in enumerate(self.residual_maps):
@@ -130,6 +211,7 @@ class BenchmarkTransformerLM(nn.Module):
                 out = self._run_sublayer(h, k, prenormed=False)
                 streams = mhc.write(mixed, out, weights, fused=False)
             hidden = streams.sum(dim=2).to(x.dtype)
+
         elif self.method == "mhc_fast":
             streams = x[:, :, None, :].expand(-1, -1, self.streams, -1)
             last_k = len(self.residual_maps) - 1
@@ -140,6 +222,7 @@ class BenchmarkTransformerLM(nn.Module):
                     hidden = mhc.mix_write_sum(state, out, weights)
                 else:
                     streams = mhc.mix_write(state, out, weights)
+
         elif self.method == "simplehc_torch":
             streams = x[:, :, None, :].expand(-1, -1, self.streams, -1)
             k = 0
@@ -151,12 +234,109 @@ class BenchmarkTransformerLM(nn.Module):
                 streams = gates.apply_group(streams, fns)
                 k += gates.size
             hidden = streams.sum(dim=2).to(x.dtype)
+
         elif self.method == "simplehc_fast":
             fns = [
                 (lambda h, idx_k=k: self._run_sublayer(h, idx_k, prenormed=True))
                 for k in range(2 * self.layers)
             ]
             hidden = apply_simplehc_groups_prenormed(self.residual_maps, x, fns)
+
+        elif self.method in ("attnres_torch", "attnres_fast"):
+            fused = self.method == "attnres_fast"
+            completed = [x]
+            completed_keys = [rms_norm(x, fused=fused)]
+            partial: torch.Tensor | None = None
+            k = 0
+            for layer_idx in range(self.layers):
+                for _sub in range(2):
+                    if partial is None:
+                        sources, keys = completed, completed_keys
+                    else:
+                        sources = completed + [partial]
+                        keys = completed_keys + [rms_norm(partial, fused=fused)]
+                    h = self.residual_maps[k](sources, keys, fused=fused)
+                    out = self._run_sublayer(h, k, prenormed=False)
+                    partial = out if partial is None else (partial + out)
+                    k += 1
+                if layer_idx in self._attnres_bounds:
+                    completed.append(partial)
+                    completed_keys.append(rms_norm(partial, fused=fused))
+                    partial = None
+            hidden = self.residual_maps[k](completed, completed_keys, fused=fused)
+
+        elif self.method in ("msar_torch", "msar_fast"):
+            fused = self.method == "msar_fast"
+            # Initial embedding source augmented into 4 streams
+            src0 = self.msar_temporals[0](x, fused=fused)
+            completed = [src0]
+            completed_keys = [msar_source_key(src0)]
+            partial_raw: torch.Tensor | None = None
+            group_idx = 0
+            # Partition layers into depth groups for batched completed_read per group
+            layer_idx = 0
+            while layer_idx < self.layers:
+                group_layers = []
+                while layer_idx < self.layers:
+                    group_layers.append(layer_idx)
+                    is_bound = layer_idx in self._msar_bounds
+                    layer_idx += 1
+                    if is_bound:
+                        break
+                # Sublayer indices in this depth group that use depth attention
+                sub_ks = [2 * li + s for li in group_layers for s in (0, 1)]
+                read_ks = [sk for sk in sub_ks if sk > 0]
+                if read_ks:
+                    qs = torch.stack([self.residual_maps[sk].query for sk in read_ks], dim=0)
+                    comp_vals, comp_lse = msar_completed_read(qs, completed, completed_keys, fused=fused)
+                else:
+                    comp_vals = comp_lse = None
+                q_pos = 0
+                for sk in sub_ks:
+                    if sk == 0:
+                        h = x
+                    else:
+                        cv = comp_vals[q_pos]
+                        cl = comp_lse[q_pos]
+                        if partial_raw is not None:
+                            p_streams = partial_raw[:, :, None, :].expand(-1, -1, 4, -1)
+                            streams_h = msar_merge_partial(cv, cl, p_streams, msar_source_key(p_streams), self.residual_maps[sk].query)
+                        else:
+                            streams_h = cv
+                        h = self.residual_maps[sk](streams_h)
+                        q_pos += 1
+                    out = self._run_sublayer(h, sk, prenormed=False)
+                    if sk == 2 * self.layers - 1:
+                        hidden = h + out
+                    else:
+                        partial_raw = out if partial_raw is None else (partial_raw + out)
+                group_idx += 1
+                if group_idx < len(self.msar_temporals) and partial_raw is not None:
+                    src_g = self.msar_temporals[group_idx](partial_raw, fused=fused)
+                    completed.append(src_g)
+                    completed_keys.append(msar_source_key(src_g))
+                    partial_raw = None
+
+        elif self.method in ("butterfly_res_torch", "butterfly_res_fast"):
+            fused = self.method == "butterfly_res_fast"
+            b, t, d = x.shape
+            g, n, dh = self._bf_groups, self._bf_streams, d // self._bf_groups
+            streams = x.view(b, t, g, 1, dh).expand(b, t, g, n, dh).contiguous()
+            pre_stats = None
+            last_k = len(self.residual_maps) - 1
+            for k, bf in enumerate(self.residual_maps):
+                read_out, fb = bf.read(streams, pre_stats=pre_stats, fused=fused)
+                if k % 2 == 0:
+                    hq, hk, hv = read_out
+                    out = self.attns[k // 2].forward_qkv(
+                        F.rms_norm(hq, (d,)), F.rms_norm(hk, (d,)), F.rms_norm(hv, (d,))
+                    )
+                else:
+                    out = self.mlps[k // 2](F.rms_norm(read_out, (d,)))
+                next_k = self.residual_maps[k + 1].K if (fused and k < last_k) else None
+                streams, pre_stats = bf.write(streams, out, fb, next_k=next_k, fused=fused)
+            hidden = self.butterfly_readout(streams)
+
         else:
             raise AssertionError(self.method)
 
