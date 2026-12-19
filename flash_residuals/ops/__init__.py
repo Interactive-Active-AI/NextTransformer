@@ -50,10 +50,15 @@ from .msar import (
     temporal_ref,
 )
 from .simplehc import (
+    simplehc_corr_norm,
     simplehc_group_gates,
+    simplehc_group_prepare,
     simplehc_group_read_base,
     simplehc_group_sizes,
     simplehc_group_write,
+    simplehc_group_write_fused,
+    simplehc_group_write_and_prepare_next,
+    simplehc_group_write_sum,
     simplehc_sublayer_input,
 )
 
@@ -100,10 +105,15 @@ __all__ = [
     "residual_mix_ref",
     "rms_norm",
     "rms_norm_ref",
+    "simplehc_corr_norm",
     "simplehc_group_gates",
+    "simplehc_group_prepare",
     "simplehc_group_read_base",
     "simplehc_group_sizes",
     "simplehc_group_write",
+    "simplehc_group_write_fused",
+    "simplehc_group_write_and_prepare_next",
+    "simplehc_group_write_sum",
     "simplehc_sublayer_input",
     "sinkhorn_knopp",
     "sinkhorn_knopp_ref",

@@ -411,3 +411,209 @@ def test_mhc_prenorm_bf16_proj_and_cudagraph_cuda():
     torch.cuda.synchronize()
     close_bf16(out_g.detach(), out_r.detach())
 
+
+@pytest.mark.parametrize("n,d,k", [
+    (2, 256, 4),
+    (4, 256, 1),
+    (4, 256, 2),
+    (4, 256, 3),
+    (4, 256, 4),
+    (8, 256, 4),
+    (4, 1536, 2),
+    (4, 1536, 4),
+])
+def test_simplehc_fused_triton_parity(n, d, k):
+    from flash_residuals.modules.simplehc import SimpleHCGroupGates
+    from flash_residuals.ops.simplehc import (
+        simplehc_group_gates_ref,
+        simplehc_group_read_base_ref,
+        simplehc_group_write_ref,
+        simplehc_sublayer_input_ref,
+    )
+
+    torch.manual_seed(200 + n + d + k)
+    b, t = 2, 64
+    shc = SimpleHCGroupGates(width=d, streams=n, size=k, init_std=0.02, alpha_init=0.05).cuda()
+    with torch.no_grad():
+        shc.bias.normal_(std=0.1)
+    s = torch.randn(b, t, n, d, device="cuda", dtype=torch.bfloat16)
+    subs = [torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16) for _ in range(k)]
+    g = torch.randn(b, t, n, d, device="cuda", dtype=torch.bfloat16)
+    g_sum = torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16)
+
+    # 1. Normal group parity
+    s_r = s.clone().requires_grad_(True)
+    subs_r = [u.clone().requires_grad_(True) for u in subs]
+    pre_r, post_r = simplehc_group_gates_ref(s_r, shc.projection, shc.alpha, shc.bias, k)
+    base_r = simplehc_group_read_base_ref(s_r, pre_r)
+    outs_r = []
+    for a in range(k):
+        h = simplehc_sublayer_input_ref(base_r[:, :, a], pre_r[:, :, a], post_r[:, :, :a], outs_r)
+        outs_r.append(subs_r[a] + 0.1 * torch.nn.functional.rms_norm(h, (d,)))
+    out_r = simplehc_group_write_ref(s_r, outs_r, post_r)
+    gr = torch.autograd.grad(out_r, (s_r, *subs_r, shc.projection, shc.alpha, shc.bias), g, retain_graph=True)
+
+    s_f = s.clone().requires_grad_(True)
+    subs_f = [u.clone().requires_grad_(True) for u in subs]
+    out_f = shc.apply_group_prenormed(
+        s_f, [lambda nh, u=u: u + 0.1 * nh for u in subs_f], sum_streams=False, fused=True
+    )
+    gf = torch.autograd.grad(out_f, (s_f, *subs_f, shc.projection, shc.alpha, shc.bias), g)
+    for a_t, b_t in zip([out_f, *gf], [out_r, *gr]):
+        close_bf16(a_t, b_t, relative=0.025)
+
+    # 2. Final-group write_sum parity
+    ys_r = out_r.sum(dim=2).to(torch.bfloat16)
+    gr_s = torch.autograd.grad(ys_r, (s_r, *subs_r, shc.projection, shc.alpha, shc.bias), g_sum)
+    s_f2 = s.clone().requires_grad_(True)
+    subs_f2 = [u.clone().requires_grad_(True) for u in subs]
+    ys_f = shc.apply_group_prenormed(
+        s_f2, [lambda nh, u=u: u + 0.1 * nh for u in subs_f2], sum_streams=True, fused=True
+    )
+    assert ys_f.dtype == torch.bfloat16
+    gf_s = torch.autograd.grad(ys_f, (s_f2, *subs_f2, shc.projection, shc.alpha, shc.bias), g_sum)
+    for a_t, b_t in zip([ys_f, *gf_s], [ys_r, *gr_s]):
+        close_bf16(a_t, b_t, relative=0.025)
+
+
+def test_simplehc_group0_broadcast_and_cudagraph():
+    from flash_residuals.modules.simplehc import SimpleHCGroupGates
+    from flash_residuals.ops.simplehc import (
+        simplehc_group_gates_ref,
+        simplehc_group_read_base_ref,
+        simplehc_group_write_ref,
+        simplehc_sublayer_input_ref,
+    )
+
+    torch.manual_seed(303)
+    b, t, n, d, k = 2, 64, 4, 256, 4
+    shc = SimpleHCGroupGates(width=d, streams=n, size=k, init_std=0.02, alpha_init=0.05).cuda()
+    with torch.no_grad():
+        shc.bias.normal_(std=0.1)
+    x0 = torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16)
+    subs = [torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16) for _ in range(k)]
+    g = torch.randn(b, t, n, d, device="cuda", dtype=torch.bfloat16)
+
+    x_r = x0.clone().requires_grad_(True)
+    subs_r = [u.clone().requires_grad_(True) for u in subs]
+    s_r = x_r[:, :, None, :].expand(b, t, n, d)
+    pre_r, post_r = simplehc_group_gates_ref(s_r, shc.projection, shc.alpha, shc.bias, k)
+    base_r = simplehc_group_read_base_ref(s_r, pre_r)
+    outs_r = []
+    for a in range(k):
+        h = simplehc_sublayer_input_ref(base_r[:, :, a], pre_r[:, :, a], post_r[:, :, :a], outs_r)
+        outs_r.append(subs_r[a] + 0.1 * torch.nn.functional.rms_norm(h, (d,)))
+    out_r = simplehc_group_write_ref(s_r, outs_r, post_r)
+    gr = torch.autograd.grad(out_r, (x_r, *subs_r, shc.projection, shc.alpha, shc.bias), g)
+
+    for mode in ("3d", "4d_expand"):
+        x_f = x0.clone().requires_grad_(True)
+        subs_f = [u.clone().requires_grad_(True) for u in subs]
+        inp = x_f if mode == "3d" else x_f[:, :, None, :].expand(b, t, n, d)
+        out_f = shc.apply_group_prenormed(
+            inp, [lambda nh, u=u: u + 0.1 * nh for u in subs_f], sum_streams=False, fused=True
+        )
+        gf = torch.autograd.grad(out_f, (x_f, *subs_f, shc.projection, shc.alpha, shc.bias), g)
+        for a_t, b_t in zip([out_f, *gf], [out_r, *gr]):
+            close_bf16(a_t, b_t, relative=0.025)
+
+    # CUDAGraph capture & replay with mutated inputs (fresh module bound to capture stream)
+    shc_cg = SimpleHCGroupGates(width=d, streams=n, size=k, init_std=0.02, alpha_init=0.05).cuda()
+    with torch.no_grad():
+        shc_cg.projection.copy_(shc.projection)
+        shc_cg.alpha.copy_(shc.alpha)
+        shc_cg.bias.copy_(shc.bias)
+    x_cg = x0.clone().requires_grad_(True)
+    subs_cg = [u.clone().requires_grad_(True) for u in subs]
+    g_cg = g.clone()
+
+    def step():
+        x_cg.grad = None
+        for u in subs_cg:
+            u.grad = None
+        for p in shc_cg.parameters():
+            p.grad = None
+        out = shc_cg.apply_group_prenormed(
+            x_cg, [lambda nh, u=u: u + 0.1 * nh for u in subs_cg], sum_streams=False, fused=True
+        )
+        out.backward(g_cg)
+        return out
+
+    stream = torch.cuda.Stream()
+    with torch.cuda.stream(stream):
+        for _ in range(3):
+            step()
+    stream.synchronize()
+    cg = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(cg, stream=stream):
+        out_cg = step()
+    with torch.no_grad():
+        x_cg.normal_()
+        for u in subs_cg:
+            u.normal_()
+        g_cg.normal_()
+    cg.replay()
+    torch.cuda.synchronize()
+    cg_snap = [out_cg.detach().clone(), x_cg.grad.detach().clone(), shc_cg.projection.grad.detach().clone()]
+    out_eg = step()
+    torch.cuda.synchronize()
+    eg_snap = [out_eg.detach().clone(), x_cg.grad.detach().clone(), shc_cg.projection.grad.detach().clone()]
+    for a_t, b_t in zip(cg_snap, eg_snap):
+        close_bf16(a_t, b_t, relative=1e-4)
+
+
+@pytest.mark.parametrize("next_k,sum_final", [(4, False), (2, True)])
+def test_simplehc_cross_group_write_and_prepare_next_cuda(next_k: int, sum_final: bool):
+    from flash_residuals.modules.simplehc import SimpleHCGroupGates
+    from flash_residuals.ops.simplehc import (
+        simplehc_corr_norm_fast,
+        simplehc_group_prepare_fast,
+        simplehc_group_write_and_prepare_next_fast,
+        simplehc_group_write_fast,
+        simplehc_group_write_sum_fast,
+    )
+
+    torch.manual_seed(404 + next_k)
+    b, t, n, d = 2, 64, 4, 256
+    g1 = SimpleHCGroupGates(width=d, streams=n, size=4, init_std=0.02, alpha_init=0.05).cuda()
+    g2 = SimpleHCGroupGates(width=d, streams=n, size=next_k, init_std=0.02, alpha_init=0.05).cuda()
+    with torch.no_grad():
+        g1.bias.normal_(std=0.1)
+        g2.bias.normal_(std=0.1)
+    s0 = torch.randn(b, t, n, d, device="cuda", dtype=torch.bfloat16)
+    subs1 = [torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16) for _ in range(4)]
+    subs2 = [torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16) for _ in range(next_k)]
+    grad = torch.randn(b, t, d if sum_final else n * d, device="cuda", dtype=torch.bfloat16)
+    if not sum_final:
+        grad = grad.view(b, t, n, d)
+
+    def run(fused_boundary: bool):
+        s = s0.clone().requires_grad_(True)
+        u1 = [u.clone().requires_grad_(True) for u in subs1]
+        u2 = [u.clone().requires_grad_(True) for u in subs2]
+        nh0, st1 = simplehc_group_prepare_fast(s, g1.projection, g1.alpha, g1.bias, 4)
+        outs1 = [u1[0] + 0.1 * nh0]
+        for a in range(1, 4):
+            outs1.append(u1[a] + 0.1 * simplehc_corr_norm_fast(st1, a, outs1))
+        if fused_boundary:
+            nh0_2, st2 = simplehc_group_write_and_prepare_next_fast(
+                st1, outs1, g2.projection, g2.alpha, g2.bias, next_k
+            )
+        else:
+            s_mid = simplehc_group_write_fast(st1, outs1)
+            nh0_2, st2 = simplehc_group_prepare_fast(s_mid, g2.projection, g2.alpha, g2.bias, next_k)
+        outs2 = [u2[0] + 0.1 * nh0_2]
+        for a in range(1, next_k):
+            outs2.append(u2[a] + 0.1 * simplehc_corr_norm_fast(st2, a, outs2))
+        out = simplehc_group_write_sum_fast(st2, outs2) if sum_final else simplehc_group_write_fast(st2, outs2)
+        grads = torch.autograd.grad(
+            out,
+            (s, *u1, *u2, g1.projection, g1.alpha, g1.bias, g2.projection, g2.alpha, g2.bias),
+            grad,
+        )
+        return (out.detach(), *[x.detach() for x in grads])
+
+    ref = run(False)
+    got = run(True)
+    for a_t, b_t in zip(got, ref):
+        close_bf16(a_t, b_t, relative=0.01)

@@ -276,3 +276,32 @@ def test_mhc_phase2_cpu_fallback():
     ref_ys = mhc.write(mx, sub + 0.1 * ref_nh, po, fused=False).sum(dim=2)
     torch.testing.assert_close(ys, ref_ys, atol=1e-5, rtol=1e-5)
 
+
+def test_simplehc_fused_api_cpu_fallback():
+    torch.manual_seed(88)
+    b, t, n, d, k = 2, 8, 4, 32, 4
+    shc = SimpleHCGroupGates(width=d, streams=n, size=k, init_std=0.05, alpha_init=0.05)
+    with torch.no_grad():
+        shc.bias.normal_(std=0.1)
+    s = torch.randn(b, t, n, d, requires_grad=True)
+    subs = [torch.randn(b, t, d, requires_grad=True) for _ in range(k)]
+
+    ref_out = shc.apply_group(
+        s, [lambda h, u=u: u + 0.1 * torch.nn.functional.rms_norm(h, (d,)) for u in subs]
+    )
+    fast_out = shc.apply_group_prenormed(
+        s, [lambda nh, u=u: u + 0.1 * nh for u in subs], sum_streams=False
+    )
+    torch.testing.assert_close(fast_out, ref_out, atol=1e-5, rtol=1e-5)
+
+    # 3D Group-0 broadcast + sum_streams CPU fallback
+    x0 = torch.randn(b, t, d, requires_grad=True)
+    ref_sum = shc.apply_group(
+        x0[:, :, None, :].expand(b, t, n, d),
+        [lambda h, u=u: u + 0.1 * torch.nn.functional.rms_norm(h, (d,)) for u in subs],
+    ).sum(dim=2)
+    fast_sum = shc.apply_group_prenormed(
+        x0, [lambda nh, u=u: u + 0.1 * nh for u in subs], sum_streams=True
+    )
+    torch.testing.assert_close(fast_sum, ref_sum, atol=1e-5, rtol=1e-5)
+    _check_finite_grads(fast_sum.sum(), [x0, *subs, *shc.parameters()])

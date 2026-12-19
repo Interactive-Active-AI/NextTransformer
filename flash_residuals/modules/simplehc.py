@@ -6,9 +6,14 @@ import torch
 from torch import nn
 
 from flash_residuals.ops.simplehc import (
+    simplehc_corr_norm,
     simplehc_group_gates,
+    simplehc_group_prepare,
     simplehc_group_read_base,
     simplehc_group_write,
+    simplehc_group_write_and_prepare_next,
+    simplehc_group_write_fused,
+    simplehc_group_write_sum,
     simplehc_sublayer_input,
 )
 
@@ -53,3 +58,58 @@ class SimpleHCGroupGates(nn.Module):
             h = simplehc_sublayer_input(base[:, :, index], pre[:, :, index], post[:, :, :index], outputs)
             outputs.append(fn(h))
         return simplehc_group_write(streams, outputs, post)
+
+    def apply_group_prenormed(
+        self,
+        streams: torch.Tensor,
+        sublayers,
+        *,
+        sum_streams: bool = False,
+        fused: bool | None = None,
+    ) -> torch.Tensor:
+        """Run `size` pre-normed callables `fn(rms_norm(h)) -> out` using the fused SimpleHC pipeline."""
+        nh0, state = simplehc_group_prepare(
+            streams, self.projection, self.alpha, self.bias, self.size, fused=fused
+        )
+        outputs: list[torch.Tensor] = [sublayers[0](nh0)]
+        for index in range(1, self.size):
+            nh = simplehc_corr_norm(state, index, outputs)
+            outputs.append(sublayers[index](nh))
+        if sum_streams:
+            return simplehc_group_write_sum(state, outputs)
+        return simplehc_group_write_fused(state, outputs)
+
+
+def apply_simplehc_groups_prenormed(
+    groups,
+    x: torch.Tensor,
+    sublayers,
+    *,
+    fused: bool | None = None,
+) -> torch.Tensor:
+    """Run all SimpleHC groups end-to-end with cross-group boundary fusion and final stream sum.
+
+    `x` has shape `[B, T, D]` (unexpanded) or `[B, T, N, D]`. `sublayers` is a flat sequence of
+    pre-normed callables `fn(rms_norm(h)) -> out` whose total length equals `sum(g.size for g in groups)`.
+    Returns the final summed hidden state `[B, T, D]`.
+    """
+    n_groups = len(groups)
+    nh0, state = simplehc_group_prepare(
+        x, groups[0].projection, groups[0].alpha, groups[0].bias, groups[0].size, fused=fused
+    )
+    k = 0
+    for gi, gates in enumerate(groups):
+        outputs: list[torch.Tensor] = [sublayers[k](nh0)]
+        k += 1
+        for a in range(1, gates.size):
+            nh = simplehc_corr_norm(state, a, outputs)
+            outputs.append(sublayers[k](nh))
+            k += 1
+        if gi + 1 < n_groups:
+            nxt = groups[gi + 1]
+            nh0, state = simplehc_group_write_and_prepare_next(
+                state, outputs, nxt.projection, nxt.alpha, nxt.bias, nxt.size, fused=fused
+            )
+        else:
+            return simplehc_group_write_sum(state, outputs)
+    raise ValueError("groups must be non-empty")
