@@ -176,7 +176,7 @@ def sync_from_benchmark(data: dict[str, Any], run: dict[str, Any]) -> None:
         elif fast["oom"]:
             entry["status"] = "oom"
         else:
-            entry["status"] = "experimental" if entry["optimizationStage"] == "experimental_bf16" else "optimized"
+            entry["status"] = "optimized"
 
 
 def compute_pareto_frontier(
@@ -241,14 +241,12 @@ def format_markdown_table(data: dict[str, Any]) -> str:
                 torch_ov = f"{eff['torch_overhead_pct']:+.2f}%"
             else:
                 torch_ov = "-"
-            if eff.get("fast_oom"):
+            if eff.get("fast_oom") or e.get("status") == "oom":
                 flash_ov, vram = "OOM", "-"
             else:
                 flash_ov = f"**{eff['fast_overhead_pct']:+.2f}%**"
                 vram = f"{eff['peak_vram_gib']:.1f} GiB"
-            if stage == "experimental_bf16":
-                status = "Experimental BF16"
-            elif stage in ("fused_bf16", "fully_optimized"):
+            if stage in ("fused_bf16", "fully_optimized"):
                 status = "Fused BF16"
             elif stage == "initial_triton":
                 status = "Initial Triton"
@@ -306,7 +304,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
             finite_xs.append(float(eff['fast_overhead_pct']))
         if eff.get("torch_overhead_pct") is not None:
             finite_xs.append(float(eff['torch_overhead_pct']))
-        if eff.get("fast_oom") or eff.get("torch_oom"):
+        if eff.get("fast_oom") or eff.get("torch_oom") or e.get("status") == "oom":
             has_oom = True
 
     max_finite = max(finite_xs) if finite_xs else 320.0
@@ -406,7 +404,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
         hint = MAIN_HINTS.get(mid, {})
 
         # OOM even in Fast mode -> plot cleanly in the OOM column
-        if eff.get("fast_oom"):
+        if eff.get("fast_oom") or e.get("status") == "oom":
             xo = x_oom + oom_offsets.get(mid, 0.0)
             ax.scatter([xo], [y], s=st["size"] * 1.9, marker=st["marker"], color=halo, zorder=4)
             ax.scatter(
@@ -537,7 +535,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
     )
 
     shape = data.get("efficiencyProtocol", {}).get("modelShape", {})
-    hw = data.get("efficiencyProtocol", {}).get("hardware", "1x 80GB GPU (sm_90)")
+    hw = data.get("efficiencyProtocol", {}).get("hardware", "GPU unspecified")
     d_val = shape.get("D", 1536)
     l_val = shape.get("L", 23)
     b_val = shape.get("B", 8)

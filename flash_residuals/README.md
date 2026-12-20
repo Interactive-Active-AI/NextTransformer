@@ -4,23 +4,56 @@ Standalone PyTorch operators and Triton kernels for residual connections. Each f
 has a PyTorch reference you can run on CPU. The accelerated mHC and SimpleHC paths
 fuse pre-normalization, stream mixing and the final readout.
 
-The new fused BF16 mHC path is experimental. See [numerical agreement](#numerical-agreement)
-for the independent training check and the shared-weight diagnostic.
+## Hardware and training speed
 
-## Quality and training cost
+Both the [contributor's `sm_90` report](benchmarks/reports/sm90.md) and the
+[maintainer's `sm_80` run](benchmarks/measurements/single.json) show faster training
+steps with fused mHC and SimpleHC. Each used a single 80 GB-class GPU, D=1536, L=23,
+B=8, T=2048, BF16 autocast and fused AdamW in eager mode. Times are milliseconds per
+step. Speedup is PyTorch time divided by Triton time **within the same report**.
 
-In the [standalone benchmark](benchmarks/measurements/single.json), a Dense training step took
-**468.45 ms**. SimpleHC went from 655.67 to **496.89 ms**
-and mHC from 1047.09 to **557.43 ms** with the fused kernels.
-Each timing uses one 80 GB-class `sm_80` GPU, BF16, fused AdamW and the same
-`BenchmarkTransformerLM` backbone (D=1536, L=23, B=8, T=2048, 751,828,992 Dense parameters).
+| Family | `sm_90` reported · Torch → Triton | Speedup | `sm_80` measured · Torch → Triton | Speedup |
+|---|---:|---:|---:|---:|
+| mHC | 643.2 → 188.2 | **3.42×** | 1047.09 → 557.43 | **1.88×** |
+| SimpleHC | 373.7 → 163.9 | **2.28×** | 655.67 → 496.89 | **1.32×** |
+| HC | OOM → 384.0 | — | 1082.76 → 1000.36 | 1.08× |
+| AttnRes | 420.93 → 315.83 | 1.33× | 651.29 → 570.17 | 1.14× |
+| MSAR | OOM → OOM | — | OOM → OOM | — |
+| ButterflyRes | OOM → OOM | — | OOM → 964.79 | — |
+
+The `sm_90` width sweep reports a 1.36B-parameter Dense baseline at 156.7 ms.
+The `sm_80` measurements use the revised kernels and the standalone
+`BenchmarkTransformerLM` (751,828,992 Dense parameters, 468.45 ms). The software,
+revision and model can all affect timings. We have not retested the revised kernels
+on `sm_90`. Other GPU architectures remain unmeasured here.
+
+OOM means a particular run exhausted available memory. A dash indicates that a paired
+speedup could not be calculated. See [numerical agreement](#numerical-agreement) for
+the 50-step training results on each setup, including the `sm_80` mHC loss deviation.
+
+**Smaller batches on `sm_80`**. At D=1536, L=23 and T=2048, reducing the batch
+let both MSAR implementations fit. Each row has its own Dense measurement. Times are
+milliseconds per step and the peak is PyTorch's allocated memory for the Triton run.
+
+| Batch | Dense | Method | Torch → Triton | Speedup | Triton peak |
+|---|---:|---|---:|---:|---:|
+| [B=4](benchmarks/measurements/batch4.json) | 249.15 | MSAR | 1061.21 → 874.90 | 1.21× | 68.0 GiB |
+| [B=4](benchmarks/measurements/batch4.json) | 249.15 | ButterflyRes | OOM → 513.44 | — | 40.3 GiB |
+| [B=2](benchmarks/measurements/batch2.json) | 140.01 | MSAR | 556.99 → 464.80 | 1.20× | 38.9 GiB |
+| [B=2](benchmarks/measurements/batch2.json) | 140.01 | ButterflyRes | OOM → 284.41 | — | 25.1 GiB |
+| [B=1](benchmarks/measurements/batch1.json) | 84.13 | MSAR | 304.93 → 256.79 | 1.19× | 24.3 GiB |
+| [B=1](benchmarks/measurements/batch1.json) | 84.13 | ButterflyRes | 857.66 → 170.88 | 5.02× | 17.6 GiB |
+
+## Reference quality and `sm_80` training cost
+
+The figure and table below use the `sm_80` run for all timing comparisons.
 
 ![Reference quality and standalone training overhead by residual family](assets/leaderboard_pareto.png)
 
 | Method (`methodId`) | 49B CORE-22 (↑) | 49B Val BPB (↓) | PyTorch overhead | Triton overhead | Triton peak | Implementation |
 |---|---:|---:|---:|---:|---:|---|
 | Dense (`dense_full`) | 33.10 | 0.6672 | 0.00% | 0.00% | 40.8 GiB | Baseline |
-| mHC (`mhc`) | 35.33 (+2.23) | 0.6617 | +123.52% | **+18.99%** | 49.6 GiB | Experimental BF16 |
+| mHC (`mhc`) | 35.33 (+2.23) | 0.6617 | +123.52% | **+18.99%** | 49.6 GiB | Fused BF16 |
 | SimpleHC (`simplehc`) | 35.11 (+2.02) | 0.6628 | +39.97% | **+6.07%** | 43.0 GiB | Fused BF16 |
 | HC (`hc`) | 35.09 (+2.00) | 0.6644 | +131.14% | **+113.55%** | 60.4 GiB | Initial Triton |
 | iHC (Hy4) (`ihc`) | - | - | - | - | - | Reference only |
@@ -45,7 +78,7 @@ The [benchmark guide](benchmarks/README.md) explains how to refresh the
 |---|---|---|---|---|---|
 | Common | `flash_residuals.ops.common` | Baseline primitive | `RMSNorm` + ATen-order primitives | `rms_norm_ref` | Bit-exact (`exact`) |
 | Base residual | `flash_residuals.ops.base` | Baseline primitive | `ResidualMix`, `AddNorm`, `MixNorm`, `AddMixNorm`, `GradSum`, `ValueResidual` | `residual_mix_ref`, `add_norm_ref`, `mix_norm_ref`, `add_mix_norm_ref`, `value_residual_ref` | Bit-exact (`exact`) |
-| Manifold HC (mHC) | `flash_residuals.ops.mhc` | Fused BF16 | `SinkhornKnopp`, `NormProj`, `MhcGatingSinkhorn`, `MhcReadMix`, `HyperWrite`, fast BF16 `mhc_read_pre_norm`, `mhc_mix_write`, `mhc_mix_write_sum` | `sinkhorn_knopp_ref`, `mhc_maps_ref`, `mhc_read_ref`, `mhc_write_ref` | Bit-exact (`exact=True`) & experimental BF16 (`exact=False`) |
+| Manifold HC (mHC) | `flash_residuals.ops.mhc` | Fused BF16 | `SinkhornKnopp`, `NormProj`, `MhcGatingSinkhorn`, `MhcReadMix`, `HyperWrite`, fast BF16 `mhc_read_pre_norm`, `mhc_mix_write`, `mhc_mix_write_sum` | `sinkhorn_knopp_ref`, `mhc_maps_ref`, `mhc_read_ref`, `mhc_write_ref` | Bit-exact (`exact=True`) & BF16 (`exact=False`) |
 | SimpleHC | `flash_residuals.ops.simplehc` | Fused BF16 | `simplehc_group_prepare`, `simplehc_corr_norm`, `simplehc_group_write_fused`, `simplehc_group_write_and_prepare_next`, `simplehc_group_write_sum` | `simplehc_group_gates_ref`, `simplehc_group_read_base_ref`, `simplehc_sublayer_input_ref`, `simplehc_group_write_ref` | Fused BF16 & Reference |
 | Hyper-Connections (HC) | `flash_residuals.ops.hc` | Initial Triton | `NormDualProj`, `HcReadMix`, `HyperWrite` | `hc_read_ref`, `hc_write_ref` | Bit-exact (`exact`) |
 | Attention Residuals | `flash_residuals.ops.attnres` | Initial Triton | `DepthWeights`, `DepthMix` | `depth_attention_ref` | Bit-exact (`exact`) |
@@ -56,6 +89,11 @@ The [benchmark guide](benchmarks/README.md) explains how to refresh the
 
 ## Quick usage
 
+The new fast reads take CUDA BF16 activations on the active device and 2, 4 or 8
+streams. mHC supports widths divisible by 4 through 8192. SimpleHC supports widths
+divisible by 64 through 4096 and group sizes 1–4. The speed measurements above use
+four streams. CPU users can run the reference implementations.
+
 ```python
 from flash_residuals import HyperConnection, ManifoldHyperConnection, AttentionResidualRead
 from flash_residuals.ops import sinkhorn_knopp, depth_attention, hc_read, hc_write
@@ -65,7 +103,7 @@ At dispatch points, use `fused=None` (auto-dispatch to Triton on eligible CUDA
 tensors with clean fallback to the reference implementation), `fused=False` (force PyTorch
 reference), or `fused=True` (require Triton).
 
-### Fast mHC (experimental BF16, fused pre-RMSNorm & deferred mixing)
+### Fast mHC (BF16, fused pre-RMSNorm & deferred mixing)
 
 To eliminate redundant `4D`-wide HBM traffic, the fast mHC path fuses parameterless sublayer
 pre-RMSNorm into `read_pre_norm` and defers `H_res @ streams` into `mix_write` (fusing
@@ -144,6 +182,9 @@ for gi, gates in enumerate(groups):
 
 ## Scaling with width and depth
 
+These plots show `sm_80`. The [`sm_90` report](benchmarks/reports/sm90.md) retains
+the contributor's five width and six depth measurements, including peak memory.
+
 ![Step overhead at five widths and six depths](assets/e2e_overhead_scaling.png)
 
 Each row reports the mean step time in milliseconds after three warmups and six timed steps.
@@ -183,6 +224,11 @@ mHC and SimpleHC have four streams. SimpleHC groups four consecutive sublayers w
 
 ## Numerical agreement
 
+On the submitted `sm_90` setup, the [contributor](benchmarks/reports/sm90.md#short-training-comparison)
+reported relative loss differences **at step 50** of 1.22e-6 for mHC and 4.14e-5
+for SimpleHC. The table below uses **maxima across 50 steps** on `sm_80` with
+the [revised kernels](https://github.com/Interactive-Active-AI/NextTransformer/commit/3e0b3b5f331144e804d05daf115d91b6e8abd21e).
+
 The [50-step check](benchmarks/README.md#check-the-implementations) compares the
 fused BF16 paths against PyTorch on synthetic next-token prediction (D=1536, L=23, B=2,
 T=1024). It flags any step with relative loss error above 0.1% or global gradient
@@ -195,9 +241,9 @@ norm error above 1%. The table shows the largest relative errors observed on `sm
 | SimpleHC | Shared weights | 0.0125% | 0.0212% | Pass |
 | mHC | Shared weights | 0.00439% | 0.00604% | Pass |
 
-**The fused mHC path is experimental.** The two optimizers can follow different
-trajectories. With deterministic reductions enabled, the independent mHC check
-reproduced the same loss deviation across repeated runs. At the timing revision with atomic reductions,
+**On this `sm_80` setup**, the two mHC optimizers followed different
+trajectories. With deterministic reductions enabled, the independent mHC check reproduced
+the same loss deviation across repeated runs. At the timing revision with atomic reductions,
 separate trials fell on both sides of the loss threshold. Use the default
 `mhc.read(..., exact=True)` and `mhc.write(..., exact=True)` for exact behavior.
 

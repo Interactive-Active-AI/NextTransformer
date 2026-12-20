@@ -57,7 +57,7 @@
     {
       "methodId": "mhc",
       "name": "mHC",
-      "status": "experimental",
+      "status": "optimized",
       "quality": {
         "val_bpb": 0.661665,
         "core": 0.353278,
@@ -73,7 +73,7 @@
         "peak_vram_gib": 49.63,
         "speedup_vs_torch": 1.88
       },
-      "optimizationStage": "experimental_bf16"
+      "optimizationStage": "fused_bf16"
     },
     {
       "methodId": "simplehc",

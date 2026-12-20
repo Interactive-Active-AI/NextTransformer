@@ -4,6 +4,20 @@ Run these commands from a checkout or install the standalone package with
 `pip install './flash_residuals[triton,plots]'`. The benchmark model only imports PyTorch
 and Flash Residuals. Plotting uses Matplotlib. CUDA is required for timings and training parity.
 
+## Choose a hardware profile
+
+- [`sm_90` contributor report](reports/sm90.md) preserves the original width and depth
+  tables, the short training results and the [submitted leaderboard](reports/sm90.json).
+  The submitted timings apply to the original kernels.
+- [`sm_80` maintainer results](../README.md#hardware-and-training-speed) include
+  [paired timings](measurements/single.json) on the revised implementation.
+  The reproduction commands below target this standalone setup.
+
+Keep hardware profiles separate. Use each method's own PyTorch timing for speedup.
+Only compute overhead when the matching Dense baseline is available. Record the GPU
+capability, memory, software versions, code revision and model shape for each run.
+An OOM applies to the tested batch, sequence length and memory budget.
+
 ## What the numbers measure
 
 `BenchmarkTransformerLM` uses a 32,768-token embedding, causal SDPA, a squared ReLU MLP of
@@ -23,7 +37,7 @@ raise an error. Each plot treats an out-of-memory result as a missing timing.
 The checked-in [single point](measurements/single.json), [width sweep](measurements/hidden.json)
 and [depth sweep](measurements/depth.json) use one 80 GB-class GPU (`sm_80`) per run with
 PyTorch 2.9.1+cu128, CUDA 12.8 and Triton 3.5.1. Each file includes its own settings,
-baseline, mean latency and peak memory. We timed
+baseline, mean latency and peak memory. The main three files use
 [revision f5c4c5c](https://github.com/Interactive-Active-AI/NextTransformer/commit/f5c4c5c46689078bb51881d2b996cea31b54b91d)
 with deterministic algorithms disabled. Timings vary with hardware and load.
 
@@ -46,8 +60,8 @@ value or if the largest relative difference exceeds 0.001 for loss or 0.01 for g
 The parity command requests deterministic PyTorch operations to reduce reference noise.
 The mHC pre-normalization backward pass then uses fixed-order reductions for
 the gate, bias and projection gradients. SimpleHC still uses some atomic reductions.
-The [observed results](../README.md#numerical-agreement) include a failing independent
-mHC loss check on `sm_80`. This short check does not establish
+The [observed results](../README.md#numerical-agreement) include an independent mHC loss
+deviation above tolerance on `sm_80`. This short check does not establish
 long-run convergence or downstream quality.
 
 To isolate numerical differences at the same weights, run the diagnostic below.
@@ -75,6 +89,19 @@ independent quality measurements in [leaderboard.json](leaderboard.json).
 To refresh quality in a checkout, add `--sync-nextt-results results/runs`. Only complete,
 matching protocol records at the expected step are accepted. Use `--write-json` to persist
 changes to a writable leaderboard file selected with `--leaderboard`.
+
+## Check memory at smaller batch sizes
+
+The [B=4](measurements/batch4.json), [B=2](measurements/batch2.json) and [B=1](measurements/batch1.json) measurements use
+the same `sm_80` setup and a new Dense measurement at each batch size.
+
+```bash
+for batch in 4 2 1; do
+    python -m flash_residuals.benchmarks.bench_e2e --batch-size "$batch" \
+        --methods dense,msar_torch,msar_fast,butterfly_res_torch,butterfly_res_fast \
+        --out-json "batch$batch.json"
+done
+```
 
 ## Reproduce the scaling figure
 
