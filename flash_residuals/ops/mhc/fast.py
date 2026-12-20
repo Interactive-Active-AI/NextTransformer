@@ -191,12 +191,21 @@ def _get_sk_scratch(device: torch.device, numel: int) -> torch.Tensor:
 
 
 @triton.jit
+def _sk_accumulate(base, idx, value, WIDTH: tl.constexpr, PARTIALS: tl.constexpr):
+    if PARTIALS:
+        tl.store(base + tl.program_id(0).to(tl.int64) * WIDTH + idx, value)
+    else:
+        tl.atomic_add(base + idx, value)
+
+
+@triton.jit
 def _fast_mhc_gating_sk_bwd_l1(
     RAW, RSTD, BIAS, GATES, PRE, POST, RES, GPRE, GPOST, GRES,
     G_SCALED, COEFF, DBIAS, DGATES, SCRATCH,
     M, ITERS, INV_K, N: tl.constexpr, ROWS: tl.constexpr,
     HAS_PRE: tl.constexpr, HAS_POST: tl.constexpr, HAS_RES: tl.constexpr,
     NEED_BIAS: tl.constexpr, NEED_GATES: tl.constexpr, NEED_COEFF: tl.constexpr,
+    PARTIALS: tl.constexpr = False,
 ):
     """Sinkhorn backward: SCRATCH has (M, ITERS, 2, N, N) layout."""
     C: tl.constexpr = 2 * N + N * N
@@ -222,9 +231,9 @@ def _fast_mhc_gating_sk_bwd_l1(
     if NEED_COEFF:
         dot_gy = tl.sum(dl_p * lp, axis=1)
     if NEED_BIAS:
-        tl.atomic_add(DBIAS + idx, tl.sum(dup, axis=0))
+        _sk_accumulate(DBIAS, idx, tl.sum(dup, axis=0), C, PARTIALS)
     if NEED_GATES:
-        tl.atomic_add(DGATES + 0, tl.sum(dup * lp))
+        _sk_accumulate(DGATES, 0, tl.sum(dup * lp), 3, PARTIALS)
 
     lpo = tl.load(RAW + rows[:, None] * C + (N + idx)[None, :], mask=mask_n, other=0.0).to(tl.float32) * r[:, None]
     if HAS_POST:
@@ -238,9 +247,9 @@ def _fast_mhc_gating_sk_bwd_l1(
     if NEED_COEFF:
         dot_gy += tl.sum(dl_po * lpo, axis=1)
     if NEED_BIAS:
-        tl.atomic_add(DBIAS + N + idx, tl.sum(dupo, axis=0))
+        _sk_accumulate(DBIAS, N + idx, tl.sum(dupo, axis=0), C, PARTIALS)
     if NEED_GATES:
-        tl.atomic_add(DGATES + 1, tl.sum(dupo * lpo))
+        _sk_accumulate(DGATES, 1, tl.sum(dupo * lpo), 3, PARTIALS)
 
     flat_ij = idx[:, None] * N + idx[None, :]
     mask_nn = live[:, None, None]
@@ -274,9 +283,9 @@ def _fast_mhc_gating_sk_bwd_l1(
         dot_gy += tl.sum(tl.sum(dl_r * lr, axis=2), axis=1)
         tl.store(COEFF + rows, (r * r * INV_K) * dot_gy, mask=live)
     if NEED_BIAS:
-        tl.atomic_add(DBIAS + 2 * N + flat_ij, tl.sum(da, axis=0))
+        _sk_accumulate(DBIAS, 2 * N + flat_ij, tl.sum(da, axis=0), C, PARTIALS)
     if NEED_GATES:
-        tl.atomic_add(DGATES + 2, tl.sum(da * lr))
+        _sk_accumulate(DGATES, 2, tl.sum(da * lr), 3, PARTIALS)
 
 
 @triton.jit
@@ -1526,8 +1535,15 @@ class FastMhcReadPreNorm(torch.autograd.Function):
             warps_sk = 2 if n <= 4 else 4
             g_scaled = torch.empty((m, c), device=streams.device, dtype=torch.bfloat16)
             coeff = torch.empty(m, device=streams.device, dtype=torch.float32) if need_s else rstd
+            # Avoid schedule-dependent FP32 atomics in deterministic mode.
+            # Each CTA writes one partial, then PyTorch reduces in a fixed order.
+            deterministic = torch.are_deterministic_algorithms_enabled()
             d_proj_f32 = None
-            if used_k1 and need_bias and need_gates and bias.dtype == torch.float32 and gates.dtype == torch.float32:
+            if deterministic:
+                blocks = triton.cdiv(m, rows_sk)
+                d_bias_buf = bias.new_empty((blocks, c)) if need_bias else bias
+                d_gates_buf = gates.new_empty((blocks, 3)) if need_gates else gates
+            elif used_k1 and need_bias and need_gates and bias.dtype == torch.float32 and gates.dtype == torch.float32:
                 d_all = torch.zeros(k * c + c + 3, device=streams.device, dtype=torch.float32)
                 d_proj_f32 = d_all[:k * c].view(k, c)
                 d_bias_buf = d_all[k * c:k * c + c]
@@ -1546,22 +1562,27 @@ class FastMhcReadPreNorm(torch.autograd.Function):
                 raw, rstd, bias, gates, pre, post, res, d_pre, gp_c, d_res, g_scaled, coeff, d_bias_buf,
                 d_gates_buf, sk_scratch, m, ctx.iterations, 1.0 / k,
                 N=n, ROWS=rows_l1, HAS_PRE=has_h, HAS_POST=has_post, HAS_RES=has_res, NEED_BIAS=need_bias,
-                NEED_GATES=need_gates, NEED_COEFF=need_s, num_warps=warps_l1,
+                NEED_GATES=need_gates, NEED_COEFF=need_s, PARTIALS=deterministic, num_warps=warps_l1,
             )
             if need_bias:
-                d_bias = d_bias_buf
+                d_bias = d_bias_buf.sum(0) if deterministic else d_bias_buf
             if need_gates:
-                d_gates = d_gates_buf
+                d_gates = d_gates_buf.sum(0) if deterministic else d_gates_buf
 
             if used_k1:
                 bc = max(16, triton.next_power_of_2(c))
                 bm, bk, chunk_m = 64, 128, (24 if m >= 4096 else 4)
-                if d_proj_f32 is None:
+                if deterministic:
+                    chunks = triton.cdiv(m, bm * chunk_m)
+                    d_proj_f32 = torch.empty((chunks, k, c), device=streams.device, dtype=torch.float32)
+                elif d_proj_f32 is None:
                     d_proj_f32 = torch.zeros((k, c), device=streams.device, dtype=torch.float32)
                 _mhc_bwd_k3_dx_add_dproj_kernel[(triton.cdiv(k, bk), triton.cdiv(m, bm * chunk_m))](
                     x2d, g_scaled, projection, coeff, d_streams.view(m, k), d_proj_f32, m,
-                    K=k, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3,
+                    K=k, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, PARTIALS=deterministic, num_warps=4, num_stages=3,
                 )
+                if deterministic:
+                    d_proj_f32 = d_proj_f32.sum(0)
                 d_proj = d_proj_f32 if ctx.proj_dtype == torch.float32 else d_proj_f32.to(ctx.proj_dtype)
             else:
                 proj_bf = projection.to(torch.bfloat16)
@@ -1904,6 +1925,7 @@ def _mhc_bwd_k3_dx_add_dproj_kernel(
     X, G_SCALED, PROJ, COEFF, D_STREAMS, D_PROJ,
     M, K: tl.constexpr, C: tl.constexpr,
     BM: tl.constexpr, BK: tl.constexpr, BC: tl.constexpr, CHUNK_M: tl.constexpr,
+    PARTIALS: tl.constexpr = False,
 ):
     """Fused K3: D_STREAMS += g_scaled @ proj^T - coeff * X AND D_PROJ += X^T @ g_scaled (2.72 TB/s)."""
     pid_k = tl.program_id(0).to(tl.int64)
@@ -1933,7 +1955,12 @@ def _mhc_bwd_k3_dx_add_dproj_kernel(
         out = cur + dx - coeff * x_bf.to(tl.float32)
         tl.store(D_STREAMS + rows[:, None] * K + cols[None, :], out.to(tl.bfloat16), mask=mask)
 
-    tl.atomic_add(D_PROJ + cols[:, None] * C + c_idx[None, :], dp, mask=p_mask)
+    dst = D_PROJ + cols[:, None] * C + c_idx[None, :]
+    if PARTIALS:
+        tl.store(dst + pid_cm * K * C, dp, mask=p_mask)
+    else:
+        tl.atomic_add(dst, dp, mask=p_mask)
+
 
 __all__ = [
     "FastHyperWrite",

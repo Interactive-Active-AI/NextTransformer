@@ -121,3 +121,30 @@ def test_mhc_fused_write_preserves_bf16_rounding():
         actual = write(state, sub, post, fused=True)
         expected = write(state, sub, post, fused=False)
         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+@cuda
+def test_mhc_prenorm_deterministic_partial_reductions():
+    torch.manual_seed(48)
+    layer = ManifoldHyperConnection(128).cuda()
+    with torch.no_grad():
+        layer.projection.normal_(std=0.02)
+    # Exercise multiple chunks and a partial final CTA in both reductions.
+    x = torch.randn(1, 513, 4, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    upstream = torch.randn_like(x)
+
+    def gradients():
+        h, state, post = layer.read_pre_norm(x, fused=True)
+        y = layer.mix_write(state, h, post, fused=True)
+        return torch.autograd.grad(y, (x, *layer.parameters()), upstream)
+
+    enabled = torch.are_deterministic_algorithms_enabled()
+    warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+    try:
+        torch.use_deterministic_algorithms(True)
+        first, second = gradients(), gradients()
+        torch.testing.assert_close(first, second, rtol=0, atol=0)
+        torch.use_deterministic_algorithms(False)
+        torch.testing.assert_close(first, gradients(), rtol=2e-5, atol=2e-5)
+    finally:
+        torch.use_deterministic_algorithms(enabled, warn_only=warn_only)

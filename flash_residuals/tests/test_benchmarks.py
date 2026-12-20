@@ -54,3 +54,29 @@ def test_benchmark_records_actual_settings(monkeypatch, tmp_path):
     meta = json.loads(out.read_text())["meta"]
     assert meta["optimizer"] is None and meta["lr"] is None
     assert (meta["streams"], meta["group_size"], meta["warmup"], meta["steps"]) == (8, 2, 1, 5)
+
+
+def test_shared_weights_follow_reference_updates(monkeypatch):
+    from flash_residuals.benchmarks import verify_parity
+
+    class ScalarModel(torch.nn.Module):
+        def __init__(self, method, width, layers):
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.tensor(2.0 if method == "ref" else 0.0))
+
+        def cuda(self):
+            return self
+
+    def metrics(model, x, y):
+        model.zero_grad(set_to_none=True)
+        loss = model.weight.square()
+        loss.backward()
+        return loss.item(), model.weight.grad.item()
+
+    monkeypatch.setattr(verify_parity, "BenchmarkTransformerLM", ScalarModel)
+    monkeypatch.setattr(verify_parity, "step_metrics", metrics)
+    lr, gr, lf, gf = verify_parity.compare_shared_weights(
+        "ref", "fast", [(None, None)] * 3, width=1, layers=1, lr=0.1
+    )
+    assert lr == lf and gr == gf
+    assert lr[0] > lr[1] > lr[2]

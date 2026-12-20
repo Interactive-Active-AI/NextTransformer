@@ -37,23 +37,47 @@ def max_relative_error(reference: list[float], actual: list[float]) -> float:
     return worst
 
 
+def step_metrics(model, x: torch.Tensor, y: torch.Tensor) -> tuple[float, float]:
+    model.zero_grad(set_to_none=True)
+    with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+        loss = model(x, y)
+    loss.backward()
+    norm = torch.sqrt(sum(p.grad.float().pow(2).sum() for p in model.parameters() if p.grad is not None))
+    return loss.detach().item(), norm.item()
+
+
 def run_training(method: str, batches: list[tuple[torch.Tensor, torch.Tensor]], *, width: int, layers: int, lr: float):
     torch.manual_seed(42)
     model = BenchmarkTransformerLM(method=method, width=width, layers=layers).cuda()
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.1, fused=True)
     losses, gnorms = [], []
     for x, y in batches:
-        opt.zero_grad(set_to_none=True)
-        with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-            loss = model(x, y)
-        loss.backward()
-        gn = torch.sqrt(sum(p.grad.float().pow(2).sum() for p in model.parameters() if p.grad is not None)).item()
+        loss, gn = step_metrics(model, x, y)
         opt.step()
-        losses.append(loss.detach().item())
+        losses.append(loss)
         gnorms.append(gn)
     del model, opt
     torch.cuda.empty_cache()
     return losses, gnorms
+
+
+def compare_shared_weights(ref_method, fast_method, batches, *, width, layers, lr):
+    """Measure local differences at each reference iterate, without accumulating optimizer drift."""
+    torch.manual_seed(42)
+    ref = BenchmarkTransformerLM(method=ref_method, width=width, layers=layers).cuda()
+    fast = BenchmarkTransformerLM(method=fast_method, width=width, layers=layers).cuda()
+    opt = torch.optim.AdamW(ref.parameters(), lr=lr, weight_decay=0.1, fused=True)
+    ref_losses, ref_norms, fast_losses, fast_norms = [], [], [], []
+    for x, y in batches:
+        fast.load_state_dict(ref.state_dict())
+        ref_loss, ref_norm = step_metrics(ref, x, y)
+        fast_loss, fast_norm = step_metrics(fast, x, y)
+        opt.step()
+        ref_losses.append(ref_loss)
+        ref_norms.append(ref_norm)
+        fast_losses.append(fast_loss)
+        fast_norms.append(fast_norm)
+    return ref_losses, ref_norms, fast_losses, fast_norms
 
 
 def main() -> None:
@@ -67,6 +91,8 @@ def main() -> None:
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--tol-loss-rel", type=float, default=1e-3)
     ap.add_argument("--tol-gnorm-rel", type=float, default=1e-2)
+    ap.add_argument("--shared-weights", action="store_true",
+                    help="Diagnostic only. Copy the current reference weights to the fast model before every step.")
     args = ap.parse_args()
 
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
@@ -91,11 +117,17 @@ def main() -> None:
         pool.append((seq[:, :-1].contiguous(), seq[:, 1:].contiguous()))
     batches = [pool[i % len(pool)] for i in range(args.steps)]
 
+    print("Shared-weight diagnostic (only the reference updates)" if args.shared_weights
+          else "Independent training runs (both optimizers update)", flush=True)
     failed = False
     for name in methods:
         ref_m, fast_m = PARITY_PAIRS[name]
-        ln, gn = run_training(ref_m, batches, width=args.width, layers=args.layers, lr=args.lr)
-        lf, gf = run_training(fast_m, batches, width=args.width, layers=args.layers, lr=args.lr)
+        settings = dict(width=args.width, layers=args.layers, lr=args.lr)
+        if args.shared_weights:
+            ln, gn, lf, gf = compare_shared_weights(ref_m, fast_m, batches, **settings)
+        else:
+            ln, gn = run_training(ref_m, batches, **settings)
+            lf, gf = run_training(fast_m, batches, **settings)
 
         max_rl = max_relative_error(ln, lf)
         max_rg = max_relative_error(gn, gf)
