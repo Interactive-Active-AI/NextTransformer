@@ -16,12 +16,15 @@ dependencies = [
 [project.optional-dependencies]
 triton = ["triton>=3.0"]
 dev = ["pytest>=8.0"]
+plots = ["matplotlib>=3.7"]
 
 [tool.hatch.build.targets.wheel]
 only-include = [
     "__init__.py",
     "ops",
     "modules",
+    "benchmarks",
+    "assets",
     "utils",
     "README.md",
     "THIRD_PARTY_NOTICES.md",

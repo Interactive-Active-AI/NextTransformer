@@ -1,0 +1,62 @@
+{
+  "meta": {
+    "torch": "2.9.1+cu128",
+    "cuda": "12.8",
+    "capability": "sm_80",
+    "device_memory_bytes": 85167243264,
+    "model": "BenchmarkTransformerLM",
+    "activation_checkpointing": false,
+    "cudagraph": false,
+    "torch_compile": false,
+    "dtype": "bfloat16_autocast",
+    "optimizer": "AdamW(fused=True)",
+    "lr": 0.0001,
+    "triton": "3.5.1",
+    "streams": 4,
+    "group_size": 4,
+    "warmup": 3,
+    "steps": 6,
+    "revision": "591b971a6b93c89136742e5fe54c4b26fa218d4b"
+  },
+  "sweep": "none",
+  "rows": [
+    {
+      "width": 1536,
+      "layers": 23,
+      "batch_size": 4,
+      "seq_len": 2048,
+      "results": {
+        "dense": {
+          "ms": 249.15,
+          "mem_gib": 25.29,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "msar_torch": {
+          "ms": 1061.21,
+          "mem_gib": 69.07,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "msar_fast": {
+          "ms": 874.9,
+          "mem_gib": 68.03,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "butterfly_res_torch": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "butterfly_res_fast": {
+          "ms": 513.44,
+          "mem_gib": 40.33,
+          "params_b": 0.76,
+          "oom": false
+        }
+      }
+    }
+  ]
+}

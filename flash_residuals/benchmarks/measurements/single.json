@@ -1,0 +1,110 @@
+{
+  "meta": {
+    "torch": "2.9.1+cu128",
+    "cuda": "12.8",
+    "capability": "sm_80",
+    "device_memory_bytes": 85167243264,
+    "model": "BenchmarkTransformerLM",
+    "activation_checkpointing": false,
+    "cudagraph": false,
+    "torch_compile": false,
+    "dtype": "bfloat16_autocast",
+    "optimizer": "AdamW(fused=True)",
+    "lr": 0.0001,
+    "triton": "3.5.1",
+    "streams": 4,
+    "group_size": 4,
+    "warmup": 3,
+    "steps": 6,
+    "revision": "f5c4c5c46689078bb51881d2b996cea31b54b91d"
+  },
+  "sweep": "none",
+  "rows": [
+    {
+      "width": 1536,
+      "layers": 23,
+      "batch_size": 8,
+      "seq_len": 2048,
+      "results": {
+        "dense": {
+          "ms": 468.45,
+          "mem_gib": 40.83,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "simplehc_torch": {
+          "ms": 655.67,
+          "mem_gib": 50.82,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "simplehc_fast": {
+          "ms": 496.89,
+          "mem_gib": 43.01,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "mhc_torch": {
+          "ms": 1047.09,
+          "mem_gib": 62.79,
+          "params_b": 0.76,
+          "oom": false
+        },
+        "mhc_fast": {
+          "ms": 557.43,
+          "mem_gib": 49.63,
+          "params_b": 0.76,
+          "oom": false
+        },
+        "hc_torch": {
+          "ms": 1082.76,
+          "mem_gib": 68.99,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "hc_fast": {
+          "ms": 1000.36,
+          "mem_gib": 60.37,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "attnres_torch": {
+          "ms": 651.29,
+          "mem_gib": 45.26,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "attnres_fast": {
+          "ms": 570.17,
+          "mem_gib": 45.26,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "msar_torch": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "msar_fast": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "butterfly_res_torch": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "butterfly_res_fast": {
+          "ms": 964.79,
+          "mem_gib": 70.79,
+          "params_b": 0.76,
+          "oom": false
+        }
+      }
+    }
+  ]
+}
