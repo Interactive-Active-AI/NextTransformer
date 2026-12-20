@@ -4,7 +4,7 @@ Reads `leaderboard.json` (compatible with NextTransformer `results/runs/*.json`
 methodId keys, with zero runtime dependency on `nexttransformer`), optionally
 syncs official 49B quality metrics from a NextTransformer checkout, renders a
 clean, neutral, uniform-linear CORE-22 Pareto figure with a far-right
-`OOM (>80G)` column, and can print a Markdown table.
+`OOM` column, and can print a Markdown table.
 
 Examples:
     # Standalone (uses bundled leaderboard.json)
@@ -21,11 +21,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Any
 
 DEFAULT_JSON = Path(__file__).resolve().parent / "leaderboard.json"
-DEFAULT_OUT = Path(__file__).resolve().parents[1] / "assets" / "leaderboard_pareto.png"
+DEFAULT_OUT = Path("leaderboard_pareto.png")
 
 # Balanced editorial palette with equal visual weight across all methods
 METHOD_STYLE: dict[str, dict[str, Any]] = {
@@ -48,12 +49,12 @@ FALLBACK_PALETTE = [
 MAIN_HINTS: dict[str, dict[str, Any]] = {
     "dense_full": {"fast_xy": (9, -12), "fast_ha": "left", "fast_va": "top"},
     "simplehc": {
-        "fast_xy": (9, -14),
+        "fast_xy": (7, -12),
         "fast_ha": "left",
         "fast_va": "top",
-        "torch_xy": (0, 14),
-        "torch_ha": "center",
-        "torch_va": "bottom",
+        "torch_xy": (6, -9),
+        "torch_ha": "left",
+        "torch_va": "top",
         "rad": 0.0,
     },
     "mhc": {
@@ -66,11 +67,11 @@ MAIN_HINTS: dict[str, dict[str, Any]] = {
         "rad": 0.0,
     },
     "hc": {
-        "fast_xy": (0, -14),
+        "fast_xy": (-12, -15),
         "fast_ha": "center",
         "fast_va": "top",
-        "torch_xy": (-8, -12),
-        "torch_ha": "right",
+        "torch_xy": (4, -13),
+        "torch_ha": "left",
         "torch_va": "top",
         "rad": -0.05,
     },
@@ -98,6 +99,7 @@ MAIN_HINTS: dict[str, dict[str, Any]] = {
 
 def sync_from_nextt_runs(data: dict[str, Any], runs_dir: Path) -> int:
     """Sync official Val BPB, CORE, and GFLOPs/token from NextTransformer runs."""
+    source = data["qualitySource"]
     updated = 0
     for entry in data.get("entries", []):
         mid = entry["methodId"]
@@ -107,23 +109,76 @@ def sync_from_nextt_runs(data: dict[str, Any], runs_dir: Path) -> int:
         run = json.loads(run_path.read_text())
         val_series = run.get("val") or []
         core_series = run.get("core") or []
+        if (
+            run.get("methodId") != mid or run.get("cohort") != source["cohort"]
+            or run.get("protocol") != source["protocol"] or not run.get("complete")
+            or run.get("step") != source["step"] or not val_series or not core_series
+            or any(series[-1]["step"] != source["step"] for series in (val_series, core_series))
+        ):
+            raise ValueError(f"{mid}: expected a complete {source['cohort']} record at step {source['step']}")
         tc = run.get("trainingCompute") or {}
         q = entry.setdefault("quality", {})
-        if val_series:
-            q["val_bpb"] = round(float(val_series[-1]["value"]), 6)
-        if core_series:
-            q["core"] = round(float(core_series[-1]["value"]), 6)
+        q["val_bpb"] = round(float(val_series[-1]["value"]), 6)
+        q["core"] = round(float(core_series[-1]["value"]), 6)
         if "averageGflopsPerInputToken" in tc:
             q["gflops_per_token"] = round(float(tc["averageGflopsPerInputToken"]), 4)
         updated += 1
     return updated
 
 
+def sync_from_benchmark(data: dict[str, Any], run: dict[str, Any]) -> None:
+    """Replace all timings together, using only a single standalone run and its own Dense baseline."""
+    meta = run["meta"]
+    if len(run["rows"]) != 1 or meta["model"] != "BenchmarkTransformerLM":
+        raise ValueError("Use a single point from bench_e2e with a Dense baseline")
+    if (
+        meta["optimizer"] != "AdamW(fused=True)" or meta["dtype"] != "bfloat16_autocast"
+        or meta["warmup"] < 3 or meta["steps"] < 6
+        or meta["cudagraph"] or meta["torch_compile"] or meta["activation_checkpointing"]
+    ):
+        raise ValueError("Expected eager BF16 with fused AdamW, >=3 warmups and >=6 timed steps")
+    row = run["rows"][0]
+    results = row["results"]
+    baseline = results.get("dense", {}).get("ms")
+    if not baseline or not math.isfinite(baseline) or baseline <= 0:
+        raise ValueError("A finite positive Dense latency is required")
+    protocol = data["efficiencyProtocol"]
+    protocol.update(
+        hardware=f"1x {meta['device_memory_bytes'] / 2**30:.0f} GiB GPU ({meta['capability']})",
+        modelShape=dict(D=row["width"], L=row["layers"], B=row["batch_size"],
+                        T=row["seq_len"], N=meta["streams"], K=meta["group_size"]),
+        model=meta["model"], denseParamsB=results["dense"]["params_b"],
+        software={k: meta[k] for k in ("torch", "triton", "cuda")},
+        warmup=meta["warmup"], steps=meta["steps"], lr=meta["lr"],
+        metric="Steady-state full step overhead vs standalone Dense (%)",
+    )
+    for entry in data["entries"]:
+        mid = entry["methodId"]
+        ref = results.get("dense" if mid == "dense_full" else mid + "_torch")
+        fast = results.get("dense" if mid == "dense_full" else mid + "_fast")
+        if not fast:
+            entry.update(efficiency=None, status="planned" if entry["optimizationStage"] == "reference_only" else "pending")
+            continue
+        times = {}
+        for key, measurement in (("torch", ref), ("fast", fast)):
+            ms = measurement["ms"] if measurement else None
+            oom = bool(measurement and measurement["oom"])
+            if measurement and not oom and (not ms or not math.isfinite(ms) or ms <= 0):
+                raise ValueError(f"Invalid {key} latency for {mid}")
+            times[key + "_ms"] = ms
+            times[key + "_overhead_pct"] = round((ms / baseline - 1) * 100, 2) if ms else None
+            times[key + "_oom"] = oom
+        times["peak_vram_gib"] = fast["mem_gib"]
+        times["speedup_vs_torch"] = round(times["torch_ms"] / times["fast_ms"], 2) if times["torch_ms"] and times["fast_ms"] else None
+        entry["efficiency"] = times
+        entry["status"] = "baseline" if mid == "dense_full" else ("oom" if fast["oom"] else "optimized")
+
+
 def compute_pareto_frontier(
     points: list[tuple[float, float, str]], higher_is_better: bool = True
 ) -> list[tuple[float, float, str]]:
     """Return non-dominated (overhead_pct, score, methodId) sorted by overhead_pct."""
-    ordered = sorted(points, key=lambda p: p[0])
+    ordered = sorted(points, key=lambda p: (p[0], -p[1] if higher_is_better else p[1]))
     frontier: list[tuple[float, float, str]] = []
     best_y: float | None = None
     for x, y, mid in ordered:
@@ -146,7 +201,7 @@ def format_markdown_table(data: dict[str, Any]) -> str:
     dense_core = dense["quality"]["core"] * 100.0 if dense else None
 
     lines = [
-        "| Method (`methodId`) | 49B CORE-22 (↑) | 49B Val BPB (↓) | E2E Overhead with Naive Torch | E2E Overhead with Flash Kernels | Peak VRAM | Optimization Status |",
+        "| Method (`methodId`) | 49B CORE-22 (↑) | 49B Val BPB (↓) | PyTorch overhead | Triton overhead | Triton peak | Implementation |",
         "|---|---:|---:|---:|---:|---:|---|",
     ]
     for e in entries:
@@ -168,30 +223,28 @@ def format_markdown_table(data: dict[str, Any]) -> str:
             torch_ov = "-"
             flash_ov = "-"
             vram = "-"
-            status = "Reference only (Planned)" if stage == "reference_only" else "Pending benchmark"
+            status = "Reference only" if stage == "reference_only" else "Pending benchmark"
         elif stage == "baseline" or e.get("status") == "baseline":
             torch_ov = "0.00%"
             flash_ov = "0.00%"
-            vram = f"{eff["peak_vram_gib"]:.1f} GiB"
+            vram = f"{eff['peak_vram_gib']:.1f} GiB"
             status = "Baseline"
-        elif eff.get("fast_oom"):
-            torch_ov = "OOM (>80G)" if eff.get("torch_oom") else "-"
-            flash_ov = "OOM (>80G)"
-            vram = ">80 GiB"
-            status = "Initial Triton (OOM at B=8)" if stage == "initial_triton" else "OOM at B=8"
         else:
             if eff.get("torch_oom"):
-                torch_ov = "OOM (>80G)"
+                torch_ov = "OOM"
             elif eff.get("torch_overhead_pct") is not None:
-                torch_ov = f"+{eff["torch_overhead_pct"]:.1f}%"
+                torch_ov = f"{eff['torch_overhead_pct']:+.2f}%"
             else:
                 torch_ov = "-"
-            flash_ov = f"**+{eff["fast_overhead_pct"]:.2f}%**"
-            vram = f"{eff["peak_vram_gib"]:.1f} GiB"
+            if eff.get("fast_oom"):
+                flash_ov, vram = "OOM", "-"
+            else:
+                flash_ov = f"**{eff['fast_overhead_pct']:+.2f}%**"
+                vram = f"{eff['peak_vram_gib']:.1f} GiB"
             if stage == "fully_optimized":
-                status = "**Fully optimized**"
+                status = "Fused BF16"
             elif stage == "initial_triton":
-                status = "Initial Triton (open headroom)"
+                status = "Initial Triton"
             else:
                 status = "Optimized"
 
@@ -199,6 +252,7 @@ def format_markdown_table(data: dict[str, Any]) -> str:
             f"| {name} (`{mid}`) | {core_str} | {bpb_str} | {torch_ov} | {flash_ov} | {vram} | {status} |"
         )
     return "\n".join(lines)
+
 
 def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
     import matplotlib
@@ -236,29 +290,30 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
     ax.grid(True, color="#E5EAF1", linewidth=0.75, zorder=0)
     ax.set_axisbelow(True)
 
-    # Determine finite X range + dedicated right-side OOM (>80G) column
+    # Determine finite X range + dedicated right-side OOM column
     finite_xs = []
     has_oom = False
     for e in entries:
         eff = e["efficiency"]
         if eff.get("fast_overhead_pct") is not None:
-            finite_xs.append(float(eff["fast_overhead_pct"]))
+            finite_xs.append(float(eff['fast_overhead_pct']))
         if eff.get("torch_overhead_pct") is not None:
-            finite_xs.append(float(eff["torch_overhead_pct"]))
+            finite_xs.append(float(eff['torch_overhead_pct']))
         if eff.get("fast_oom") or eff.get("torch_oom"):
             has_oom = True
 
     max_finite = max(finite_xs) if finite_xs else 320.0
-    oom_divider = max(335.0, max_finite + 25.0)
+    oom_divider = max(100.0, max_finite + 25.0)
     x_oom = oom_divider + 26.0
     x_max = (x_oom + 22.0) if has_oom else (max_finite + 30.0)
     ax.set_xlim(-12.0, x_max)
 
-    ticks = [0, 25, 50, 100, 150, 200, 250, 300]
-    tick_labels = ["0%", "+25%", "+50%", "+100%", "+150%", "+200%", "+250%", "+300%"]
+    spacing = 25 if max_finite < 200 else (50 if max_finite < 500 else 100)
+    ticks = list(range(0, int(max_finite + 10) + 1, spacing))
+    tick_labels = [f"{v:+d}%" if v else "0%" for v in ticks]
     if has_oom:
         ticks.append(x_oom)
-        tick_labels.append("OOM\n(>80G)")
+        tick_labels.append("OOM")
     ax.set_xticks(ticks)
     ax.set_xticklabels(tick_labels, fontsize=9.1)
     if has_oom:
@@ -285,14 +340,14 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
         zorder=2,
     )
 
-    # Soft rose OOM (>80G) zone on the far right
+    # Soft rose OOM zone on the far right
     if has_oom:
         ax.axvspan(oom_divider, x_max, color="#FFF1F2", alpha=0.75, zorder=0.5)
         ax.axvline(oom_divider, color="#E11D48", linewidth=1.05, linestyle="--", alpha=0.45, zorder=1)
         ax.text(
             x_oom,
             y_hi - 0.14,
-            "OOM (>80G)",
+            "OOM",
             ha="center",
             va="top",
             fontsize=8.2,
@@ -365,7 +420,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
             )
             continue
 
-        x_fast = float(eff["fast_overhead_pct"])
+        x_fast = float(eff['fast_overhead_pct'])
 
         if mid == "dense_full":
             ax.scatter([x_fast], [y], s=st["size"] * 2.0, marker=st["marker"], color=halo, zorder=4)
@@ -390,7 +445,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
         x_torch = (
             x_oom
             if eff.get("torch_oom")
-            else (float(eff["torch_overhead_pct"]) if eff.get("torch_overhead_pct") is not None else None)
+            else (float(eff['torch_overhead_pct']) if eff.get("torch_overhead_pct") is not None else None)
         )
         if x_torch is not None:
             ax.scatter(
@@ -420,7 +475,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
                 ),
                 zorder=3,
             )
-            torch_lbl = "Torch OOM" if eff.get("torch_oom") else f"+{x_torch:.0f}%"
+            torch_lbl = "Torch OOM" if eff.get("torch_oom") else f"{x_torch:+.0f}%"
             ax.annotate(
                 torch_lbl,
                 (x_torch, y),
@@ -434,12 +489,12 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
                 zorder=6,
             )
 
-        # Fast (Triton) marker with soft outer halo
+        # Triton marker with soft outer halo
         ax.scatter([x_fast], [y], s=st["size"] * 2.1, marker=st["marker"], color=halo, zorder=4)
         ax.scatter(
             [x_fast], [y], s=st["size"], marker=st["marker"], color=c, edgecolor="white", linewidth=1.3, zorder=5
         )
-        ov_fmt = f"+{x_fast:.1f}%" if x_fast < 50.0 else f"+{x_fast:.0f}%"
+        ov_fmt = f"{x_fast:+.1f}%" if x_fast < 50.0 else f"{x_fast:+.0f}%"
         ax.annotate(
             f"{name} ({ov_fmt})",
             (x_fast, y),
@@ -468,7 +523,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
 
     ax.set_ylabel("NextTransformer 49B CORE-22 Score (% ↑)", fontsize=10.3, fontweight="bold", color="#1E293B", labelpad=8)
     ax.set_xlabel(
-        "E2E Training Step Overhead vs Dense (% ↓, uniform linear scale + right-side OOM column)",
+        "Standalone training step overhead vs Dense (% ↓)",
         fontsize=9.7,
         color="#334155",
         labelpad=9,
@@ -495,7 +550,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
         0.5,
         0.900,
         f"NextTransformer 49B (reference-v1, ~4.67 GFLOPs/tok)   ·   "
-        f"E2E Step: D={d_val}, L={l_val}, B={b_val}, T={t_val}, BF16 + Fused AdamW, Eager ({hw})",
+        f"Standalone D={d_val}, L={l_val}, B={b_val}, T={t_val}, BF16 + Fused AdamW, Eager ({hw})",
         ha="center",
         va="top",
         fontsize=9.2,
@@ -505,7 +560,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
     # Completely neutral legend icons (no method color bias)
     legend_handles = [
         Line2D([0], [0], marker="D", color="w", markerfacecolor="#475569", markersize=7.2, label="Dense Baseline (0%)"),
-        Line2D([0], [0], marker="o", color="w", markerfacecolor="#1E293B", markersize=7.6, label="Fast (Triton)"),
+        Line2D([0], [0], marker="o", color="w", markerfacecolor="#1E293B", markersize=7.6, label="Triton"),
         Line2D(
             [0],
             [0],
@@ -519,8 +574,9 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
         ),
         Line2D([0], [0], color="#1E293B", linestyle="--", linewidth=1.45, alpha=0.60, label="Pareto Frontier"),
         Patch(facecolor="#6366F1", alpha=0.10, edgecolor="#64748B", linestyle=":", label="Low-Overhead (<25%)"),
-        Patch(facecolor="#FFF1F2", alpha=0.95, edgecolor="#E11D48", linestyle="--", label="OOM (>80G at B=8)"),
     ]
+    if has_oom:
+        legend_handles.append(Patch(facecolor="#FFF1F2", edgecolor="#E11D48", linestyle="--", label="Out of memory"))
     fig.legend(
         handles=legend_handles,
         loc="lower center",
@@ -534,6 +590,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=240, facecolor="white")
+    plt.close(fig)
     print(f"Saved Pareto leaderboard figure to {out_path}")
 
 
@@ -545,6 +602,7 @@ def main() -> None:
         default=None,
         help="Optional path to NextTransformer results/runs directory to sync official quality metrics",
     )
+    ap.add_argument("--sync-benchmark", type=Path, help="Single-point bench_e2e JSON including Dense")
     ap.add_argument("--write-json", action="store_true", help="Write synced metrics back to leaderboard.json")
     ap.add_argument("--out", default=str(DEFAULT_OUT), help="Output PNG path")
     ap.add_argument("--markdown", action="store_true", help="Print Markdown leaderboard table to stdout")
@@ -556,9 +614,11 @@ def main() -> None:
     if args.sync_nextt_results:
         n = sync_from_nextt_runs(data, Path(args.sync_nextt_results))
         print(f"Synced quality metrics for {n} methods from {args.sync_nextt_results}")
-        if args.write_json:
-            lb_path.write_text(json.dumps(data, indent=2) + "\n")
-            print(f"Updated {lb_path}")
+    if args.sync_benchmark:
+        sync_from_benchmark(data, json.loads(args.sync_benchmark.read_text()))
+    if args.write_json:
+        lb_path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
+        print(f"Updated {lb_path}")
 
     plot_pareto(data, Path(args.out))
 

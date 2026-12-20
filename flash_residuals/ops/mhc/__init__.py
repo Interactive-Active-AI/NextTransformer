@@ -127,6 +127,7 @@ def mhc_read(
             return mhc_read_fast(streams, projection, bias, gates, iterations)
         if fused is True:
             raise ValueError("fast fused mhc_read preconditions not met")
+        return mhc_read_ref(streams, projection, bias, gates, iterations)
     if fused is True:
         if not (HAS_TRITON and can_use_mhc_maps_triton(streams, projection, bias, gates, iterations)):
             raise ValueError("fused mhc_read preconditions not met")
@@ -160,6 +161,7 @@ def mhc_write(
             return mhc_write_fast(residual, output, weights, inplace=inplace)
         if fused is True:
             raise ValueError("fast fused mhc_write preconditions not met")
+        return mhc_write_ref(residual, output, weights)
     ok = HAS_TRITON and can_use_mhc_write_triton(residual, output, weights)
     if fused is True:
         if not ok:
@@ -224,7 +226,7 @@ def mhc_mix_write(
 ) -> torch.Tensor:
     """Fused F_post_res write: `H_res @ streams + H_post * output` without materializing `mixed`."""
     streams, res = state
-    ok = HAS_TRITON and can_use_mhc_write_fast_triton(streams, output, weights) and res.is_cuda
+    ok = HAS_TRITON and can_use_mhc_write_fast_triton(streams, output, weights, res)
     if fused is True:
         if not ok:
             raise ValueError("fused mhc_mix_write preconditions not met")
@@ -244,7 +246,7 @@ def mhc_mix_write_sum(
 ) -> torch.Tensor:
     """Final-layer fused F_post_res write + stream sum reduction returning `[B, T, D]` in `streams.dtype`."""
     streams, res = state
-    ok = HAS_TRITON and can_use_mhc_write_fast_triton(streams, output, weights) and res.is_cuda
+    ok = HAS_TRITON and can_use_mhc_write_fast_triton(streams, output, weights, res)
     if fused is True:
         if not ok:
             raise ValueError("fused mhc_mix_write_sum preconditions not met")

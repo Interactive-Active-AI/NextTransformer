@@ -10,26 +10,10 @@ import torch
 import triton
 import triton.language as tl
 
-from flash_residuals.utils.precision import is_cuda_bf16
+from flash_residuals.ops.common._primitives import _bf
+from flash_residuals.utils.precision import MAX_ROW, is_cuda_bf16
 
 _F32_EPS = torch.finfo(torch.float32).eps
-_BF16_EPS = torch.finfo(torch.bfloat16).eps
-
-_FAST_KERNEL_CACHE: dict[tuple, tuple] = {}
-
-
-def _launch_cached(jit_fn, key, g0, g1, pos_args, kw_args):
-    entry = _FAST_KERNEL_CACHE.get(key)
-    if entry is None:
-        ck = jit_fn[(g0, g1)](*pos_args, **kw_args)
-        # Extract constexpr values in parameter order (excluding num_warps/num_stages)
-        ce_vals = tuple(v for k, v in kw_args.items() if k not in ("num_warps", "num_stages"))
-        entry = (ck.run, ck.function, ck.packed_metadata, ce_vals)
-        _FAST_KERNEL_CACHE[key] = entry
-        return
-    run, func, meta, ce_vals = entry
-    stream = torch.cuda.current_stream().cuda_stream
-    run(g0, g1, 1, stream, func, meta, None, None, None, *pos_args, *ce_vals)
 
 
 @triton.jit
@@ -197,16 +181,13 @@ def _fast_mhc_gating_sk_fwd(
     tl.store(RES + rows[:, None, None] * (N * N) + flat_ij[None, :, :], tl.math.exp2(a), mask=mask_nn)
 
 
-
-_SK_SCRATCH_CACHE: dict[torch.device, torch.Tensor] = {}
-
-
 def _get_sk_scratch(device: torch.device, numel: int) -> torch.Tensor:
-    buf = _SK_SCRATCH_CACHE.get(device)
-    if buf is None or buf.numel() < numel:
-        buf = torch.empty(numel, device=device, dtype=torch.bfloat16)
-        _SK_SCRATCH_CACHE[device] = buf
-    return buf
+    # The caching allocator handles stream ordering and graph-pool lifetime.
+    # Sharing a mutable tensor by device races concurrent backwards and may
+    # leave a captured graph pointing to freed storage after a resize.
+    # Sinkhorn normalization must cancel a constant upstream gradient.
+    # BF16 probabilities leave a spurious residual after each iteration.
+    return torch.empty(numel, device=device, dtype=torch.float32)
 
 
 @triton.jit
@@ -217,7 +198,7 @@ def _fast_mhc_gating_sk_bwd_l1(
     HAS_PRE: tl.constexpr, HAS_POST: tl.constexpr, HAS_RES: tl.constexpr,
     NEED_BIAS: tl.constexpr, NEED_GATES: tl.constexpr, NEED_COEFF: tl.constexpr,
 ):
-    """L1-resident Sinkhorn backward: SCRATCH has (M, ITERS, 2, N, N) layout (5KB/CTA in L1!)."""
+    """Sinkhorn backward: SCRATCH has (M, ITERS, 2, N, N) layout."""
     C: tl.constexpr = 2 * N + N * N
     rows = tl.program_id(0).to(tl.int64) * ROWS + tl.arange(0, ROWS)
     live = rows < M
@@ -275,8 +256,8 @@ def _fast_mhc_gating_sk_bwd_l1(
         for it in range(ITERS):
             a, pc, pr = _fast_sk_iter_fwd(a)
             off = base_m + it * (2 * nn)
-            tl.store(SCRATCH + off, pc.to(tl.bfloat16), mask=mask_nn)
-            tl.store(SCRATCH + off + nn, pr.to(tl.bfloat16), mask=mask_nn)
+            tl.store(SCRATCH + off, pc, mask=mask_nn)
+            tl.store(SCRATCH + off + nn, pr, mask=mask_nn)
         for rev in range(ITERS):
             it = ITERS - 1 - rev
             off = base_m + it * (2 * nn)
@@ -532,7 +513,7 @@ def _fast_hc_write_bwd_kernel(
     M, N: tl.constexpr, D: tl.constexpr, ROWS: tl.constexpr, BD: tl.constexpr,
     NEED_OUT: tl.constexpr, NEED_W: tl.constexpr,
 ):
-    """Zero-atomic HyperWrite backward: each CTA reduces full D for ROWS rows, writing DOUT and DW once."""
+    """Reduce the full D for each row, matching the BF16 write product in backward."""
     pid_m = tl.program_id(0).to(tl.int64)
     rows = pid_m * ROWS + tl.arange(0, ROWS)
     live = rows < M
@@ -543,10 +524,10 @@ def _fast_hc_write_bwd_kernel(
         dw2 = tl.zeros((ROWS,), dtype=tl.float32)
         dw3 = tl.zeros((ROWS,), dtype=tl.float32)
     if NEED_OUT and N == 4:
-        w0 = tl.load(W + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        w1 = tl.load(W + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        w2 = tl.load(W + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        w3 = tl.load(W + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+        w0 = _bf(tl.load(W + rows * 4 + 0, mask=live, other=0.0).to(tl.float32))[:, None]
+        w1 = _bf(tl.load(W + rows * 4 + 1, mask=live, other=0.0).to(tl.float32))[:, None]
+        w2 = _bf(tl.load(W + rows * 4 + 2, mask=live, other=0.0).to(tl.float32))[:, None]
+        w3 = _bf(tl.load(W + rows * 4 + 3, mask=live, other=0.0).to(tl.float32))[:, None]
 
     for d0 in range(0, D, BD):
         cols = d0 + tl.arange(0, BD)
@@ -559,32 +540,32 @@ def _fast_hc_write_bwd_kernel(
             g2 = tl.load(G + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
             g3 = tl.load(G + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
             if NEED_OUT:
-                do = g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3
+                do = _bf(g0 * w0) + _bf(g1 * w1) + _bf(g2 * w2) + _bf(g3 * w3)
                 tl.store(DOUT + rows[:, None] * D + cols[None, :], do.to(tl.bfloat16), mask=mask)
             if NEED_W:
-                dw0 += tl.sum(g0 * o, axis=1)
-                dw1 += tl.sum(g1 * o, axis=1)
-                dw2 += tl.sum(g2 * o, axis=1)
-                dw3 += tl.sum(g3 * o, axis=1)
+                dw0 += tl.sum((g0 * o).to(tl.bfloat16).to(tl.float32), axis=1)
+                dw1 += tl.sum((g1 * o).to(tl.bfloat16).to(tl.float32), axis=1)
+                dw2 += tl.sum((g2 * o).to(tl.bfloat16).to(tl.float32), axis=1)
+                dw3 += tl.sum((g3 * o).to(tl.bfloat16).to(tl.float32), axis=1)
         else:
             if NEED_OUT:
                 do = tl.zeros((ROWS, BD), dtype=tl.float32)
             for j in tl.static_range(N):
                 gj = tl.load(G + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
                 if NEED_OUT:
-                    wj = tl.load(W + rows * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
-                    do += gj * wj
+                    wj = _bf(tl.load(W + rows * N + j, mask=live, other=0.0).to(tl.float32))[:, None]
+                    do += _bf(gj * wj)
                 if NEED_W:
-                    dwj = tl.sum(gj * o, axis=1)
+                    dwj = tl.sum((gj * o).to(tl.bfloat16).to(tl.float32), axis=1)
                     tl.atomic_add(DW + rows * N + j, dwj, mask=live)
             if NEED_OUT:
                 tl.store(DOUT + rows[:, None] * D + cols[None, :], do.to(tl.bfloat16), mask=mask)
 
     if NEED_W and N == 4:
-        tl.store(DW + rows * 4 + 0, dw0, mask=live)
-        tl.store(DW + rows * 4 + 1, dw1, mask=live)
-        tl.store(DW + rows * 4 + 2, dw2, mask=live)
-        tl.store(DW + rows * 4 + 3, dw3, mask=live)
+        tl.store(DW + rows * 4 + 0, dw0.to(tl.bfloat16), mask=live)
+        tl.store(DW + rows * 4 + 1, dw1.to(tl.bfloat16), mask=live)
+        tl.store(DW + rows * 4 + 2, dw2.to(tl.bfloat16), mask=live)
+        tl.store(DW + rows * 4 + 3, dw3.to(tl.bfloat16), mask=live)
 
 
 def _launch_write_fwd(residual: torch.Tensor, output: torch.Tensor, weights: torch.Tensor, out_buf: torch.Tensor) -> None:
@@ -603,7 +584,7 @@ def _launch_write_fwd(residual: torch.Tensor, output: torch.Tensor, weights: tor
 def _launch_write_bwd(ctx, g: torch.Tensor):
     output, weights = ctx.saved_tensors
     if not g.is_contiguous():
-            g = g.contiguous()
+        g = g.contiguous()
     b, t, n, d = g.shape
     m = b * t
     need_res, need_out, need_w = ctx.needs_input_grad
@@ -828,36 +809,42 @@ def can_use_mhc_fast_triton(
     gates: torch.Tensor,
     iterations: int,
 ) -> bool:
-    if not (
-        is_cuda_bf16(streams)
-        and streams.ndim == 4
-        and iterations >= 1
-        and projection.is_cuda
-        and bias.is_cuda
-        and gates.is_cuda
-    ):
+    if not is_cuda_bf16(streams) or streams.ndim != 4:
         return False
     b, t, n, d = streams.shape
-    return n in (2, 4, 8) and d % 4 == 0 and b * t > 0
+    c = 2 * n + n * n
+    return (
+        n in (2, 4, 8) and 0 < d <= MAX_ROW and d % 4 == 0 and b * t > 0
+        and isinstance(iterations, int) and iterations >= 1
+        and streams.device.index == torch.cuda.current_device()
+        and projection.device == bias.device == gates.device == streams.device
+        and projection.shape == (n * d, c) and bias.shape == (c,) and gates.shape == (3,)
+        and projection.dtype in (torch.float32, torch.bfloat16)
+        and bias.dtype == gates.dtype == torch.float32
+        and projection.is_contiguous() and bias.is_contiguous() and gates.is_contiguous()
+    )
 
 
 def can_use_mhc_write_fast_triton(
     residual: torch.Tensor,
     output: torch.Tensor,
     weights: torch.Tensor,
+    res: torch.Tensor | None = None,
 ) -> bool:
-    if not (
-        is_cuda_bf16(residual)
-        and is_cuda_bf16(output)
-        and residual.ndim == 4
-        and output.ndim == 3
-        and weights.ndim == 3
-        and weights.is_cuda
-        and weights.dtype in (torch.float32, torch.bfloat16)
-    ):
+    if not is_cuda_bf16(residual) or residual.ndim != 4 or not is_cuda_bf16(output):
         return False
     b, t, n, d = residual.shape
-    return n in (2, 4, 8) and d % 4 == 0 and b * t > 0 and output.shape == (b, t, d) and weights.shape == (b, t, n)
+    return (
+        n in (2, 4, 8) and d > 0 and d % 4 == 0 and b * t > 0
+        and residual.device.index == torch.cuda.current_device()
+        and output.device == weights.device == residual.device
+        and output.shape == (b, t, d) and weights.shape == (b, t, n)
+        and weights.dtype in (torch.float32, torch.bfloat16)
+        and (res is None or (
+            res.device == residual.device and res.shape == (b, t, n, n)
+            and res.dtype in (torch.float32, torch.bfloat16)
+        ))
+    )
 
 
 def mhc_read_fast(
@@ -918,6 +905,7 @@ def _mhc_read_pre_fwd_kernel(
 def _mhc_mix_write_fwd_kernel(
     STREAMS, RES, OUT, POST, Y,
     M, N: tl.constexpr, D: tl.constexpr, ROWS: tl.constexpr, BD: tl.constexpr,
+    REDUCE: tl.constexpr = False,
 ):
     """Fused F_post_res: Y[m, i, d] = sum_j res[m, i, j] * streams[m, j, d] + post[m, i] * out[m, d]."""
     pid_m = tl.program_id(0).to(tl.int64)
@@ -928,29 +916,42 @@ def _mhc_mix_write_fwd_kernel(
     mask = live[:, None] & (cols < D)[None, :]
 
     o = tl.load(OUT + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+    # _bf prevents a compiler from folding BF16 rounding into an FP32 FMA.
+    # The final layer sums rounded per-stream outputs, not the coefficients.
+    if REDUCE:
+        acc = tl.zeros((ROWS, BD), dtype=tl.float32)
     if N == 4:
         s0 = tl.load(STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
         s1 = tl.load(STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
         s2 = tl.load(STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
         s3 = tl.load(STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
         for i in tl.static_range(4):
-            r0 = tl.load(RES + (rows * 4 + i) * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-            r1 = tl.load(RES + (rows * 4 + i) * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-            r2 = tl.load(RES + (rows * 4 + i) * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-            r3 = tl.load(RES + (rows * 4 + i) * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-            pi = tl.load(POST + rows * 4 + i, mask=live, other=0.0).to(tl.float32)[:, None]
-            yi = r0 * s0 + r1 * s1 + r2 * s2 + r3 * s3 + pi * o
-            tl.store(Y + (rows[:, None] * 4 + i) * D + cols[None, :], yi.to(tl.bfloat16), mask=mask)
+            r0 = _bf(tl.load(RES + (rows * 4 + i) * 4 + 0, mask=live, other=0.0).to(tl.float32))[:, None]
+            r1 = _bf(tl.load(RES + (rows * 4 + i) * 4 + 1, mask=live, other=0.0).to(tl.float32))[:, None]
+            r2 = _bf(tl.load(RES + (rows * 4 + i) * 4 + 2, mask=live, other=0.0).to(tl.float32))[:, None]
+            r3 = _bf(tl.load(RES + (rows * 4 + i) * 4 + 3, mask=live, other=0.0).to(tl.float32))[:, None]
+            pi = _bf(tl.load(POST + rows * 4 + i, mask=live, other=0.0).to(tl.float32))[:, None]
+            mixed = _bf(r0 * s0 + r1 * s1 + r2 * s2 + r3 * s3)
+            yi = _bf(mixed + _bf(pi * o))
+            if REDUCE:
+                acc += yi
+            else:
+                tl.store(Y + (rows[:, None] * 4 + i) * D + cols[None, :], yi.to(tl.bfloat16), mask=mask)
     else:
         for i in tl.static_range(N):
-            pi = tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
-            yi = pi * o
+            pi = _bf(tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32))[:, None]
+            mixed = tl.zeros((ROWS, BD), dtype=tl.float32)
             for j in tl.static_range(N):
                 sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-                rij = tl.load(RES + (rows * N + i) * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
-                yi += rij * sj
-            tl.store(Y + (rows[:, None] * N + i) * D + cols[None, :], yi.to(tl.bfloat16), mask=mask)
-
+                rij = _bf(tl.load(RES + (rows * N + i) * N + j, mask=live, other=0.0).to(tl.float32))[:, None]
+                mixed += rij * sj
+            yi = _bf(_bf(mixed) + _bf(pi * o))
+            if REDUCE:
+                acc += yi
+            else:
+                tl.store(Y + (rows[:, None] * N + i) * D + cols[None, :], yi.to(tl.bfloat16), mask=mask)
+    if REDUCE:
+        tl.store(Y + rows[:, None] * D + cols[None, :], acc.to(tl.bfloat16), mask=mask)
 
 
 @triton.jit
@@ -1122,10 +1123,11 @@ class FastMhcReadPre(torch.autograd.Function):
         ctx.iterations = iterations
         ctx.proj_dtype = projection.dtype
         ctx.save_for_backward(streams, proj_bf, bias, gates, rstd, raw, pre, post, res)
+        ctx.set_materialize_grads(False)
         return layer_input, streams.view_as(streams), res, post
 
     @staticmethod
-    def backward(ctx, g_h, g_mix_out, _g_res_unused, g_post):
+    def backward(ctx, g_h, g_mix_out, g_res, g_post):
         # g_mix_out is `g = dL/d(next_streams)` passed directly from FastMhcMixWrite.backward!
         streams, proj_bf, bias, gates, rstd, raw, pre, post, res = ctx.saved_tensors
         b, t, n, d = streams.shape
@@ -1160,7 +1162,12 @@ class FastMhcReadPre(torch.autograd.Function):
         else:
             d_pre, d_res = pre, res
 
-        if need_sk_bwd and (has_h or has_m or has_post):
+        # A reference write or direct use of H_res already differentiated
+        # the matmul. Only the private paired-write edge carries unmixed g.
+        has_res = has_m or g_res is not None
+        if g_res is not None:
+            d_res = d_res + g_res if has_m else g_res.contiguous()
+        if need_sk_bwd and (has_h or has_res or has_post):
             rows_sk = 8 if n <= 4 else 4
             warps_sk = 2 if n <= 4 else 4
             g_scaled = torch.empty((m, c), device=streams.device, dtype=torch.bfloat16)
@@ -1171,7 +1178,7 @@ class FastMhcReadPre(torch.autograd.Function):
             else:
                 d_bias_buf = torch.zeros_like(bias) if need_bias else bias
                 d_gates_buf = torch.zeros_like(gates) if need_gates else gates
-            sk_scratch = _get_sk_scratch(streams.device, m * ctx.iterations * 2 * n * n) if has_m else res
+            sk_scratch = _get_sk_scratch(streams.device, m * ctx.iterations * 2 * n * n) if has_res else res
             rows_l1 = 8 if n <= 4 else 4
             warps_l1 = 1 if n <= 4 else 4
             _fast_mhc_gating_sk_bwd_l1[(triton.cdiv(m, rows_l1),)](
@@ -1179,7 +1186,7 @@ class FastMhcReadPre(torch.autograd.Function):
                 d_pre, g_post.contiguous() if has_post else post, d_res,
                 g_scaled, coeff, d_bias_buf, d_gates_buf, sk_scratch,
                 m, ctx.iterations, 1.0 / k, N=n, ROWS=rows_l1,
-                HAS_PRE=has_h, HAS_POST=has_post, HAS_RES=has_m,
+                HAS_PRE=has_h, HAS_POST=has_post, HAS_RES=has_res,
                 NEED_BIAS=need_bias, NEED_GATES=need_gates, NEED_COEFF=need_s,
                 num_warps=warps_l1,
             )
@@ -1251,11 +1258,9 @@ class FastMhcMixWrite(torch.autograd.Function):
             rows_w, bd_w, warps_w = 2, 512, 8
         else:
             rows_w, bd_w, warps_w = 4, (256 if d >= 256 else 128), 4
-        _launch_cached(
-            _mhc_mix_write_fwd_kernel, ("mwf", streams_c.device, n, d, rows_w, bd_w, res_c.dtype, post_c.dtype),
-            triton.cdiv(m, rows_w), triton.cdiv(d, bd_w),
-            (streams_c, res_c, output_c, post_c, y, m),
-            dict(N=n, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w),
+        _mhc_mix_write_fwd_kernel[(triton.cdiv(m, rows_w), triton.cdiv(d, bd_w))](
+            streams_c, res_c, output_c, post_c, y, m,
+            N=n, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w,
         )
         ctx.w_dtype = post_c.dtype
         ctx.save_for_backward(output_c, post_c)
@@ -1283,16 +1288,28 @@ class FastMhcMixWrite(torch.autograd.Function):
                 rows_wb, bd_wb = 2, 512
             else:
                 rows_wb, bd_wb = 4, (256 if d >= 256 else 128)
-            _launch_cached(
-                _fast_hc_write_bwd_kernel, ("mwb", g.device, n, d, rows_wb, bd_wb, need_out, need_w, weights.dtype),
-                triton.cdiv(m, rows_wb), 1,
-                (g, output, weights, d_out, d_w, m),
-                dict(N=n, D=d, ROWS=rows_wb, BD=bd_wb, NEED_OUT=need_out, NEED_W=need_w, num_warps=4),
+            _fast_hc_write_bwd_kernel[(triton.cdiv(m, rows_wb), 1)](
+                g, output, weights, d_out, d_w, m,
+                N=n, D=d, ROWS=rows_wb, BD=bd_wb, NEED_OUT=need_out, NEED_W=need_w, num_warps=4,
             )
         if need_w and ctx.w_dtype != torch.float32:
             d_w = d_w.to(ctx.w_dtype)
         # Pass `g` directly back to FastMhcReadPre.backward via `streams_pass` slot!
         return g if need_s else None, None, d_out if need_out else None, d_w if need_w else None
+
+
+class _DeferredState(tuple):
+    """Public (streams, H_res) plus a private edge for fused read/write backward.
+
+    Passing the public tuple to an ordinary PyTorch op must give normal
+    derivatives for both terms. Only paired fast writes can defer the matmul
+    derivative to the read kernel via the private streams alias.
+    """
+
+    def __new__(cls, streams, res, alias):
+        state = super().__new__(cls, (streams, res))
+        state._alias = alias
+        return state
 
 
 def mhc_read_pre_fast(
@@ -1303,7 +1320,7 @@ def mhc_read_pre_fast(
     iterations: int,
 ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor], torch.Tensor]:
     layer_input, streams_pass, res, post = FastMhcReadPre.apply(streams, projection, bias, gates, iterations)
-    return layer_input, (streams_pass, res), post
+    return layer_input, _DeferredState(streams, res, streams_pass), post
 
 
 def mhc_mix_write_fast(
@@ -1311,8 +1328,12 @@ def mhc_mix_write_fast(
     output: torch.Tensor,
     post: torch.Tensor,
 ) -> torch.Tensor:
-    streams_pass, res = state
-    return FastMhcMixWrite.apply(streams_pass, res, output, post)
+    streams, res = state
+    if isinstance(state, _DeferredState):
+        return FastMhcMixWrite.apply(state._alias, res, output, post)
+    # A plain tuple has no paired read. Differentiate the mixing normally.
+    mixed = torch.einsum("btij,btjd->btid", res.to(streams.dtype), streams)
+    return mhc_write_fast(mixed, output, post)
 
 
 @triton.jit
@@ -1332,18 +1353,21 @@ def _mhc_read_pre_norm_fwd_kernel(
         s1 = tl.load(STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
         s2 = tl.load(STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
         s3 = tl.load(STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-        p0 = tl.load(PRE + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        p1 = tl.load(PRE + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        p2 = tl.load(PRE + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        p3 = tl.load(PRE + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+        p0 = _bf(tl.load(PRE + rows * 4 + 0, mask=live, other=0.0).to(tl.float32))[:, None]
+        p1 = _bf(tl.load(PRE + rows * 4 + 1, mask=live, other=0.0).to(tl.float32))[:, None]
+        p2 = _bf(tl.load(PRE + rows * 4 + 2, mask=live, other=0.0).to(tl.float32))[:, None]
+        p3 = _bf(tl.load(PRE + rows * 4 + 3, mask=live, other=0.0).to(tl.float32))[:, None]
         h = p0 * s0 + p1 * s1 + p2 * s2 + p3 * s3
     else:
         h = tl.zeros((ROWS, BD), dtype=tl.float32)
         for j in tl.static_range(N):
             sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            pj = tl.load(PRE + rows * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
+            pj = _bf(tl.load(PRE + rows * N + j, mask=live, other=0.0).to(tl.float32))[:, None]
             h += pj * sj
 
+    # The reference contracts BF16 pre and streams, then normalizes its
+    # BF16 result in FP32. Keep both rounding points inside the kernel.
+    h = _bf(h)
     rstd = tl.rsqrt(tl.sum(h * h, axis=1) * (1.0 / D) + EPS)
     tl.store(RSTD_OUT + rows, rstd, mask=live)
     tl.store(NORM_OUT + rows[:, None] * D + cols[None, :], (h * rstd[:, None]).to(tl.bfloat16), mask=mask)
@@ -1384,11 +1408,9 @@ class FastMhcReadPreNorm(torch.autograd.Function):
         if n <= 4 and m >= 64:
             raw = torch.empty((m, c), device=streams.device, dtype=torch.bfloat16)
             bc = max(16, triton.next_power_of_2(c))
-            _launch_cached(
-                _norm_proj_fwd_1pass_kernel, ("np1", streams.device, m % 64 == 0, k, c, bc, projection.dtype),
-                triton.cdiv(m, 64), 1,
-                (x2d, projection, raw, rstd, m, _F32_EPS),
-                dict(K=k, C=c, BM=64, BK=128, BC=bc, num_warps=8, num_stages=3),
+            _norm_proj_fwd_1pass_kernel[(triton.cdiv(m, 64), 1)](
+                x2d, projection, raw, rstd, m, _F32_EPS,
+                K=k, C=c, BM=64, BK=128, BC=bc, num_warps=8, num_stages=3,
             )
         else:
             bk = 2048 if k >= 2048 else (1024 if k >= 1024 else 256)
@@ -1403,11 +1425,9 @@ class FastMhcReadPreNorm(torch.autograd.Function):
         pre = torch.empty((b, t, n), device=streams.device, dtype=torch.float32)
         post = torch.empty((b, t, n), device=streams.device, dtype=torch.float32)
         res = torch.empty((b, t, n, n), device=streams.device, dtype=torch.float32)
-        _launch_cached(
-            _fast_mhc_gating_sk_fwd, ("skf", streams.device, m % rows_sk == 0, n, rows_sk, bias.dtype, gates.dtype),
-            triton.cdiv(m, rows_sk), 1,
-            (raw, rstd, bias, gates, pre, post, res, m, iterations),
-            dict(N=n, ROWS=rows_sk, num_warps=warps_sk),
+        _fast_mhc_gating_sk_fwd[(triton.cdiv(m, rows_sk), 1)](
+            raw, rstd, bias, gates, pre, post, res, m, iterations,
+            N=n, ROWS=rows_sk, num_warps=warps_sk,
         )
 
         norm_h = torch.empty((b, t, d), device=streams.device, dtype=torch.bfloat16)
@@ -1415,21 +1435,20 @@ class FastMhcReadPreNorm(torch.autograd.Function):
         bd_norm = triton.next_power_of_2(d)
         rows_rn = 1 if bd_norm >= 1024 else 4
         warps_rn = 8 if bd_norm >= 1024 else 4
-        _launch_cached(
-            _mhc_read_pre_norm_fwd_kernel, ("rpn", streams.device, n, d, rows_rn, bd_norm),
-            triton.cdiv(m, rows_rn), 1,
-            (streams, pre, norm_h, rstd_h, m, _BF16_EPS),
-            dict(N=n, D=d, ROWS=rows_rn, BD=bd_norm, num_warps=warps_rn),
+        _mhc_read_pre_norm_fwd_kernel[(triton.cdiv(m, rows_rn), 1)](
+            streams, pre, norm_h, rstd_h, m, _F32_EPS,
+            N=n, D=d, ROWS=rows_rn, BD=bd_norm, num_warps=warps_rn,
         )
 
         ctx.n = n
         ctx.iterations = iterations
         ctx.proj_dtype = projection.dtype
         ctx.save_for_backward(streams, projection, bias, gates, rstd, raw, pre, post, res, norm_h, rstd_h)
+        ctx.set_materialize_grads(False)
         return norm_h, streams.view_as(streams), res, post
 
     @staticmethod
-    def backward(ctx, g_norm, g_mix_out, _g_res_unused, g_post):
+    def backward(ctx, g_norm, g_mix_out, g_res, g_post):
         streams, projection, bias, gates, rstd, raw, pre, post, res, norm_h, rstd_h = ctx.saved_tensors
         b, t, n, d = streams.shape
         m = b * t
@@ -1453,11 +1472,9 @@ class FastMhcReadPreNorm(torch.autograd.Function):
             d_pre = torch.empty((b, t, n), device=streams.device, dtype=torch.float32) if has_h else pre
             d_res = torch.empty((b, t, n, n), device=streams.device, dtype=torch.float32) if has_m else res
             bd = 256 if d >= 256 else 128
-            _launch_cached(
-                _mhc_bwd_k1_rmsnorm_dpre_dres_dstreams_mix, ("k1", streams.device, d, bd, has_h, has_m),
-                triton.cdiv(m, 4), 1,
-                (streams, gn_c, norm_h, rstd_h, gm_c, pre, res, d_streams, d_pre, d_res, m),
-                dict(D=d, ROWS=4, BD=bd, HAS_H=has_h, HAS_M=has_m, num_warps=4),
+            _mhc_bwd_k1_rmsnorm_dpre_dres_dstreams_mix[(triton.cdiv(m, 4), 1)](
+                streams, gn_c, norm_h, rstd_h, gm_c, pre, res, d_streams, d_pre, d_res, m,
+                D=d, ROWS=4, BD=bd, HAS_H=has_h, HAS_M=has_m, num_warps=4,
             )
             gh_c = streams
             used_k1 = True
@@ -1499,7 +1516,12 @@ class FastMhcReadPreNorm(torch.autograd.Function):
             else:
                 d_pre, d_res = pre, res
 
-        if need_sk_bwd and (has_h or has_m or has_post):
+        # A reference write or direct use of H_res already differentiated
+        # the matmul. Only the private paired-write edge carries unmixed g.
+        has_res = has_m or g_res is not None
+        if g_res is not None:
+            d_res = d_res + g_res if has_m else g_res.contiguous()
+        if need_sk_bwd and (has_h or has_res or has_post):
             rows_sk = 8 if n <= 4 else 4
             warps_sk = 2 if n <= 4 else 4
             g_scaled = torch.empty((m, c), device=streams.device, dtype=torch.bfloat16)
@@ -1516,15 +1538,15 @@ class FastMhcReadPreNorm(torch.autograd.Function):
             else:
                 d_bias_buf = torch.zeros_like(bias) if need_bias else bias
                 d_gates_buf = torch.zeros_like(gates) if need_gates else gates
-            sk_scratch = _get_sk_scratch(streams.device, m * ctx.iterations * 2 * n * n) if has_m else res
+            sk_scratch = _get_sk_scratch(streams.device, m * ctx.iterations * 2 * n * n) if has_res else res
             rows_l1 = 8 if n <= 4 else 4
             warps_l1 = 1 if n <= 4 else 4
             gp_c = (g_post if g_post.is_contiguous() else g_post.contiguous()) if has_post else post
-            _launch_cached(
-                _fast_mhc_gating_sk_bwd_l1, ("skb", streams.device, n, rows_l1, has_h, has_post, has_m, need_bias, need_gates, need_s, bias.dtype, gates.dtype),
-                triton.cdiv(m, rows_l1), 1,
-                (raw, rstd, bias, gates, pre, post, res, d_pre, gp_c, d_res, g_scaled, coeff, d_bias_buf, d_gates_buf, sk_scratch, m, ctx.iterations, 1.0 / k),
-                dict(N=n, ROWS=rows_l1, HAS_PRE=has_h, HAS_POST=has_post, HAS_RES=has_m, NEED_BIAS=need_bias, NEED_GATES=need_gates, NEED_COEFF=need_s, num_warps=warps_l1),
+            _fast_mhc_gating_sk_bwd_l1[(triton.cdiv(m, rows_l1), 1)](
+                raw, rstd, bias, gates, pre, post, res, d_pre, gp_c, d_res, g_scaled, coeff, d_bias_buf,
+                d_gates_buf, sk_scratch, m, ctx.iterations, 1.0 / k,
+                N=n, ROWS=rows_l1, HAS_PRE=has_h, HAS_POST=has_post, HAS_RES=has_res, NEED_BIAS=need_bias,
+                NEED_GATES=need_gates, NEED_COEFF=need_s, num_warps=warps_l1,
             )
             if need_bias:
                 d_bias = d_bias_buf
@@ -1536,11 +1558,9 @@ class FastMhcReadPreNorm(torch.autograd.Function):
                 bm, bk, chunk_m = 64, 128, (24 if m >= 4096 else 4)
                 if d_proj_f32 is None:
                     d_proj_f32 = torch.zeros((k, c), device=streams.device, dtype=torch.float32)
-                _launch_cached(
-                    _mhc_bwd_k3_dx_add_dproj_kernel, ("k3", streams.device, k, c, bm, bk, bc, chunk_m, projection.dtype),
-                    triton.cdiv(k, bk), triton.cdiv(m, bm * chunk_m),
-                    (x2d, g_scaled, projection, coeff, d_streams.view(m, k), d_proj_f32, m),
-                    dict(K=k, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3),
+                _mhc_bwd_k3_dx_add_dproj_kernel[(triton.cdiv(k, bk), triton.cdiv(m, bm * chunk_m))](
+                    x2d, g_scaled, projection, coeff, d_streams.view(m, k), d_proj_f32, m,
+                    K=k, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3,
                 )
                 d_proj = d_proj_f32 if ctx.proj_dtype == torch.float32 else d_proj_f32.to(ctx.proj_dtype)
             else:
@@ -1588,7 +1608,7 @@ def mhc_read_pre_norm_fast(
     iterations: int,
 ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor], torch.Tensor]:
     norm_h, streams_pass, res, post = FastMhcReadPreNorm.apply(streams, projection, bias, gates, iterations)
-    return norm_h, (streams_pass, res), post
+    return norm_h, _DeferredState(streams, res, streams_pass), post
 
 
 @triton.jit
@@ -1671,35 +1691,6 @@ def _mhc_rmsnorm_bwd_dpre_dres_kernel(
 
 
 @triton.jit
-def _mhc_mix_write_sum_fwd_kernel(
-    STREAMS, RES, OUT, POST, Y_SUM,
-    M, N: tl.constexpr, D: tl.constexpr, ROWS: tl.constexpr, BD: tl.constexpr,
-):
-    """Final-layer fused F_post_res + sum(dim=2): Y_SUM[m, d] = sum_j (sum_i res[m,i,j]) * streams[m,j,d] + (sum_i post[m,i]) * out[m,d]."""
-    pid_m = tl.program_id(0).to(tl.int64)
-    pid_d = tl.program_id(1).to(tl.int64)
-    rows = pid_m * ROWS + tl.arange(0, ROWS)
-    cols = pid_d * BD + tl.arange(0, BD)
-    live = rows < M
-    mask = live[:, None] & (cols < D)[None, :]
-
-    o = tl.load(OUT + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-    p_sum = tl.zeros((ROWS,), dtype=tl.float32)
-    for i in tl.static_range(N):
-        p_sum += tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)
-    acc = p_sum[:, None] * o
-
-    for j in tl.static_range(N):
-        r_col = tl.zeros((ROWS,), dtype=tl.float32)
-        for i in tl.static_range(N):
-            r_col += tl.load(RES + (rows * N + i) * N + j, mask=live, other=0.0).to(tl.float32)
-        sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        acc += r_col[:, None] * sj
-
-    tl.store(Y_SUM + rows[:, None] * D + cols[None, :], acc.to(tl.bfloat16), mask=mask)
-
-
-@triton.jit
 def _mhc_mix_write_sum_bwd_kernel(
     GSUM, OUT, POST, GEXP, DOUT, DW,
     M, N: tl.constexpr, D: tl.constexpr, ROWS: tl.constexpr, BD: tl.constexpr,
@@ -1710,10 +1701,6 @@ def _mhc_mix_write_sum_bwd_kernel(
     rows = pid_m * ROWS + tl.arange(0, ROWS)
     live = rows < M
 
-    if NEED_OUT:
-        p_sum = tl.zeros((ROWS,), dtype=tl.float32)
-        for i in tl.static_range(N):
-            p_sum += tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)
     if NEED_W:
         dot_acc = tl.zeros((ROWS,), dtype=tl.float32)
 
@@ -1726,14 +1713,19 @@ def _mhc_mix_write_sum_bwd_kernel(
             for i in tl.static_range(N):
                 tl.store(GEXP + (rows[:, None] * N + i) * D + cols[None, :], gs, mask=mask)
         if NEED_OUT:
-            tl.store(DOUT + rows[:, None] * D + cols[None, :], (gs_f * p_sum[:, None]).to(tl.bfloat16), mask=mask)
+            do = tl.zeros((ROWS, BD), dtype=tl.float32)
+            for i in tl.static_range(N):
+                pi = _bf(tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32))
+                do += _bf(gs_f * pi[:, None])
+            tl.store(DOUT + rows[:, None] * D + cols[None, :], do.to(tl.bfloat16), mask=mask)
         if NEED_W:
             o = tl.load(OUT + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            dot_acc += tl.sum(gs_f * o, axis=1)
+            # hc_write_ref multiplies and then reduces in the activation dtype.
+            dot_acc += tl.sum((gs_f * o).to(tl.bfloat16).to(tl.float32), axis=1)
 
     if NEED_W:
         for i in tl.static_range(N):
-            tl.store(DW + rows * N + i, dot_acc, mask=live)
+            tl.store(DW + rows * N + i, dot_acc.to(tl.bfloat16), mask=live)
 
 
 class FastMhcMixWriteSum(torch.autograd.Function):
@@ -1749,11 +1741,9 @@ class FastMhcMixWriteSum(torch.autograd.Function):
         m = b * t
         y_sum = torch.empty((b, t, d), device=streams_c.device, dtype=streams_c.dtype)
         rows_w, bd_w, warps_w = (2, 512, 8) if d >= 512 else (4, (256 if d >= 256 else 128), 4)
-        _launch_cached(
-            _mhc_mix_write_sum_fwd_kernel, ("mwsf", streams_c.device, n, d, rows_w, bd_w, res_c.dtype, post_c.dtype),
-            triton.cdiv(m, rows_w), triton.cdiv(d, bd_w),
-            (streams_c, res_c, output_c, post_c, y_sum, m),
-            dict(N=n, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w),
+        _mhc_mix_write_fwd_kernel[(triton.cdiv(m, rows_w), triton.cdiv(d, bd_w))](
+            streams_c, res_c, output_c, post_c, y_sum, m,
+            N=n, D=d, ROWS=rows_w, BD=bd_w, REDUCE=True, num_warps=warps_w,
         )
         ctx.n = n
         ctx.w_dtype = post_c.dtype
@@ -1773,11 +1763,9 @@ class FastMhcMixWriteSum(torch.autograd.Function):
         d_w = torch.empty((b, t, n), device=g_sum.device, dtype=torch.float32) if need_w else post
         if need_s or need_out or need_w:
             rows_wb, bd_wb = (2, 512) if d >= 512 else (4, (256 if d >= 256 else 128))
-            _launch_cached(
-                _mhc_mix_write_sum_bwd_kernel, ("mwsb", g_sum.device, n, d, rows_wb, bd_wb, need_s, need_out, need_w, post.dtype),
-                triton.cdiv(m, rows_wb), 1,
-                (g_sum, output, post, g_exp, d_out, d_w, m),
-                dict(N=n, D=d, ROWS=rows_wb, BD=bd_wb, NEED_S=need_s, NEED_OUT=need_out, NEED_W=need_w, num_warps=4),
+            _mhc_mix_write_sum_bwd_kernel[(triton.cdiv(m, rows_wb), 1)](
+                g_sum, output, post, g_exp, d_out, d_w, m,
+                N=n, D=d, ROWS=rows_wb, BD=bd_wb, NEED_S=need_s, NEED_OUT=need_out, NEED_W=need_w, num_warps=4,
             )
         if need_w and ctx.w_dtype != torch.float32:
             d_w = d_w.to(ctx.w_dtype)
@@ -1789,8 +1777,9 @@ def mhc_mix_write_sum_fast(
     output: torch.Tensor,
     post: torch.Tensor,
 ) -> torch.Tensor:
-    streams_pass, res = state
-    return FastMhcMixWriteSum.apply(streams_pass, res, output, post)
+    if isinstance(state, _DeferredState):
+        return FastMhcMixWriteSum.apply(state._alias, state[1], output, post)
+    return mhc_mix_write_fast(state, output, post).sum(dim=2)
 
 
 @triton.jit
@@ -1814,10 +1803,10 @@ def _mhc_bwd_k1_rmsnorm_dpre_dres_dstreams_mix(
             dot_acc += tl.sum(gn * nh, axis=1)
         dot = (dot_acc * (1.0 / D))[:, None]
         rstd = tl.load(RSTD_H + rows, mask=live, other=0.0)[:, None]
-        p0 = tl.load(PRE + rows * 4 + 0, mask=live, other=0.0)[:, None]
-        p1 = tl.load(PRE + rows * 4 + 1, mask=live, other=0.0)[:, None]
-        p2 = tl.load(PRE + rows * 4 + 2, mask=live, other=0.0)[:, None]
-        p3 = tl.load(PRE + rows * 4 + 3, mask=live, other=0.0)[:, None]
+        p0 = _bf(tl.load(PRE + rows * 4 + 0, mask=live, other=0.0))[:, None]
+        p1 = _bf(tl.load(PRE + rows * 4 + 1, mask=live, other=0.0))[:, None]
+        p2 = _bf(tl.load(PRE + rows * 4 + 2, mask=live, other=0.0))[:, None]
+        p3 = _bf(tl.load(PRE + rows * 4 + 3, mask=live, other=0.0))[:, None]
 
     dp0 = tl.zeros((ROWS,), dtype=tl.float32); dp1 = tl.zeros((ROWS,), dtype=tl.float32)
     dp2 = tl.zeros((ROWS,), dtype=tl.float32); dp3 = tl.zeros((ROWS,), dtype=tl.float32)
@@ -1841,64 +1830,73 @@ def _mhc_bwd_k1_rmsnorm_dpre_dres_dstreams_mix(
         if HAS_H:
             gn = tl.load(GNORM + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             nh = tl.load(NORM_H + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-            gh = rstd * (gn - nh * dot)
+            # Backprop through the two BF16 einsums independently. Rounding
+            # only after summing causes a coherent drift across deep stacks.
+            gh = _bf(rstd * (gn - nh * dot))
             dp0 += tl.sum(gh * s0, axis=1); dp1 += tl.sum(gh * s1, axis=1)
             dp2 += tl.sum(gh * s2, axis=1); dp3 += tl.sum(gh * s3, axis=1)
-            ds0 = p0 * gh; ds1 = p1 * gh; ds2 = p2 * gh; ds3 = p3 * gh
-        else:
+        if HAS_M:
             ds0 = tl.zeros((ROWS, BD), dtype=tl.float32); ds1 = tl.zeros((ROWS, BD), dtype=tl.float32)
             ds2 = tl.zeros((ROWS, BD), dtype=tl.float32); ds3 = tl.zeros((ROWS, BD), dtype=tl.float32)
 
-        if HAS_M:
             g0 = tl.load(GM + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             r00 += tl.sum(g0 * s0, axis=1); r01 += tl.sum(g0 * s1, axis=1)
             r02 += tl.sum(g0 * s2, axis=1); r03 += tl.sum(g0 * s3, axis=1)
-            ds0 += tl.load(RES + (rows * 4 + 0) * 4 + 0, mask=live, other=0.0)[:, None] * g0
-            ds1 += tl.load(RES + (rows * 4 + 0) * 4 + 1, mask=live, other=0.0)[:, None] * g0
-            ds2 += tl.load(RES + (rows * 4 + 0) * 4 + 2, mask=live, other=0.0)[:, None] * g0
-            ds3 += tl.load(RES + (rows * 4 + 0) * 4 + 3, mask=live, other=0.0)[:, None] * g0
+            ds0 += _bf(tl.load(RES + (rows * 4 + 0) * 4 + 0, mask=live, other=0.0))[:, None] * g0
+            ds1 += _bf(tl.load(RES + (rows * 4 + 0) * 4 + 1, mask=live, other=0.0))[:, None] * g0
+            ds2 += _bf(tl.load(RES + (rows * 4 + 0) * 4 + 2, mask=live, other=0.0))[:, None] * g0
+            ds3 += _bf(tl.load(RES + (rows * 4 + 0) * 4 + 3, mask=live, other=0.0))[:, None] * g0
 
             g1 = tl.load(GM + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             r10 += tl.sum(g1 * s0, axis=1); r11 += tl.sum(g1 * s1, axis=1)
             r12 += tl.sum(g1 * s2, axis=1); r13 += tl.sum(g1 * s3, axis=1)
-            ds0 += tl.load(RES + (rows * 4 + 1) * 4 + 0, mask=live, other=0.0)[:, None] * g1
-            ds1 += tl.load(RES + (rows * 4 + 1) * 4 + 1, mask=live, other=0.0)[:, None] * g1
-            ds2 += tl.load(RES + (rows * 4 + 1) * 4 + 2, mask=live, other=0.0)[:, None] * g1
-            ds3 += tl.load(RES + (rows * 4 + 1) * 4 + 3, mask=live, other=0.0)[:, None] * g1
+            ds0 += _bf(tl.load(RES + (rows * 4 + 1) * 4 + 0, mask=live, other=0.0))[:, None] * g1
+            ds1 += _bf(tl.load(RES + (rows * 4 + 1) * 4 + 1, mask=live, other=0.0))[:, None] * g1
+            ds2 += _bf(tl.load(RES + (rows * 4 + 1) * 4 + 2, mask=live, other=0.0))[:, None] * g1
+            ds3 += _bf(tl.load(RES + (rows * 4 + 1) * 4 + 3, mask=live, other=0.0))[:, None] * g1
 
             g2 = tl.load(GM + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             r20 += tl.sum(g2 * s0, axis=1); r21 += tl.sum(g2 * s1, axis=1)
             r22 += tl.sum(g2 * s2, axis=1); r23 += tl.sum(g2 * s3, axis=1)
-            ds0 += tl.load(RES + (rows * 4 + 2) * 4 + 0, mask=live, other=0.0)[:, None] * g2
-            ds1 += tl.load(RES + (rows * 4 + 2) * 4 + 1, mask=live, other=0.0)[:, None] * g2
-            ds2 += tl.load(RES + (rows * 4 + 2) * 4 + 2, mask=live, other=0.0)[:, None] * g2
-            ds3 += tl.load(RES + (rows * 4 + 2) * 4 + 3, mask=live, other=0.0)[:, None] * g2
+            ds0 += _bf(tl.load(RES + (rows * 4 + 2) * 4 + 0, mask=live, other=0.0))[:, None] * g2
+            ds1 += _bf(tl.load(RES + (rows * 4 + 2) * 4 + 1, mask=live, other=0.0))[:, None] * g2
+            ds2 += _bf(tl.load(RES + (rows * 4 + 2) * 4 + 2, mask=live, other=0.0))[:, None] * g2
+            ds3 += _bf(tl.load(RES + (rows * 4 + 2) * 4 + 3, mask=live, other=0.0))[:, None] * g2
 
             g3 = tl.load(GM + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             r30 += tl.sum(g3 * s0, axis=1); r31 += tl.sum(g3 * s1, axis=1)
             r32 += tl.sum(g3 * s2, axis=1); r33 += tl.sum(g3 * s3, axis=1)
-            ds0 += tl.load(RES + (rows * 4 + 3) * 4 + 0, mask=live, other=0.0)[:, None] * g3
-            ds1 += tl.load(RES + (rows * 4 + 3) * 4 + 1, mask=live, other=0.0)[:, None] * g3
-            ds2 += tl.load(RES + (rows * 4 + 3) * 4 + 2, mask=live, other=0.0)[:, None] * g3
-            ds3 += tl.load(RES + (rows * 4 + 3) * 4 + 3, mask=live, other=0.0)[:, None] * g3
+            ds0 += _bf(tl.load(RES + (rows * 4 + 3) * 4 + 0, mask=live, other=0.0))[:, None] * g3
+            ds1 += _bf(tl.load(RES + (rows * 4 + 3) * 4 + 1, mask=live, other=0.0))[:, None] * g3
+            ds2 += _bf(tl.load(RES + (rows * 4 + 3) * 4 + 2, mask=live, other=0.0))[:, None] * g3
+            ds3 += _bf(tl.load(RES + (rows * 4 + 3) * 4 + 3, mask=live, other=0.0))[:, None] * g3
 
+            ds0 = _bf(ds0); ds1 = _bf(ds1); ds2 = _bf(ds2); ds3 = _bf(ds3)
+        else:
+            ds0 = tl.zeros((ROWS, BD), dtype=tl.float32)
+            ds1 = tl.zeros((ROWS, BD), dtype=tl.float32)
+            ds2 = tl.zeros((ROWS, BD), dtype=tl.float32)
+            ds3 = tl.zeros((ROWS, BD), dtype=tl.float32)
+        if HAS_H:
+            ds0 += _bf(p0 * gh); ds1 += _bf(p1 * gh)
+            ds2 += _bf(p2 * gh); ds3 += _bf(p3 * gh)
         tl.store(D_STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], ds0.to(tl.bfloat16), mask=mask)
         tl.store(D_STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], ds1.to(tl.bfloat16), mask=mask)
         tl.store(D_STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], ds2.to(tl.bfloat16), mask=mask)
         tl.store(D_STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], ds3.to(tl.bfloat16), mask=mask)
 
     if HAS_H:
-        tl.store(DPRE + rows * 4 + 0, dp0, mask=live); tl.store(DPRE + rows * 4 + 1, dp1, mask=live)
-        tl.store(DPRE + rows * 4 + 2, dp2, mask=live); tl.store(DPRE + rows * 4 + 3, dp3, mask=live)
+        tl.store(DPRE + rows * 4 + 0, _bf(dp0), mask=live); tl.store(DPRE + rows * 4 + 1, _bf(dp1), mask=live)
+        tl.store(DPRE + rows * 4 + 2, _bf(dp2), mask=live); tl.store(DPRE + rows * 4 + 3, _bf(dp3), mask=live)
     if HAS_M:
-        tl.store(DRES + (rows * 4 + 0) * 4 + 0, r00, mask=live); tl.store(DRES + (rows * 4 + 0) * 4 + 1, r01, mask=live)
-        tl.store(DRES + (rows * 4 + 0) * 4 + 2, r02, mask=live); tl.store(DRES + (rows * 4 + 0) * 4 + 3, r03, mask=live)
-        tl.store(DRES + (rows * 4 + 1) * 4 + 0, r10, mask=live); tl.store(DRES + (rows * 4 + 1) * 4 + 1, r11, mask=live)
-        tl.store(DRES + (rows * 4 + 1) * 4 + 2, r12, mask=live); tl.store(DRES + (rows * 4 + 1) * 4 + 3, r13, mask=live)
-        tl.store(DRES + (rows * 4 + 2) * 4 + 0, r20, mask=live); tl.store(DRES + (rows * 4 + 2) * 4 + 1, r21, mask=live)
-        tl.store(DRES + (rows * 4 + 2) * 4 + 2, r22, mask=live); tl.store(DRES + (rows * 4 + 2) * 4 + 3, r23, mask=live)
-        tl.store(DRES + (rows * 4 + 3) * 4 + 0, r30, mask=live); tl.store(DRES + (rows * 4 + 3) * 4 + 1, r31, mask=live)
-        tl.store(DRES + (rows * 4 + 3) * 4 + 2, r32, mask=live); tl.store(DRES + (rows * 4 + 3) * 4 + 3, r33, mask=live)
+        tl.store(DRES + (rows * 4 + 0) * 4 + 0, _bf(r00), mask=live); tl.store(DRES + (rows * 4 + 0) * 4 + 1, _bf(r01), mask=live)
+        tl.store(DRES + (rows * 4 + 0) * 4 + 2, _bf(r02), mask=live); tl.store(DRES + (rows * 4 + 0) * 4 + 3, _bf(r03), mask=live)
+        tl.store(DRES + (rows * 4 + 1) * 4 + 0, _bf(r10), mask=live); tl.store(DRES + (rows * 4 + 1) * 4 + 1, _bf(r11), mask=live)
+        tl.store(DRES + (rows * 4 + 1) * 4 + 2, _bf(r12), mask=live); tl.store(DRES + (rows * 4 + 1) * 4 + 3, _bf(r13), mask=live)
+        tl.store(DRES + (rows * 4 + 2) * 4 + 0, _bf(r20), mask=live); tl.store(DRES + (rows * 4 + 2) * 4 + 1, _bf(r21), mask=live)
+        tl.store(DRES + (rows * 4 + 2) * 4 + 2, _bf(r22), mask=live); tl.store(DRES + (rows * 4 + 2) * 4 + 3, _bf(r23), mask=live)
+        tl.store(DRES + (rows * 4 + 3) * 4 + 0, _bf(r30), mask=live); tl.store(DRES + (rows * 4 + 3) * 4 + 1, _bf(r31), mask=live)
+        tl.store(DRES + (rows * 4 + 3) * 4 + 2, _bf(r32), mask=live); tl.store(DRES + (rows * 4 + 3) * 4 + 3, _bf(r33), mask=live)
 
 
 @triton.jit

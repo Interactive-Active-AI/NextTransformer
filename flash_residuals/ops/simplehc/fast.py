@@ -12,9 +12,7 @@ import triton
 import triton.language as tl
 
 from flash_residuals.ops.mhc.fast import (
-    _BF16_EPS,
     _F32_EPS,
-    _launch_cached,
     _mhc_bwd_k3_dx_add_dproj_kernel,
     _norm_proj_fwd_1pass_kernel,
     _rstd_only_kernel,
@@ -199,9 +197,9 @@ def _simplehc_group_write_bcast_fwd_kernel(
 
 @triton.jit
 def _simplehc_bwd_k1_bcast_kernel(
-    X, G_STREAMS, GN0, NH0, RSTD0, DB1, DB2, DB3, O0, O1, O2, PRE, DX, DPRE, DDOTS,
+    X, G_STREAMS, GN0, NH0, RSTD0, DB1, DB2, DB3, PRE, DX, DPRE,
     M, N: tl.constexpr, K_GRP: tl.constexpr, D: tl.constexpr,
-    ROWS: tl.constexpr, BD: tl.constexpr, COMPUTE_DDOTS: tl.constexpr = False,
+    ROWS: tl.constexpr, BD: tl.constexpr,
 ):
     """Group-0 broadcast K1: reads X (50MB), writes DX (50MB) directly (eliminates 201MB d_streams + reduce_kernel!)."""
     pid_m = tl.program_id(0).to(tl.int64)
@@ -238,11 +236,6 @@ def _simplehc_bwd_k1_bcast_kernel(
             p3_sum += tl.load(PRE + rows * (K_GRP * N) + 3 * N + j, mask=live, other=0.0)
         dp3 = tl.zeros((ROWS,), dtype=tl.float32)
 
-    if COMPUTE_DDOTS and K_GRP == 4:
-        dd10 = tl.zeros((ROWS,), dtype=tl.float32)
-        dd20 = tl.zeros((ROWS,), dtype=tl.float32); dd21 = tl.zeros((ROWS,), dtype=tl.float32)
-        dd30 = tl.zeros((ROWS,), dtype=tl.float32); dd31 = tl.zeros((ROWS,), dtype=tl.float32); dd32 = tl.zeros((ROWS,), dtype=tl.float32)
-
     for d0 in range(0, D, BD):
         cols = d0 + tl.arange(0, BD)
         mask = live[:, None] & (cols < D)[None, :]
@@ -270,20 +263,7 @@ def _simplehc_bwd_k1_bcast_kernel(
             dp3 += tl.sum(db3 * x, axis=1)
             dx += p3_sum[:, None] * db3
 
-        if COMPUTE_DDOTS and K_GRP == 4:
-            o0 = tl.load(O0 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-            dd10 += tl.sum(db1 * o0, axis=1); dd20 += tl.sum(db2 * o0, axis=1); dd30 += tl.sum(db3 * o0, axis=1)
-            o1 = tl.load(O1 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-            dd21 += tl.sum(db2 * o1, axis=1); dd31 += tl.sum(db3 * o1, axis=1)
-            o2 = tl.load(O2 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-            dd32 += tl.sum(db3 * o2, axis=1)
-
         tl.store(DX + rows[:, None] * D + cols[None, :], dx.to(tl.bfloat16), mask=mask)
-
-    if COMPUTE_DDOTS and K_GRP == 4:
-        tl.store(DDOTS + rows * 16 + 4, dd10, mask=live)
-        tl.store(DDOTS + rows * 16 + 8, dd20, mask=live); tl.store(DDOTS + rows * 16 + 9, dd21, mask=live)
-        tl.store(DDOTS + rows * 16 + 12, dd30, mask=live); tl.store(DDOTS + rows * 16 + 13, dd31, mask=live); tl.store(DDOTS + rows * 16 + 14, dd32, mask=live)
 
     for j in tl.static_range(N):
         tl.store(DPRE + rows * (K_GRP * N) + 0 * N + j, dp0, mask=live)
@@ -335,9 +315,9 @@ def _simplehc_corr_norm_bwd_kernel(
     GNORM, NH, RSTD, DOTS, O0, O1, O2,
     DBASE, DO0, DO1, DO2, DDOTS,
     M, K_GRP: tl.constexpr, A_IDX: tl.constexpr, D: tl.constexpr,
-    ROWS: tl.constexpr, BD: tl.constexpr, INPLACE_DO: tl.constexpr,
+    ROWS: tl.constexpr, BD: tl.constexpr,
 ):
-    """Fused backward for Eq. 4 correction + RMSNorm (fallback / eager do update)."""
+    """Fused backward for Eq. 4 correction + RMSNorm."""
     pid_m = tl.program_id(0).to(tl.int64)
     rows = pid_m * ROWS + tl.arange(0, ROWS)
     live = rows < M
@@ -355,118 +335,18 @@ def _simplehc_corr_norm_bwd_kernel(
     if A_IDX >= 1:
         d0 = tl.load(DOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 0, mask=live, other=0.0)[:, None]
         o0 = tl.load(O0 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        if INPLACE_DO:
-            cur0 = tl.load(DO0 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            tl.store(DO0 + rows[:, None] * D + cols[None, :], (cur0 + d0 * gh).to(tl.bfloat16), mask=mask)
-        else:
-            tl.store(DO0 + rows[:, None] * D + cols[None, :], (d0 * gh).to(tl.bfloat16), mask=mask)
+        tl.store(DO0 + rows[:, None] * D + cols[None, :], (d0 * gh).to(tl.bfloat16), mask=mask)
         tl.store(DDOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 0, tl.sum(gh * o0, axis=1), mask=live)
     if A_IDX >= 2:
         d1 = tl.load(DOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 1, mask=live, other=0.0)[:, None]
         o1 = tl.load(O1 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        if INPLACE_DO:
-            cur1 = tl.load(DO1 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            tl.store(DO1 + rows[:, None] * D + cols[None, :], (cur1 + d1 * gh).to(tl.bfloat16), mask=mask)
-        else:
-            tl.store(DO1 + rows[:, None] * D + cols[None, :], (d1 * gh).to(tl.bfloat16), mask=mask)
+        tl.store(DO1 + rows[:, None] * D + cols[None, :], (d1 * gh).to(tl.bfloat16), mask=mask)
         tl.store(DDOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 1, tl.sum(gh * o1, axis=1), mask=live)
     if A_IDX >= 3:
         d2 = tl.load(DOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 2, mask=live, other=0.0)[:, None]
         o2 = tl.load(O2 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        if INPLACE_DO:
-            cur2 = tl.load(DO2 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            tl.store(DO2 + rows[:, None] * D + cols[None, :], (cur2 + d2 * gh).to(tl.bfloat16), mask=mask)
-        else:
-            tl.store(DO2 + rows[:, None] * D + cols[None, :], (d2 * gh).to(tl.bfloat16), mask=mask)
+        tl.store(DO2 + rows[:, None] * D + cols[None, :], (d2 * gh).to(tl.bfloat16), mask=mask)
         tl.store(DDOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 2, tl.sum(gh * o2, axis=1), mask=live)
-
-
-@triton.jit
-def _simplehc_corr_norm_bwd_deferred_kernel(
-    GNORM, NH, RSTD, DOTS, O0, O1, O2,
-    DBASE, DO_PREV, DB_NEXT1, DB_NEXT2, DDOTS,
-    M, K_GRP: tl.constexpr, A_IDX: tl.constexpr, D: tl.constexpr,
-    ROWS: tl.constexpr, BD: tl.constexpr,
-):
-    """Deferred-do CorrNorm bwd: updates ONLY do_{a-1} once using gh_a + already-stored d_base[a+1..K-1]."""
-    pid_m = tl.program_id(0).to(tl.int64)
-    rows = pid_m * ROWS + tl.arange(0, ROWS)
-    live = rows < M
-    cols = tl.arange(0, BD)
-    mask = live[:, None] & (cols < D)[None, :]
-
-    gn = tl.load(GNORM + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-    nh = tl.load(NH + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-    rstd = tl.load(RSTD + rows, mask=live, other=0.0)[:, None]
-    dot_gn = (tl.sum(gn * nh, axis=1) * (1.0 / D))[:, None]
-    gh = rstd * (gn - nh * dot_gn)
-
-    tl.store(DBASE + rows[:, None] * D + cols[None, :], gh.to(tl.bfloat16), mask=mask)
-
-    # d_dots[A_IDX, 0..A_IDX-1] = sum_d gh * o_j
-    if A_IDX >= 1:
-        o0 = tl.load(O0 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        tl.store(DDOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 0, tl.sum(gh * o0, axis=1), mask=live)
-    if A_IDX >= 2:
-        o1 = tl.load(O1 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        tl.store(DDOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 1, tl.sum(gh * o1, axis=1), mask=live)
-    if A_IDX >= 3:
-        o2 = tl.load(O2 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        tl.store(DDOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + 2, tl.sum(gh * o2, axis=1), mask=live)
-
-    # Single RMW of do_{A_IDX - 1}: += dots[A_IDX, A_IDX-1]*gh + sum_{b=A_IDX+1}^{K_GRP-1} dots[b, A_IDX-1]*db_b
-    PREV: tl.constexpr = A_IDX - 1
-    do_cur = tl.load(DO_PREV + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-    d_self = tl.load(DOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + PREV, mask=live, other=0.0)[:, None]
-    do_cur += d_self * gh
-    if A_IDX + 1 < K_GRP:
-        d_n1 = tl.load(DOTS + rows * (K_GRP * K_GRP) + (A_IDX + 1) * K_GRP + PREV, mask=live, other=0.0)[:, None]
-        db_n1 = tl.load(DB_NEXT1 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        do_cur += d_n1 * db_n1
-    if A_IDX + 2 < K_GRP:
-        d_n2 = tl.load(DOTS + rows * (K_GRP * K_GRP) + (A_IDX + 2) * K_GRP + PREV, mask=live, other=0.0)[:, None]
-        db_n2 = tl.load(DB_NEXT2 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        do_cur += d_n2 * db_n2
-    tl.store(DO_PREV + rows[:, None] * D + cols[None, :], do_cur.to(tl.bfloat16), mask=mask)
-
-
-
-
-@triton.jit
-def _simplehc_corr_norm_bwd_nodots_kernel(
-    GNORM, NH, RSTD, DOTS,
-    DBASE, DO_PREV, DB_NEXT1, DB_NEXT2,
-    M, K_GRP: tl.constexpr, A_IDX: tl.constexpr, D: tl.constexpr,
-    ROWS: tl.constexpr, BD: tl.constexpr,
-):
-    """Zero-O-read deferred CorrNorm bwd: computes d_base & updates do_{a-1}; d_dots deferred to K1 (-150MB/group!)."""
-    pid_m = tl.program_id(0).to(tl.int64)
-    rows = pid_m * ROWS + tl.arange(0, ROWS)
-    live = rows < M
-    cols = tl.arange(0, BD)
-    mask = live[:, None] & (cols < D)[None, :]
-
-    gn = tl.load(GNORM + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-    nh = tl.load(NH + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-    rstd = tl.load(RSTD + rows, mask=live, other=0.0)[:, None]
-    dot_gn = (tl.sum(gn * nh, axis=1) * (1.0 / D))[:, None]
-    gh = rstd * (gn - nh * dot_gn)
-
-    tl.store(DBASE + rows[:, None] * D + cols[None, :], gh.to(tl.bfloat16), mask=mask)
-
-    PREV: tl.constexpr = A_IDX - 1
-    do_cur = tl.load(DO_PREV + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-    d_self = tl.load(DOTS + rows * (K_GRP * K_GRP) + A_IDX * K_GRP + PREV, mask=live, other=0.0)[:, None]
-    do_cur += d_self * gh
-    if A_IDX + 1 < K_GRP:
-        d_n1 = tl.load(DOTS + rows * (K_GRP * K_GRP) + (A_IDX + 1) * K_GRP + PREV, mask=live, other=0.0)[:, None]
-        db_n1 = tl.load(DB_NEXT1 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        do_cur += d_n1 * db_n1
-    if A_IDX + 2 < K_GRP:
-        d_n2 = tl.load(DOTS + rows * (K_GRP * K_GRP) + (A_IDX + 2) * K_GRP + PREV, mask=live, other=0.0)[:, None]
-        db_n2 = tl.load(DB_NEXT2 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        do_cur += d_n2 * db_n2
-    tl.store(DO_PREV + rows[:, None] * D + cols[None, :], do_cur.to(tl.bfloat16), mask=mask)
 
 
 @triton.jit
@@ -759,9 +639,9 @@ def _simplehc_group_write_sum_bwd_kernel(
 
 @triton.jit
 def _simplehc_bwd_k1_rmsnorm0_dpre_dstreams_kernel(
-    STREAMS, G_STREAMS, GN0, NH0, RSTD0, DB1, DB2, DB3, O0, O1, O2, PRE, D_STREAMS, DPRE, DDOTS,
+    STREAMS, G_STREAMS, GN0, NH0, RSTD0, DB1, DB2, DB3, PRE, D_STREAMS, DPRE,
     M, N: tl.constexpr, K_GRP: tl.constexpr, D: tl.constexpr,
-    ROWS: tl.constexpr, BD: tl.constexpr, GS_BCAST: tl.constexpr = False, COMPUTE_DDOTS: tl.constexpr = False,
+    ROWS: tl.constexpr, BD: tl.constexpr, GS_BCAST: tl.constexpr = False,
 ):
     """Fused K1 (ZERO tl.dot, ZERO gh0 HBM): RMSNorm0 bwd + d_pre + d_streams = g_streams + pre^T @ d_base."""
     pid_m = tl.program_id(0).to(tl.int64)
@@ -804,11 +684,6 @@ def _simplehc_bwd_k1_rmsnorm0_dpre_dstreams_kernel(
         p22 = tl.zeros((ROWS,), dtype=tl.float32); p23 = tl.zeros((ROWS,), dtype=tl.float32)
         p30 = tl.zeros((ROWS,), dtype=tl.float32); p31 = tl.zeros((ROWS,), dtype=tl.float32)
         p32 = tl.zeros((ROWS,), dtype=tl.float32); p33 = tl.zeros((ROWS,), dtype=tl.float32)
-        if COMPUTE_DDOTS:
-            dd10 = tl.zeros((ROWS,), dtype=tl.float32)
-            dd20 = tl.zeros((ROWS,), dtype=tl.float32); dd21 = tl.zeros((ROWS,), dtype=tl.float32)
-            dd30 = tl.zeros((ROWS,), dtype=tl.float32); dd31 = tl.zeros((ROWS,), dtype=tl.float32); dd32 = tl.zeros((ROWS,), dtype=tl.float32)
-
         for d0 in range(0, D, BD):
             cols = d0 + tl.arange(0, BD)
             mask = live[:, None] & (cols < D)[None, :]
@@ -819,14 +694,6 @@ def _simplehc_bwd_k1_rmsnorm0_dpre_dstreams_kernel(
             db1 = tl.load(DB1 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             db2 = tl.load(DB2 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             db3 = tl.load(DB3 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-            if COMPUTE_DDOTS:
-                o0 = tl.load(O0 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-                dd10 += tl.sum(db1 * o0, axis=1); dd20 += tl.sum(db2 * o0, axis=1); dd30 += tl.sum(db3 * o0, axis=1)
-                o1 = tl.load(O1 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-                dd21 += tl.sum(db2 * o1, axis=1); dd31 += tl.sum(db3 * o1, axis=1)
-                o2 = tl.load(O2 + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-                dd32 += tl.sum(db3 * o2, axis=1)
-
             s0 = tl.load(STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             p00 += tl.sum(gh0 * s0, axis=1); p10 += tl.sum(db1 * s0, axis=1)
             p20 += tl.sum(db2 * s0, axis=1); p30 += tl.sum(db3 * s0, axis=1)
@@ -860,10 +727,6 @@ def _simplehc_bwd_k1_rmsnorm0_dpre_dstreams_kernel(
         tl.store(DPRE + rows * 16 + 10, p22, mask=live); tl.store(DPRE + rows * 16 + 11, p23, mask=live)
         tl.store(DPRE + rows * 16 + 12, p30, mask=live); tl.store(DPRE + rows * 16 + 13, p31, mask=live)
         tl.store(DPRE + rows * 16 + 14, p32, mask=live); tl.store(DPRE + rows * 16 + 15, p33, mask=live)
-        if COMPUTE_DDOTS:
-            tl.store(DDOTS + rows * 16 + 4, dd10, mask=live)
-            tl.store(DDOTS + rows * 16 + 8, dd20, mask=live); tl.store(DDOTS + rows * 16 + 9, dd21, mask=live)
-            tl.store(DDOTS + rows * 16 + 12, dd30, mask=live); tl.store(DDOTS + rows * 16 + 13, dd31, mask=live); tl.store(DDOTS + rows * 16 + 14, dd32, mask=live)
     elif N == 4 and K_GRP == 2:
         pr00 = tl.load(PRE + rows * 8 + 0, mask=live, other=0.0)[:, None]
         pr01 = tl.load(PRE + rows * 8 + 1, mask=live, other=0.0)[:, None]
@@ -1174,9 +1037,12 @@ def _simplehc_gw_normproj_gating_fwd_kernel(
     raw_bf = acc.to(tl.bfloat16)
     tl.store(RAW_NEXT + rows[:, None] * C_NEXT + rc[None, :], raw_bf, mask=live[:, None])
 
+    # Split the accumulator in registers. A global reload from RAW_NEXT could
+    # race the other warps writing it with a different layout.
+    raw_pre, raw_post = tl.split(tl.permute(tl.reshape(raw_bf, (BM, 2, KN_NEXT)), (0, 2, 1)))
+    raw_pre = raw_pre.to(tl.float32) * rstd[:, None]
+    raw_post = raw_post.to(tl.float32) * rstd[:, None]
     kn = tl.arange(0, KN_NEXT)
-    raw_pre = tl.load(RAW_NEXT + rows[:, None] * C_NEXT + kn[None, :], mask=live[:, None], other=0.0).to(tl.float32) * rstd[:, None]
-    raw_post = tl.load(RAW_NEXT + rows[:, None] * C_NEXT + (KN_NEXT + kn)[None, :], mask=live[:, None], other=0.0).to(tl.float32) * rstd[:, None]
     k_idx = kn // 4
     a_pre = tl.load(ALPHA_NEXT + k_idx).to(tl.float32)
     a_post = tl.load(ALPHA_NEXT + K_NEXT + k_idx).to(tl.float32)
@@ -1193,13 +1059,16 @@ def _simplehc_gw_normproj_gating_fwd_kernel(
     kk = tl.arange(0, K_NEXT * K_NEXT)
     tl.store(DOTS_NEXT + rows[:, None] * (K_NEXT * K_NEXT) + kk[None, :], tl.reshape(dots_3d, (BM, K_NEXT * K_NEXT)), mask=live[:, None])
 
+
 class FastSimpleHCPrepare(torch.autograd.Function):
     """Fused SimpleHC group prepare: RMSNorm+proj + gating+dots + read_base + RMSNorm(base_0)."""
 
     @staticmethod
-    def forward(ctx, streams, projection, alpha, bias, size, bwd_ctx):
+    def forward(ctx, streams, projection, alpha, bias, size):
         is_3d = streams.ndim == 3
-        is_bcast = is_3d or (streams.ndim == 4 and streams.stride(2) == 0)
+        # A 4D expanded view can itself be the differentiation target. Preserve
+        # per-stream gradients in that case, even if the storage is shared.
+        is_bcast = is_3d or (not streams.requires_grad and streams.stride(2) == 0)
         if is_bcast:
             if is_3d:
                 x = streams if streams.is_contiguous() else streams.contiguous()
@@ -1210,7 +1079,6 @@ class FastSimpleHCPrepare(torch.autograd.Function):
                 x_slice = streams[:, :, 0, :]
                 x = x_slice if x_slice.is_contiguous() else x_slice.contiguous()
             m = b * t
-            k_tot = n * d
             c = projection.shape[1]
             proj_sum = projection.view(n, d, c).sum(dim=0).contiguous()
             x2d = x.view(m, d)
@@ -1218,11 +1086,9 @@ class FastSimpleHCPrepare(torch.autograd.Function):
             raw = torch.empty((m, c), device=x.device, dtype=torch.bfloat16)
             bc = max(16, triton.next_power_of_2(c))
             if m >= 64:
-                _launch_cached(
-                    _norm_proj_fwd_1pass_kernel, ("np1", x.device, m % 64 == 0, d, c, bc, proj_sum.dtype),
-                    triton.cdiv(m, 64), 1,
-                    (x2d, proj_sum, raw, rstd, m, _F32_EPS),
-                    dict(K=d, C=c, BM=64, BK=128, BC=bc, num_warps=8, num_stages=3),
+                _norm_proj_fwd_1pass_kernel[(triton.cdiv(m, 64), 1)](
+                    x2d, proj_sum, raw, rstd, m, _F32_EPS,
+                    K=d, C=c, BM=64, BK=128, BC=bc, num_warps=8, num_stages=3,
                 )
             else:
                 bk = 2048 if d >= 2048 else (1024 if d >= 1024 else 256)
@@ -1233,11 +1099,9 @@ class FastSimpleHCPrepare(torch.autograd.Function):
             post = torch.empty((b, t, size, n), device=x.device, dtype=torch.float32)
             dots = torch.empty((b, t, size, size), device=x.device, dtype=torch.float32)
             rows_g = 16
-            _launch_cached(
-                _simplehc_gating_fwd_kernel, ("shc_gf", x.device, n, size, rows_g, alpha.dtype, bias.dtype),
-                triton.cdiv(m, rows_g), 1,
-                (raw, rstd, alpha, bias, pre, post, dots, m),
-                dict(N=n, K_GRP=size, K_P2=triton.next_power_of_2(size), ROWS=rows_g, num_warps=2),
+            _simplehc_gating_fwd_kernel[(triton.cdiv(m, rows_g), 1)](
+                raw, rstd, alpha, bias, pre, post, dots, m,
+                N=n, K_GRP=size, K_P2=triton.next_power_of_2(size), ROWS=rows_g, num_warps=2,
             )
 
             nh0 = torch.empty((b, t, d), device=x.device, dtype=torch.bfloat16)
@@ -1248,18 +1112,14 @@ class FastSimpleHCPrepare(torch.autograd.Function):
             bd_rb = triton.next_power_of_2(d)
             rows_rb = 1 if bd_rb >= 1024 else 4
             warps_rb = 4
-            _launch_cached(
-                _simplehc_read_base_norm0_bcast_fwd_kernel, ("shc_rbb", x.device, n, size, d, rows_rb, bd_rb),
-                triton.cdiv(m, rows_rb), 1,
-                (x, pre, nh0, rstd0, b1, b2, b3, m, _BF16_EPS),
-                dict(N=n, K_GRP=size, D=d, ROWS=rows_rb, BD=bd_rb, num_warps=warps_rb),
+            _simplehc_read_base_norm0_bcast_fwd_kernel[(triton.cdiv(m, rows_rb), 1)](
+                x, pre, nh0, rstd0, b1, b2, b3, m, _F32_EPS,
+                N=n, K_GRP=size, D=d, ROWS=rows_rb, BD=bd_rb, num_warps=warps_rb,
             )
 
             ctx.size = size
             ctx.n = n
             ctx.is_bcast = True
-            ctx.is_3d = is_3d
-            ctx.bwd_ctx = bwd_ctx
             ctx.alpha_shape = alpha.shape
             ctx.bias_shape = bias.shape
             ctx.proj_dtype = projection.dtype
@@ -1282,11 +1142,9 @@ class FastSimpleHCPrepare(torch.autograd.Function):
         if n <= 4 and m >= 64:
             raw = torch.empty((m, c), device=streams.device, dtype=torch.bfloat16)
             bc = max(16, triton.next_power_of_2(c))
-            _launch_cached(
-                _norm_proj_fwd_1pass_kernel, ("np1", streams.device, m % 64 == 0, k_tot, c, bc, projection.dtype),
-                triton.cdiv(m, 64), 1,
-                (x2d, projection, raw, rstd, m, _F32_EPS),
-                dict(K=k_tot, C=c, BM=64, BK=128, BC=bc, num_warps=8, num_stages=3),
+            _norm_proj_fwd_1pass_kernel[(triton.cdiv(m, 64), 1)](
+                x2d, projection, raw, rstd, m, _F32_EPS,
+                K=k_tot, C=c, BM=64, BK=128, BC=bc, num_warps=8, num_stages=3,
             )
         else:
             bk = 2048 if k_tot >= 2048 else (1024 if k_tot >= 1024 else 256)
@@ -1300,11 +1158,9 @@ class FastSimpleHCPrepare(torch.autograd.Function):
         post = torch.empty((b, t, size, n), device=streams.device, dtype=torch.float32)
         dots = torch.empty((b, t, size, size), device=streams.device, dtype=torch.float32)
         rows_g = 16
-        _launch_cached(
-            _simplehc_gating_fwd_kernel, ("shc_gf", streams.device, n, size, rows_g, alpha.dtype, bias.dtype),
-            triton.cdiv(m, rows_g), 1,
-            (raw, rstd, alpha, bias, pre, post, dots, m),
-            dict(N=n, K_GRP=size, K_P2=triton.next_power_of_2(size), ROWS=rows_g, num_warps=2),
+        _simplehc_gating_fwd_kernel[(triton.cdiv(m, rows_g), 1)](
+            raw, rstd, alpha, bias, pre, post, dots, m,
+            N=n, K_GRP=size, K_P2=triton.next_power_of_2(size), ROWS=rows_g, num_warps=2,
         )
 
         nh0 = torch.empty((b, t, d), device=streams.device, dtype=torch.bfloat16)
@@ -1315,18 +1171,14 @@ class FastSimpleHCPrepare(torch.autograd.Function):
         bd_rb = triton.next_power_of_2(d)
         rows_rb = 1 if bd_rb >= 1024 else 4
         warps_rb = 4
-        _launch_cached(
-            _simplehc_read_base_norm0_fwd_kernel, ("shc_rb", streams.device, n, size, d, rows_rb, bd_rb),
-            triton.cdiv(m, rows_rb), 1,
-            (streams, pre, nh0, rstd0, b1, b2, b3, m, _BF16_EPS),
-            dict(N=n, K_GRP=size, D=d, ROWS=rows_rb, BD=bd_rb, num_warps=warps_rb),
+        _simplehc_read_base_norm0_fwd_kernel[(triton.cdiv(m, rows_rb), 1)](
+            streams, pre, nh0, rstd0, b1, b2, b3, m, _F32_EPS,
+            N=n, K_GRP=size, D=d, ROWS=rows_rb, BD=bd_rb, num_warps=warps_rb,
         )
 
         ctx.size = size
         ctx.n = n
         ctx.is_bcast = False
-        ctx.is_3d = False
-        ctx.bwd_ctx = bwd_ctx
         ctx.alpha_shape = alpha.shape
         ctx.bias_shape = bias.shape
         ctx.proj_dtype = projection.dtype
@@ -1355,18 +1207,10 @@ class FastSimpleHCPrepare(torch.autograd.Function):
             dx = torch.empty_like(x)
             d_pre = torch.empty((b, t, size, n), device=x.device, dtype=torch.float32)
             bd_k1 = 256 if d >= 256 else 128
-            compute_ddots = bool(ctx.bwd_ctx is not None and ctx.bwd_ctx.get("defer_ddots", False) and size == 4)
-            if compute_ddots:
-                o0_d, o1_d, o2_d = ctx.bwd_ctx["outs"]
-                d_dots_c = ctx.bwd_ctx["d_dots"]
-            else:
-                o0_d = o1_d = o2_d = nh0
-                d_dots_c = d_dots if (d_dots is not None and d_dots.is_contiguous()) else (d_dots.contiguous() if d_dots is not None else torch.zeros((b, t, size, size), device=x.device, dtype=torch.float32))
-            _launch_cached(
-                _simplehc_bwd_k1_bcast_kernel, ("shc_k1b", x.device, n, size, d, bd_k1, compute_ddots),
-                triton.cdiv(m, 4), 1,
-                (x, gs_c, gn0_c, nh0, rstd0, db1, db2, db3, o0_d, o1_d, o2_d, pre, dx, d_pre, d_dots_c, m),
-                dict(N=n, K_GRP=size, D=d, ROWS=4, BD=bd_k1, COMPUTE_DDOTS=compute_ddots, num_warps=4),
+            d_dots_c = d_dots if (d_dots is not None and d_dots.is_contiguous()) else (d_dots.contiguous() if d_dots is not None else torch.zeros((b, t, size, size), device=x.device, dtype=torch.float32))
+            _simplehc_bwd_k1_bcast_kernel[(triton.cdiv(m, 4), 1)](
+                x, gs_c, gn0_c, nh0, rstd0, db1, db2, db3, pre, dx, d_pre, m,
+                N=n, K_GRP=size, D=d, ROWS=4, BD=bd_k1, num_warps=4,
             )
 
             d_all = torch.zeros(d * c + 2 * size + c, device=x.device, dtype=torch.float32)
@@ -1379,40 +1223,30 @@ class FastSimpleHCPrepare(torch.autograd.Function):
             rows_gb = 64 if m >= 4096 else 16
             # Note: INV_K = 1.0 / d because sum_j (r^2 / (N*D)) * dot_gy = (r^2 / D) * dot_gy!
             if n == 4 and size == 4:
-                _launch_cached(
-                    _simplehc_gating_bwd_fast_n4k4_kernel, ("shc_gbf", x.device, rows_gb, alpha.dtype),
-                    triton.cdiv(m, rows_gb), 1,
-                    (raw, rstd, alpha, pre, post, d_pre, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32, d_bias_f32, m, 1.0 / d),
-                    dict(ROWS=rows_gb, num_warps=2),
+                _simplehc_gating_bwd_fast_n4k4_kernel[(triton.cdiv(m, rows_gb), 1)](
+                    raw, rstd, alpha, pre, post, d_pre, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32,
+                    d_bias_f32, m, 1.0 / d,
+                    ROWS=rows_gb, num_warps=2,
                 )
             else:
-                _launch_cached(
-                    _simplehc_gating_bwd_kernel, ("shc_gb", x.device, n, size, rows_gb, alpha.dtype),
-                    triton.cdiv(m, rows_gb), 1,
-                    (raw, rstd, alpha, pre, post, d_pre, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32, d_bias_f32, m, 1.0 / d),
-                    dict(N=n, K_GRP=size, ROWS=rows_gb, num_warps=2),
+                _simplehc_gating_bwd_kernel[(triton.cdiv(m, rows_gb), 1)](
+                    raw, rstd, alpha, pre, post, d_pre, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32,
+                    d_bias_f32, m, 1.0 / d,
+                    N=n, K_GRP=size, ROWS=rows_gb, num_warps=2,
                 )
 
             bc = max(16, triton.next_power_of_2(c))
             bm, bk, chunk_m = 64, 128, (24 if m >= 4096 else 4)
-            _launch_cached(
-                _mhc_bwd_k3_dx_add_dproj_kernel, ("k3", x.device, d, c, bm, bk, bc, chunk_m, proj_sum.dtype),
-                triton.cdiv(d, bk), triton.cdiv(m, bm * chunk_m),
-                (x.view(m, d), g_scaled, proj_sum, coeff, dx.view(m, d), d_proj_sub, m),
-                dict(K=d, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3),
+            _mhc_bwd_k3_dx_add_dproj_kernel[(triton.cdiv(d, bk), triton.cdiv(m, bm * chunk_m))](
+                x.view(m, d), g_scaled, proj_sum, coeff, dx.view(m, d), d_proj_sub, m,
+                K=d, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3,
             )
 
             d_proj_b = d_proj_sub if ctx.proj_dtype == torch.float32 else d_proj_sub.to(ctx.proj_dtype)
             d_proj = d_proj_b.unsqueeze(0).expand(n, d, c).reshape(n * d, c).contiguous()
             d_alpha = d_alpha_f32.view(ctx.alpha_shape) if ctx.alpha_dtype == torch.float32 else d_alpha_f32.view(ctx.alpha_shape).to(ctx.alpha_dtype)
             d_bias = d_bias_f32.view(ctx.bias_shape) if ctx.bias_dtype == torch.float32 else d_bias_f32.view(ctx.bias_shape).to(ctx.bias_dtype)
-            if ctx.bwd_ctx is not None:
-                ctx.bwd_ctx.clear()
-            if ctx.is_3d:
-                return dx, d_proj, d_alpha, d_bias, None, None
-            # For 4D expand input, distribute dx evenly across dim=2 so ExpandBackward sum(dim=2) == dx
-            d_streams_out = (dx * (1.0 / n)).to(x.dtype)[:, :, None, :].expand(b, t, n, d)
-            return d_streams_out, d_proj, d_alpha, d_bias, None, None
+            return dx if ctx.needs_input_grad[0] else None, d_proj, d_alpha, d_bias, None
 
         streams, projection, alpha, raw, rstd, pre, post, nh0, rstd0 = ctx.saved_tensors
         size = ctx.size
@@ -1440,18 +1274,10 @@ class FastSimpleHCPrepare(torch.autograd.Function):
             rows_k1, bd_k1, ns_k1 = 8, 128, 3
         else:
             rows_k1, bd_k1, ns_k1 = 4, (256 if d >= 256 else 128), 2
-        compute_ddots = bool(ctx.bwd_ctx is not None and ctx.bwd_ctx.get("defer_ddots", False) and n == 4 and size == 4)
-        if compute_ddots:
-            o0_d, o1_d, o2_d = ctx.bwd_ctx["outs"]
-            d_dots_c = ctx.bwd_ctx["d_dots"]
-        else:
-            o0_d = o1_d = o2_d = nh0
-            d_dots_c = d_dots if (d_dots is not None and d_dots.is_contiguous()) else (d_dots.contiguous() if d_dots is not None else torch.zeros((b, t, size, size), device=streams.device, dtype=torch.float32))
-        _launch_cached(
-            _simplehc_bwd_k1_rmsnorm0_dpre_dstreams_kernel, ("shc_k1", streams.device, n, size, d, rows_k1, bd_k1, ns_k1, gs_bcast, compute_ddots),
-            triton.cdiv(m, rows_k1), 1,
-            (streams, gs_c, gn0_c, nh0, rstd0, db1, db2, db3, o0_d, o1_d, o2_d, pre, d_streams, d_pre, d_dots_c, m),
-            dict(N=n, K_GRP=size, D=d, ROWS=rows_k1, BD=bd_k1, GS_BCAST=gs_bcast, COMPUTE_DDOTS=compute_ddots, num_warps=4, num_stages=ns_k1),
+        d_dots_c = d_dots if (d_dots is not None and d_dots.is_contiguous()) else (d_dots.contiguous() if d_dots is not None else torch.zeros((b, t, size, size), device=streams.device, dtype=torch.float32))
+        _simplehc_bwd_k1_rmsnorm0_dpre_dstreams_kernel[(triton.cdiv(m, rows_k1), 1)](
+            streams, gs_c, gn0_c, nh0, rstd0, db1, db2, db3, pre, d_streams, d_pre, m,
+            N=n, K_GRP=size, D=d, ROWS=rows_k1, BD=bd_k1, GS_BCAST=gs_bcast, num_warps=4, num_stages=ns_k1,
         )
 
         # Single combined zero buffer for d_proj + d_alpha + d_bias
@@ -1464,42 +1290,36 @@ class FastSimpleHCPrepare(torch.autograd.Function):
         coeff = torch.empty(m, device=streams.device, dtype=torch.float32)
         rows_gb = 64 if m >= 4096 else 16
         if n == 4 and size == 4:
-            _launch_cached(
-                _simplehc_gating_bwd_fast_n4k4_kernel, ("shc_gbf", streams.device, rows_gb, alpha.dtype),
-                triton.cdiv(m, rows_gb), 1,
-                (raw, rstd, alpha, pre, post, d_pre, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32, d_bias_f32, m, 1.0 / k_tot),
-                dict(ROWS=rows_gb, num_warps=2),
+            _simplehc_gating_bwd_fast_n4k4_kernel[(triton.cdiv(m, rows_gb), 1)](
+                raw, rstd, alpha, pre, post, d_pre, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32, d_bias_f32,
+                m, 1.0 / k_tot,
+                ROWS=rows_gb, num_warps=2,
             )
         else:
-            _launch_cached(
-                _simplehc_gating_bwd_kernel, ("shc_gb", streams.device, n, size, rows_gb, alpha.dtype),
-                triton.cdiv(m, rows_gb), 1,
-                (raw, rstd, alpha, pre, post, d_pre, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32, d_bias_f32, m, 1.0 / k_tot),
-                dict(N=n, K_GRP=size, ROWS=rows_gb, num_warps=2),
+            _simplehc_gating_bwd_kernel[(triton.cdiv(m, rows_gb), 1)](
+                raw, rstd, alpha, pre, post, d_pre, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32, d_bias_f32,
+                m, 1.0 / k_tot,
+                N=n, K_GRP=size, ROWS=rows_gb, num_warps=2,
             )
 
         bc = max(16, triton.next_power_of_2(c))
         bm, bk, chunk_m = 64, 128, (24 if m >= 4096 else 4)
-        _launch_cached(
-            _mhc_bwd_k3_dx_add_dproj_kernel, ("k3", streams.device, k_tot, c, bm, bk, bc, chunk_m, projection.dtype),
-            triton.cdiv(k_tot, bk), triton.cdiv(m, bm * chunk_m),
-            (x2d, g_scaled, projection, coeff, d_streams.view(m, k_tot), d_proj_f32, m),
-            dict(K=k_tot, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3),
+        _mhc_bwd_k3_dx_add_dproj_kernel[(triton.cdiv(k_tot, bk), triton.cdiv(m, bm * chunk_m))](
+            x2d, g_scaled, projection, coeff, d_streams.view(m, k_tot), d_proj_f32, m,
+            K=k_tot, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3,
         )
 
         d_proj = d_proj_f32 if ctx.proj_dtype == torch.float32 else d_proj_f32.to(ctx.proj_dtype)
         d_alpha = d_alpha_f32.view(ctx.alpha_shape) if ctx.alpha_dtype == torch.float32 else d_alpha_f32.view(ctx.alpha_shape).to(ctx.alpha_dtype)
         d_bias = d_bias_f32.view(ctx.bias_shape) if ctx.bias_dtype == torch.float32 else d_bias_f32.view(ctx.bias_shape).to(ctx.bias_dtype)
-        if ctx.bwd_ctx is not None:
-            ctx.bwd_ctx.clear()
-        return d_streams, d_proj, d_alpha, d_bias, None, None
+        return d_streams, d_proj, d_alpha, d_bias, None
 
 
 class FastSimpleHCCorrNorm(torch.autograd.Function):
     """Fused Eq. 4 scalar correction + RMSNorm for sublayer a >= 1."""
 
     @staticmethod
-    def forward(ctx, base_a, dots, size, a_idx, bwd_ctx, *outs):
+    def forward(ctx, base_a, dots, size, a_idx, *outs):
         base_c = base_a if base_a.is_contiguous() else base_a.contiguous()
         outs_c = tuple(o if o.is_contiguous() else o.contiguous() for o in outs)
         b, t, d = base_c.shape
@@ -1513,15 +1333,12 @@ class FastSimpleHCCorrNorm(torch.autograd.Function):
         bd = triton.next_power_of_2(d)
         rows = 1 if bd >= 1024 else 4
         warps = 8 if bd >= 1024 else 4
-        _launch_cached(
-            _simplehc_corr_norm_fwd_kernel, ("shc_cnf", base_c.device, size, a_idx, d, rows, bd),
-            triton.cdiv(m, rows), 1,
-            (base_c, dots, o0, o1, o2, nh, rstd, m, _BF16_EPS),
-            dict(K_GRP=size, A_IDX=a_idx, D=d, ROWS=rows, BD=bd, num_warps=warps),
+        _simplehc_corr_norm_fwd_kernel[(triton.cdiv(m, rows), 1)](
+            base_c, dots, o0, o1, o2, nh, rstd, m, _F32_EPS,
+            K_GRP=size, A_IDX=a_idx, D=d, ROWS=rows, BD=bd, num_warps=warps,
         )
         ctx.size = size
         ctx.a_idx = a_idx
-        ctx.bwd_ctx = bwd_ctx
         ctx.save_for_backward(dots, nh, rstd, *outs_c)
         return nh
 
@@ -1530,7 +1347,6 @@ class FastSimpleHCCorrNorm(torch.autograd.Function):
         dots, nh, rstd, *outs = ctx.saved_tensors
         size = ctx.size
         a_idx = ctx.a_idx
-        bwd_ctx = ctx.bwd_ctx
         gn_c = g_norm if g_norm.is_contiguous() else g_norm.contiguous()
         b, t, d = gn_c.shape
         m = b * t
@@ -1539,67 +1355,29 @@ class FastSimpleHCCorrNorm(torch.autograd.Function):
         o2 = outs[2] if a_idx >= 3 else o0
 
         d_base = torch.empty_like(gn_c)
-        use_inplace = bwd_ctx is not None and "do" in bwd_ctx
         bd = triton.next_power_of_2(d)
         rows = 1 if bd >= 1024 else 4
         warps = 4
-        if use_inplace:
-            shared_do = bwd_ctx["do"]
-            d_dots = bwd_ctx["d_dots"]
-            db_map = bwd_ctx.setdefault("db", {})
-            db_map[a_idx] = d_base
-            if all((b_i in db_map) for b_i in range(a_idx + 1, size)):
-                do_prev = shared_do[a_idx - 1]
-                db_n1 = db_map[a_idx + 1] if a_idx + 1 < size else d_base
-                db_n2 = db_map[a_idx + 2] if a_idx + 2 < size else d_base
-                if bwd_ctx.get("defer_ddots", False):
-                    _launch_cached(
-                        _simplehc_corr_norm_bwd_nodots_kernel, ("shc_cnbn", gn_c.device, size, a_idx, d, rows, bd),
-                        triton.cdiv(m, rows), 1,
-                        (gn_c, nh, rstd, dots, d_base, do_prev, db_n1, db_n2, m),
-                        dict(K_GRP=size, A_IDX=a_idx, D=d, ROWS=rows, BD=bd, num_warps=warps),
-                    )
-                else:
-                    _launch_cached(
-                        _simplehc_corr_norm_bwd_deferred_kernel, ("shc_cnbd", gn_c.device, size, a_idx, d, rows, bd),
-                        triton.cdiv(m, rows), 1,
-                        (gn_c, nh, rstd, dots, o0, o1, o2, d_base, do_prev, db_n1, db_n2, d_dots, m),
-                        dict(K_GRP=size, A_IDX=a_idx, D=d, ROWS=rows, BD=bd, num_warps=warps),
-                    )
-            else:
-                do0 = shared_do[0]
-                do1 = shared_do[1] if a_idx >= 2 else do0
-                do2 = shared_do[2] if a_idx >= 3 else do0
-                _launch_cached(
-                    _simplehc_corr_norm_bwd_kernel, ("shc_cnb", gn_c.device, size, a_idx, d, rows, bd, True),
-                    triton.cdiv(m, rows), 1,
-                    (gn_c, nh, rstd, dots, o0, o1, o2, d_base, do0, do1, do2, d_dots, m),
-                    dict(K_GRP=size, A_IDX=a_idx, D=d, ROWS=rows, BD=bd, INPLACE_DO=True, num_warps=warps),
-                )
-        else:
-            do0 = torch.empty_like(gn_c)
-            do1 = torch.empty_like(gn_c) if a_idx >= 2 else do0
-            do2 = torch.empty_like(gn_c) if a_idx >= 3 else do0
-            d_dots = torch.zeros_like(dots)
-            _launch_cached(
-                _simplehc_corr_norm_bwd_kernel, ("shc_cnb", gn_c.device, size, a_idx, d, rows, bd, False),
-                triton.cdiv(m, rows), 1,
-                (gn_c, nh, rstd, dots, o0, o1, o2, d_base, do0, do1, do2, d_dots, m),
-                dict(K_GRP=size, A_IDX=a_idx, D=d, ROWS=rows, BD=bd, INPLACE_DO=False, num_warps=warps),
-            )
+        # Return an independent contribution for each edge. A detached sublayer
+        # or a second loss may skip or reorder other correction backward calls.
+        do0 = torch.empty_like(gn_c)
+        do1 = torch.empty_like(gn_c) if a_idx >= 2 else do0
+        do2 = torch.empty_like(gn_c) if a_idx >= 3 else do0
+        d_dots = torch.zeros_like(dots)
+        _simplehc_corr_norm_bwd_kernel[(triton.cdiv(m, rows), 1)](
+            gn_c, nh, rstd, dots, o0, o1, o2, d_base, do0, do1, do2, d_dots, m,
+            K_GRP=size, A_IDX=a_idx, D=d, ROWS=rows, BD=bd, num_warps=warps,
+        )
 
-        if use_inplace:
-            d_dots_ret = d_dots if a_idx == 1 else None
-            return (d_base, d_dots_ret, None, None, None, *(None,) * a_idx)
         d_outs = [do0, do1, do2][:a_idx]
-        return (d_base, d_dots, None, None, None, *d_outs)
+        return (d_base, d_dots, None, None, *d_outs)
 
 
 class FastSimpleHCGroupWrite(torch.autograd.Function):
     """Fused Eq. 5 deferred group write-back."""
 
     @staticmethod
-    def forward(ctx, streams_pass, post, size, bwd_ctx, *outs):
+    def forward(ctx, streams_pass, post, size, *outs):
         is_bcast = streams_pass.ndim == 4 and streams_pass.stride(2) == 0
         outs_c = tuple(o if o.is_contiguous() else o.contiguous() for o in outs)
         b, t, n, d = streams_pass.shape
@@ -1614,22 +1392,17 @@ class FastSimpleHCGroupWrite(torch.autograd.Function):
         if is_bcast:
             x_slice = streams_pass[:, :, 0, :]
             x_c = x_slice if x_slice.is_contiguous() else x_slice.contiguous()
-            _launch_cached(
-                _simplehc_group_write_bcast_fwd_kernel, ("shc_gwbf", x_c.device, n, size, d, rows_w, bd_w),
-                triton.cdiv(m, rows_w), triton.cdiv(d, bd_w),
-                (x_c, post, o0, o1, o2, o3, y, m),
-                dict(N=n, K_GRP=size, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w),
+            _simplehc_group_write_bcast_fwd_kernel[(triton.cdiv(m, rows_w), triton.cdiv(d, bd_w))](
+                x_c, post, o0, o1, o2, o3, y, m,
+                N=n, K_GRP=size, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w,
             )
         else:
             s_c = streams_pass if streams_pass.is_contiguous() else streams_pass.contiguous()
-            _launch_cached(
-                _simplehc_group_write_fwd_kernel, ("shc_gwf", s_c.device, n, size, d, rows_w, bd_w),
-                triton.cdiv(m, rows_w), triton.cdiv(d, bd_w),
-                (s_c, post, o0, o1, o2, o3, y, m),
-                dict(N=n, K_GRP=size, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w),
+            _simplehc_group_write_fwd_kernel[(triton.cdiv(m, rows_w), triton.cdiv(d, bd_w))](
+                s_c, post, o0, o1, o2, o3, y, m,
+                N=n, K_GRP=size, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w,
             )
         ctx.size = size
-        ctx.bwd_ctx = bwd_ctx
         ctx.save_for_backward(post, *outs_c)
         return y
 
@@ -1652,27 +1425,19 @@ class FastSimpleHCGroupWrite(torch.autograd.Function):
         d_post = torch.empty_like(post) if (n == 4 and size in (2, 4)) else torch.zeros_like(post)
 
         rows_wb, bd_wb = (4, 256) if d >= 256 else (4, 128)
-        _launch_cached(
-            _simplehc_group_write_bwd_kernel, ("shc_gwb", g_c.device, n, size, d, rows_wb, bd_wb),
-            triton.cdiv(m, rows_wb), 1,
-            (g_c, post, o0, o1, o2, o3, do0, do1, do2, do3, d_post, m),
-            dict(N=n, K_GRP=size, D=d, ROWS=rows_wb, BD=bd_wb, num_warps=4),
+        _simplehc_group_write_bwd_kernel[(triton.cdiv(m, rows_wb), 1)](
+            g_c, post, o0, o1, o2, o3, do0, do1, do2, do3, d_post, m,
+            N=n, K_GRP=size, D=d, ROWS=rows_wb, BD=bd_wb, num_warps=4,
         )
         d_outs = (do0, do1, do2, do3)[:size]
-        if ctx.bwd_ctx is not None:
-            ctx.bwd_ctx["do"] = d_outs
-            ctx.bwd_ctx["d_dots"] = torch.empty((b, t, size, size), device=g_c.device, dtype=torch.float32)
-            if size == 4 and n == 4:
-                ctx.bwd_ctx["outs"] = (o0, o1, o2)
-                ctx.bwd_ctx["defer_ddots"] = True
-        return (g_c, d_post, None, None, *d_outs)
+        return (g_c, d_post, None, *d_outs)
 
 
 class FastSimpleHCGroupWriteSum(torch.autograd.Function):
     """Final-group fused Eq. 5 write-back + stream sum returning BF16 [B, T, D]."""
 
     @staticmethod
-    def forward(ctx, streams_pass, post, size, bwd_ctx, *outs):
+    def forward(ctx, streams_pass, post, size, *outs):
         s_c = streams_pass if streams_pass.is_contiguous() else streams_pass.contiguous()
         outs_c = tuple(o if o.is_contiguous() else o.contiguous() for o in outs)
         b, t, n, d = s_c.shape
@@ -1684,15 +1449,12 @@ class FastSimpleHCGroupWriteSum(torch.autograd.Function):
 
         y_sum = torch.empty((b, t, d), device=s_c.device, dtype=s_c.dtype)
         rows_w, bd_w, warps_w = (2, 512, 8) if d >= 512 else (4, (256 if d >= 256 else 128), 4)
-        _launch_cached(
-            _simplehc_group_write_sum_fwd_kernel, ("shc_gwsf", s_c.device, n, size, d, rows_w, bd_w),
-            triton.cdiv(m, rows_w), triton.cdiv(d, bd_w),
-            (s_c, post, o0, o1, o2, o3, y_sum, m),
-            dict(N=n, K_GRP=size, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w),
+        _simplehc_group_write_sum_fwd_kernel[(triton.cdiv(m, rows_w), triton.cdiv(d, bd_w))](
+            s_c, post, o0, o1, o2, o3, y_sum, m,
+            N=n, K_GRP=size, D=d, ROWS=rows_w, BD=bd_w, num_warps=warps_w,
         )
         ctx.size = size
         ctx.n = n
-        ctx.bwd_ctx = bwd_ctx
         ctx.save_for_backward(post, *outs_c)
         return y_sum
 
@@ -1716,18 +1478,13 @@ class FastSimpleHCGroupWriteSum(torch.autograd.Function):
         d_post = torch.empty_like(post)
 
         rows_wb, bd_wb = (2, 512) if d >= 512 else (4, (256 if d >= 256 else 128))
-        _launch_cached(
-            _simplehc_group_write_sum_bwd_kernel, ("shc_gwsb", gs_c.device, n, size, d, rows_wb, bd_wb),
-            triton.cdiv(m, rows_wb), 1,
-            (gs_c, post, o0, o1, o2, o3, do0, do1, do2, do3, d_post, m),
-            dict(N=n, K_GRP=size, D=d, ROWS=rows_wb, BD=bd_wb, num_warps=4),
+        _simplehc_group_write_sum_bwd_kernel[(triton.cdiv(m, rows_wb), 1)](
+            gs_c, post, o0, o1, o2, o3, do0, do1, do2, do3, d_post, m,
+            N=n, K_GRP=size, D=d, ROWS=rows_wb, BD=bd_wb, num_warps=4,
         )
         d_outs = (do0, do1, do2, do3)[:size]
-        if ctx.bwd_ctx is not None:
-            ctx.bwd_ctx["do"] = d_outs
-            ctx.bwd_ctx["d_dots"] = torch.empty((b, t, size, size), device=gs_c.device, dtype=torch.float32)
         g_exp_view = gs_c[:, :, None, :].expand(b, t, n, d)
-        return (g_exp_view, d_post, None, None, *d_outs)
+        return (g_exp_view, d_post, None, *d_outs)
 
 
 def can_use_simplehc_fast_triton(
@@ -1739,17 +1496,25 @@ def can_use_simplehc_fast_triton(
 ) -> bool:
     if not (is_cuda_bf16(streams) and streams.ndim in (3, 4) and size in (1, 2, 3, 4)):
         return False
+    if projection.ndim != 2 or streams.shape[-1] == 0 or streams.device.index != torch.cuda.current_device():
+        return False
     if streams.ndim == 4:
         b, t, n, d = streams.shape
     else:
         b, t, d = streams.shape
-        if d == 0 or projection.shape[0] % d != 0:
+        if projection.shape[0] % d != 0:
             return False
         n = projection.shape[0] // d
     if n not in (2, 4, 8) or d % 64 != 0 or d > 4096 or b * t == 0:
         return False
     return (
-        projection.is_cuda and alpha.is_cuda and bias.is_cuda
+        all(
+            param.device == streams.device and param.is_contiguous()
+            and param.dtype in (torch.float32, torch.bfloat16)
+            for param in (projection, alpha, bias)
+        )
+        and alpha.numel() == 2 * size
+        and bias.numel() == 2 * size * n
         and projection.shape == (n * d, 2 * size * n)
     )
 
@@ -1761,35 +1526,51 @@ def simplehc_group_prepare_fast(
     bias: torch.Tensor,
     size: int,
 ):
-    bwd_ctx: dict = {}
+    if not can_use_simplehc_fast_triton(streams, projection, alpha, bias, size):
+        raise ValueError("fused simplehc_group_prepare preconditions not met")
     streams_pass, post, dots, nh0, *bases_rest = FastSimpleHCPrepare.apply(
-        streams, projection, alpha, bias, size, bwd_ctx
+        streams, projection, alpha, bias, size
     )
-    state = (streams_pass, post, dots, size, tuple(bases_rest), bwd_ctx)
+    state = (streams_pass, post, dots, size, tuple(bases_rest))
     return nh0, state
 
 
+def _check_outputs(streams, outputs, count):
+    b, t, _, d = streams.shape
+    if streams.device.index != torch.cuda.current_device():
+        raise ValueError("SimpleHC state must be on the active CUDA device")
+    if len(outputs) != count:
+        raise ValueError(f"expected {count} SimpleHC sublayer outputs, got {len(outputs)}")
+    for out in outputs:
+        if not is_cuda_bf16(out) or out.shape != (b, t, d) or out.device != streams.device:
+            raise ValueError("SimpleHC outputs must match the streams' [B, T, D] shape, device and dtype")
+
+
 def simplehc_corr_norm_fast(state, a_idx: int, outputs):
-    _streams_pass, _post, dots, size, bases_rest, bwd_ctx = state
-    return FastSimpleHCCorrNorm.apply(bases_rest[a_idx - 1], dots, size, a_idx, bwd_ctx, *outputs)
+    streams_pass, _post, dots, size, bases_rest = state
+    if not 1 <= a_idx < size:
+        raise ValueError("invalid SimpleHC correction index")
+    _check_outputs(streams_pass, outputs, a_idx)
+    return FastSimpleHCCorrNorm.apply(bases_rest[a_idx - 1], dots, size, a_idx, *outputs)
 
 
 def simplehc_group_write_fast(state, outputs):
-    streams_pass, post, _dots, size, _bases_rest, bwd_ctx = state
-    return FastSimpleHCGroupWrite.apply(streams_pass, post, size, bwd_ctx, *outputs)
+    streams_pass, post, _dots, size, _bases_rest = state
+    _check_outputs(streams_pass, outputs, size)
+    return FastSimpleHCGroupWrite.apply(streams_pass, post, size, *outputs)
 
 
 def simplehc_group_write_sum_fast(state, outputs):
-    streams_pass, post, _dots, size, _bases_rest, bwd_ctx = state
-    return FastSimpleHCGroupWriteSum.apply(streams_pass, post, size, bwd_ctx, *outputs)
-
+    streams_pass, post, _dots, size, _bases_rest = state
+    _check_outputs(streams_pass, outputs, size)
+    return FastSimpleHCGroupWriteSum.apply(streams_pass, post, size, *outputs)
 
 
 class FastSimpleHCGroupWriteAndPrepareNext(torch.autograd.Function):
     """Cross-group fused boundary: group_write_fwd(g-1) + norm_proj_fwd(g) + gating_fwd(g) + read_base_norm0(g)."""
 
     @staticmethod
-    def forward(ctx, streams_prev, post_prev, prev_bwd_ctx, proj_next, alpha_next, bias_next, next_size, next_bwd_ctx, o0, o1, o2, o3):
+    def forward(ctx, streams_prev, post_prev, proj_next, alpha_next, bias_next, next_size, o0, o1, o2, o3):
         is_bcast = streams_prev.ndim == 4 and streams_prev.stride(2) == 0
         b, t, n, d = streams_prev.shape
         if is_bcast:
@@ -1813,11 +1594,10 @@ class FastSimpleHCGroupWriteAndPrepareNext(torch.autograd.Function):
 
         proj_bf16 = proj_next if proj_next.dtype == torch.bfloat16 else proj_next.to(torch.bfloat16)
         bm, bd = 16, 64
-        _launch_cached(
-            _simplehc_gw_normproj_gating_fwd_kernel, ("shc_gwnpg", s_prev.device, d, next_size, bm, bd, is_bcast, alpha_next.dtype, bias_next.dtype),
-            triton.cdiv(m, bm), 1,
-            (s_prev, post_prev, o0_c, o1_c, o2_c, o3_c, proj_bf16, alpha_next, bias_next, out_streams, raw_next, rstd_next, pre_next, post_next, dots_next, m, _F32_EPS),
-            dict(D=d, K_NEXT=next_size, BM=bm, BD=bd, IS_BCAST=is_bcast, num_warps=4, num_stages=5),
+        _simplehc_gw_normproj_gating_fwd_kernel[(triton.cdiv(m, bm), 1)](
+            s_prev, post_prev, o0_c, o1_c, o2_c, o3_c, proj_bf16, alpha_next, bias_next, out_streams, raw_next,
+            rstd_next, pre_next, post_next, dots_next, m, _F32_EPS,
+            D=d, K_NEXT=next_size, BM=bm, BD=bd, IS_BCAST=is_bcast, num_warps=4, num_stages=5,
         )
 
         nh0_next = torch.empty((b, t, d), device=s_prev.device, dtype=s_prev.dtype)
@@ -1828,16 +1608,12 @@ class FastSimpleHCGroupWriteAndPrepareNext(torch.autograd.Function):
 
         bd_rb = triton.next_power_of_2(d)
         rows_rb = 1 if bd_rb >= 1024 else 2
-        _launch_cached(
-            _simplehc_read_base_norm0_fwd_kernel, ("shc_rb", s_prev.device, n, next_size, d, rows_rb, bd_rb),
-            triton.cdiv(m, rows_rb), 1,
-            (out_streams, pre_next, nh0_next, rstd0_next, b1, b2, b3, m, _BF16_EPS),
-            dict(N=n, K_GRP=next_size, D=d, ROWS=rows_rb, BD=bd_rb, num_warps=4),
+        _simplehc_read_base_norm0_fwd_kernel[(triton.cdiv(m, rows_rb), 1)](
+            out_streams, pre_next, nh0_next, rstd0_next, b1, b2, b3, m, _F32_EPS,
+            N=n, K_GRP=next_size, D=d, ROWS=rows_rb, BD=bd_rb, num_warps=4,
         )
 
         ctx.next_size = next_size
-        ctx.prev_bwd_ctx = prev_bwd_ctx
-        ctx.next_bwd_ctx = next_bwd_ctx
         ctx.alpha_shape = alpha_next.shape
         ctx.bias_shape = bias_next.shape
         ctx.proj_dtype = proj_next.dtype
@@ -1882,19 +1658,11 @@ class FastSimpleHCGroupWriteAndPrepareNext(torch.autograd.Function):
             rows_k1, bd_k1, ns_k1 = 8, 128, 3
         else:
             rows_k1, bd_k1, ns_k1 = 4, (256 if d >= 256 else 128), 2
-        compute_ddots = bool(ctx.next_bwd_ctx is not None and ctx.next_bwd_ctx.get("defer_ddots", False) and size == 4)
-        if compute_ddots:
-            o0_d, o1_d, o2_d = ctx.next_bwd_ctx["outs"]
-            d_dots_c = ctx.next_bwd_ctx["d_dots"]
-        else:
-            o0_d = o1_d = o2_d = nh0_next
-            d_dots_c = d_dots_next if (d_dots_next is not None and d_dots_next.is_contiguous()) else (d_dots_next.contiguous() if d_dots_next is not None else torch.zeros((b, t, size, size), device=out_streams.device, dtype=torch.float32))
+        d_dots_c = d_dots_next if (d_dots_next is not None and d_dots_next.is_contiguous()) else (d_dots_next.contiguous() if d_dots_next is not None else torch.zeros((b, t, size, size), device=out_streams.device, dtype=torch.float32))
 
-        _launch_cached(
-            _simplehc_bwd_k1_rmsnorm0_dpre_dstreams_kernel, ("shc_k1", out_streams.device, n, size, d, rows_k1, bd_k1, ns_k1, gs_bcast, compute_ddots),
-            triton.cdiv(m, rows_k1), 1,
-            (out_streams, gs_c, gn0_c, nh0_next, rstd0_next, db1, db2, db3, o0_d, o1_d, o2_d, pre_next, d_streams_mid, d_pre_next, d_dots_c, m),
-            dict(N=n, K_GRP=size, D=d, ROWS=rows_k1, BD=bd_k1, GS_BCAST=gs_bcast, COMPUTE_DDOTS=compute_ddots, num_warps=4, num_stages=ns_k1),
+        _simplehc_bwd_k1_rmsnorm0_dpre_dstreams_kernel[(triton.cdiv(m, rows_k1), 1)](
+            out_streams, gs_c, gn0_c, nh0_next, rstd0_next, db1, db2, db3, pre_next, d_streams_mid, d_pre_next, m,
+            N=n, K_GRP=size, D=d, ROWS=rows_k1, BD=bd_k1, GS_BCAST=gs_bcast, num_warps=4, num_stages=ns_k1,
         )
 
         d_all = torch.zeros(k_tot * c + 2 * size + c, device=out_streams.device, dtype=torch.float32)
@@ -1906,30 +1674,24 @@ class FastSimpleHCGroupWriteAndPrepareNext(torch.autograd.Function):
         coeff = torch.empty(m, device=out_streams.device, dtype=torch.float32)
         rows_gb = 64 if m >= 4096 else 16
         if n == 4 and size == 4:
-            _launch_cached(
-                _simplehc_gating_bwd_fast_n4k4_kernel, ("shc_gbf", out_streams.device, rows_gb, alpha_next.dtype),
-                triton.cdiv(m, rows_gb), 1,
-                (raw_next, rstd_next, alpha_next, pre_next, post_next, d_pre_next, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32, d_bias_f32, m, 1.0 / k_tot),
-                dict(ROWS=rows_gb, num_warps=2),
+            _simplehc_gating_bwd_fast_n4k4_kernel[(triton.cdiv(m, rows_gb), 1)](
+                raw_next, rstd_next, alpha_next, pre_next, post_next, d_pre_next, d_post_c, d_dots_c, g_scaled,
+                coeff, d_alpha_f32, d_bias_f32, m, 1.0 / k_tot,
+                ROWS=rows_gb, num_warps=2,
             )
         else:
-            _launch_cached(
-                _simplehc_gating_bwd_kernel, ("shc_gb", out_streams.device, n, size, rows_gb, alpha_next.dtype),
-                triton.cdiv(m, rows_gb), 1,
-                (raw_next, rstd_next, alpha_next, pre_next, post_next, d_pre_next, d_post_c, d_dots_c, g_scaled, coeff, d_alpha_f32, d_bias_f32, m, 1.0 / k_tot),
-                dict(N=n, K_GRP=size, ROWS=rows_gb, num_warps=2),
+            _simplehc_gating_bwd_kernel[(triton.cdiv(m, rows_gb), 1)](
+                raw_next, rstd_next, alpha_next, pre_next, post_next, d_pre_next, d_post_c, d_dots_c, g_scaled,
+                coeff, d_alpha_f32, d_bias_f32, m, 1.0 / k_tot,
+                N=n, K_GRP=size, ROWS=rows_gb, num_warps=2,
             )
 
         bc = max(16, triton.next_power_of_2(c))
         bm, bk, chunk_m = 64, 128, (24 if m >= 4096 else 4)
-        _launch_cached(
-            _mhc_bwd_k3_dx_add_dproj_kernel, ("k3", out_streams.device, k_tot, c, bm, bk, bc, chunk_m, proj_next.dtype),
-            triton.cdiv(k_tot, bk), triton.cdiv(m, bm * chunk_m),
-            (x2d, g_scaled, proj_next, coeff, d_streams_mid.view(m, k_tot), d_proj_f32, m),
-            dict(K=k_tot, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3),
+        _mhc_bwd_k3_dx_add_dproj_kernel[(triton.cdiv(k_tot, bk), triton.cdiv(m, bm * chunk_m))](
+            x2d, g_scaled, proj_next, coeff, d_streams_mid.view(m, k_tot), d_proj_f32, m,
+            K=k_tot, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3,
         )
-        if ctx.next_bwd_ctx is not None:
-            ctx.next_bwd_ctx.clear()
 
         do0 = torch.empty_like(o0)
         do1 = torch.empty_like(o0)
@@ -1937,25 +1699,17 @@ class FastSimpleHCGroupWriteAndPrepareNext(torch.autograd.Function):
         do3 = torch.empty_like(o0)
         d_post_prev = torch.empty_like(post_prev)
         rows_wb, bd_wb = (4, 256) if d >= 256 else (4, 128)
-        _launch_cached(
-            _simplehc_group_write_bwd_kernel, ("shc_gwb", out_streams.device, 4, 4, d, rows_wb, bd_wb),
-            triton.cdiv(m, rows_wb), 1,
-            (d_streams_mid, post_prev, o0, o1, o2, o3, do0, do1, do2, do3, d_post_prev, m),
-            dict(N=4, K_GRP=4, D=d, ROWS=rows_wb, BD=bd_wb, num_warps=4),
+        _simplehc_group_write_bwd_kernel[(triton.cdiv(m, rows_wb), 1)](
+            d_streams_mid, post_prev, o0, o1, o2, o3, do0, do1, do2, do3, d_post_prev, m,
+            N=4, K_GRP=4, D=d, ROWS=rows_wb, BD=bd_wb, num_warps=4,
         )
-        d_outs_prev = (do0, do1, do2, do3)
-        if ctx.prev_bwd_ctx is not None:
-            ctx.prev_bwd_ctx["do"] = d_outs_prev
-            ctx.prev_bwd_ctx["d_dots"] = torch.empty((b, t, 4, 4), device=out_streams.device, dtype=torch.float32)
-            ctx.prev_bwd_ctx["outs"] = (o0, o1, o2)
-            ctx.prev_bwd_ctx["defer_ddots"] = True
 
         d_proj_next = d_proj_f32 if ctx.proj_dtype == torch.float32 else d_proj_f32.to(ctx.proj_dtype)
         d_alpha_next = d_alpha_f32.view(ctx.alpha_shape) if ctx.alpha_dtype == torch.float32 else d_alpha_f32.view(ctx.alpha_shape).to(ctx.alpha_dtype)
         d_bias_next = d_bias_f32.view(ctx.bias_shape) if ctx.bias_dtype == torch.float32 else d_bias_f32.view(ctx.bias_shape).to(ctx.bias_dtype)
         return (
-            d_streams_mid, d_post_prev, None,
-            d_proj_next, d_alpha_next, d_bias_next, None, None,
+            d_streams_mid, d_post_prev,
+            d_proj_next, d_alpha_next, d_bias_next, None,
             do0, do1, do2, do3,
         )
 
@@ -1968,7 +1722,10 @@ def simplehc_group_write_and_prepare_next_fast(
     next_bias: torch.Tensor,
     next_size: int,
 ):
-    streams_prev, post_prev, _dots_prev, prev_size, _bases_prev, prev_bwd_ctx = prev_state
+    streams_prev, post_prev, _dots_prev, prev_size, _bases_prev = prev_state
+    if not can_use_simplehc_fast_triton(streams_prev, next_projection, next_alpha, next_bias, next_size):
+        raise ValueError("fused SimpleHC next-group preconditions not met")
+    _check_outputs(streams_prev, prev_outputs, prev_size)
     if (
         prev_size == 4
         and next_size in (2, 4)
@@ -1978,13 +1735,12 @@ def simplehc_group_write_and_prepare_next_fast(
         and streams_prev.shape[3] % 64 == 0
         and streams_prev.shape[0] * streams_prev.shape[1] >= 64
     ):
-        next_bwd_ctx: dict = {}
         streams_pass, post_next, dots_next, nh0_next, *bases_rest = FastSimpleHCGroupWriteAndPrepareNext.apply(
-            streams_prev, post_prev, prev_bwd_ctx,
-            next_projection, next_alpha, next_bias, next_size, next_bwd_ctx,
+            streams_prev, post_prev,
+            next_projection, next_alpha, next_bias, next_size,
             prev_outputs[0], prev_outputs[1], prev_outputs[2], prev_outputs[3],
         )
-        next_state = (streams_pass, post_next, dots_next, next_size, tuple(bases_rest), next_bwd_ctx)
+        next_state = (streams_pass, post_next, dots_next, next_size, tuple(bases_rest))
         return nh0_next, next_state
     streams = simplehc_group_write_fast(prev_state, prev_outputs)
     return simplehc_group_prepare_fast(streams, next_projection, next_alpha, next_bias, next_size)

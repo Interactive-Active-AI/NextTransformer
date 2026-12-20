@@ -9,6 +9,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import torch
 from .model import BenchmarkTransformerLM
 
 
-def env_metadata() -> dict:
+def env_metadata(*, with_adamw: bool = True) -> dict:
     meta = {
         "torch": torch.__version__,
         "cuda": torch.version.cuda,
@@ -27,10 +28,14 @@ def env_metadata() -> dict:
             if torch.cuda.is_available()
             else "cpu"
         ),
+        "device_memory_bytes": torch.cuda.get_device_properties(0).total_memory if torch.cuda.is_available() else None,
+        "model": "BenchmarkTransformerLM",
+        "activation_checkpointing": False,
         "cudagraph": False,
         "torch_compile": False,
         "dtype": "bfloat16_autocast",
-        "optimizer": "AdamW(fused=True)",
+        "optimizer": "AdamW(fused=True)" if with_adamw else None,
+        "lr": 1e-4 if with_adamw else None,
     }
     try:
         import triton
@@ -67,6 +72,8 @@ def bench_one(
         x = torch.randint(0, 32768, (batch_size, seq_len), device="cuda")
         y = torch.randint(0, 32768, (batch_size, seq_len), device="cuda")
 
+        losses = []
+
         def step() -> None:
             if opt is not None:
                 opt.zero_grad(set_to_none=True)
@@ -77,6 +84,7 @@ def bench_one(
             loss.backward()
             if opt is not None:
                 opt.step()
+            losses.append(loss.detach())
 
         torch.cuda.reset_peak_memory_stats()
         for _ in range(warmup):
@@ -92,11 +100,11 @@ def bench_one(
 
         ms = s.elapsed_time(e) / steps
         mem_gib = torch.cuda.max_memory_allocated() / (1024**3)
-        del model, opt, x, y
-        torch.cuda.empty_cache()
+        # Check after timing to avoid synchronizing each step.
+        if not torch.isfinite(torch.stack(losses)).all().item():
+            raise FloatingPointError(f"Non-finite training loss for {method} at D={width}, L={layers}")
         return {"ms": round(ms, 2), "mem_gib": round(mem_gib, 2), "params_b": round(params_b, 2), "oom": False}
     except torch.OutOfMemoryError:
-        torch.cuda.empty_cache()
         return {"ms": None, "mem_gib": None, "params_b": None, "oom": True}
 
 
@@ -117,6 +125,10 @@ def main() -> None:
     args = ap.parse_args()
 
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
+    if not methods or any(m not in BenchmarkTransformerLM.SUPPORTED_METHODS for m in methods):
+        ap.error(f"Choose one or more methods from {BenchmarkTransformerLM.SUPPORTED_METHODS}")
+    if min(args.steps, args.batch_size, args.seq_len) < 1 or args.warmup < 0:
+        ap.error("Steps, batch size and sequence length must be positive and warmup nonnegative")
     if args.sweep == "hidden":
         points = [(1024, 23, 8), (1536, 23, 8), (2048, 23, 6), (3072, 23, 4), (4096, 16, 2)]
     elif args.sweep == "depth":
@@ -124,7 +136,8 @@ def main() -> None:
     else:
         points = [(args.width, args.layers, args.batch_size)]
 
-    meta = env_metadata()
+    meta = env_metadata(with_adamw=not args.no_adamw)
+    meta.update(streams=args.streams, group_size=args.group_size, warmup=args.warmup, steps=args.steps)
     print(f"# flash_residuals E2E Benchmark | {meta['capability']} | torch={meta['torch']} triton={meta['triton']}")
     rows = []
     for D, L, B in points:
@@ -142,6 +155,9 @@ def main() -> None:
                 steps=args.steps,
                 with_adamw=not args.no_adamw,
             )
+            # Release cyclic autograd state and cached allocations after unwinding an OOM.
+            gc.collect()
+            torch.cuda.empty_cache()
         rows.append(rec)
         dense_ms = rec["results"].get("dense", {}).get("ms")
         parts = [f"D={D:4d} L={L:2d} B={B}"]
@@ -155,6 +171,7 @@ def main() -> None:
         print(" | ".join(parts), flush=True)
 
     if args.out_json:
+        Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out_json).write_text(json.dumps({"meta": meta, "sweep": args.sweep, "rows": rows}, indent=2))
         print(f"Saved JSON to {args.out_json}")
 

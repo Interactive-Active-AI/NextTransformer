@@ -68,6 +68,8 @@ class SimpleHCGroupGates(nn.Module):
         fused: bool | None = None,
     ) -> torch.Tensor:
         """Run `size` pre-normed callables `fn(rms_norm(h)) -> out` using the fused SimpleHC pipeline."""
+        if len(sublayers) != self.size:
+            raise ValueError("expected one callable per SimpleHC sublayer")
         nh0, state = simplehc_group_prepare(
             streams, self.projection, self.alpha, self.bias, self.size, fused=fused
         )
@@ -94,6 +96,10 @@ def apply_simplehc_groups_prenormed(
     Returns the final summed hidden state `[B, T, D]`.
     """
     n_groups = len(groups)
+    if not n_groups:
+        raise ValueError("groups must be non-empty")
+    if len(sublayers) != sum(group.size for group in groups):
+        raise ValueError("expected one callable per SimpleHC sublayer")
     nh0, state = simplehc_group_prepare(
         x, groups[0].projection, groups[0].alpha, groups[0].bias, groups[0].size, fused=fused
     )
@@ -110,6 +116,4 @@ def apply_simplehc_groups_prenormed(
             nh0, state = simplehc_group_write_and_prepare_next(
                 state, outputs, nxt.projection, nxt.alpha, nxt.bias, nxt.size, fused=fused
             )
-        else:
-            return simplehc_group_write_sum(state, outputs)
-    raise ValueError("groups must be non-empty")
+    return simplehc_group_write_sum(state, outputs)

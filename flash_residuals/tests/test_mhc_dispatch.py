@@ -1,0 +1,123 @@
+"""Regression tests for mHC deferred mixing, dispatch and CUDA specialization."""
+
+import pytest
+import torch
+
+from flash_residuals.modules.mhc import ManifoldHyperConnection
+from flash_residuals.ops.mhc import can_use_mhc_fast_triton, can_use_mhc_write_fast_triton
+from flash_residuals.utils.precision import is_triton_available
+
+cuda = pytest.mark.skipif(not is_triton_available(), reason="requires CUDA and Triton")
+
+
+def test_mhc_cpu_deferred_state_is_differentiable():
+    torch.manual_seed(43)
+    layer = ManifoldHyperConnection(16, streams=2).double()
+    x = torch.randn(1, 2, 2, 16, dtype=torch.float64, requires_grad=True)
+    h, state, weights = layer.read_pre(x)
+    y = layer.mix_write(state, h, weights)
+    ref_h, mixed, ref_weights = layer.read(x, fused=False)
+    ref = layer.write(mixed, ref_h, ref_weights, fused=False)
+    g = torch.randn_like(y)
+    inputs = (x, *layer.parameters())
+    torch.testing.assert_close(y, ref)
+    torch.testing.assert_close(torch.autograd.grad(y, inputs, g), torch.autograd.grad(ref, inputs, g))
+
+
+@cuda
+@pytest.mark.parametrize("reader", ["read_pre", "read_pre_norm"])
+@pytest.mark.parametrize("fr,fw,dtype", [
+    (False, True, torch.bfloat16),
+    (True, False, torch.bfloat16),
+    (None, None, torch.float32),
+])
+def test_mhc_mixed_dispatch_gradients(reader, fr, fw, dtype):
+    torch.manual_seed(44)
+    layer = ManifoldHyperConnection(128).cuda()
+    x = torch.randn(1, 64, 4, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    g = torch.randn_like(x)
+
+    def run(read_fast, write_fast):
+        h, state, post = getattr(layer, reader)(x, fused=read_fast)
+        # Isolate the residual branch. FP32 sublayer outputs force auto fallback.
+        y = layer.mix_write(state, torch.zeros_like(h, dtype=dtype), post, fused=write_fast)
+        dx, db = torch.autograd.grad(y, (x, layer.bias), g.to(y.dtype))
+        return y, dx, db[8:]
+
+    for actual, ref in zip(run(fr, fw), run(False, False)):
+        torch.testing.assert_close(actual, ref, rtol=0.015, atol=0.002)
+
+
+@cuda
+def test_mhc_rejects_wrong_shapes_and_strided_parameters():
+    layer = ManifoldHyperConnection(128).cuda()
+    x = torch.empty(1, 64, 4, 256, device="cuda", dtype=torch.bfloat16)
+    assert not can_use_mhc_fast_triton(x, layer.projection, layer.bias, layer.gates, 20)
+    with pytest.raises(ValueError, match="preconditions"):
+        layer.read_pre_norm(x, fused=True)
+    x = x[..., :128]
+    bad_projection = layer.projection.T.contiguous().T
+    assert not can_use_mhc_fast_triton(x, bad_projection, layer.bias, layer.gates, 20)
+    weights = torch.empty(1, 64, 4, device="cuda")
+    bad_res = torch.empty(1, 64, 2, 2, device="cuda")
+    assert not can_use_mhc_write_fast_triton(x, x[:, :, 0], weights, bad_res)
+    with pytest.raises(ValueError, match="preconditions"):
+        layer.mix_write((x, bad_res), x[:, :, 0], weights, fused=True)
+
+
+@cuda
+def test_mhc_small_signal_and_variable_token_count():
+    layer = ManifoldHyperConnection(132).cuda()
+    for length in (1, 64):
+        x = torch.full((1, length, 4, 132), 1 / 128, device="cuda", dtype=torch.bfloat16)
+        actual, state, post = layer.read_pre_norm(x, fused=True)
+        ref, _, _ = layer.read_pre_norm(x, fused=False)
+        torch.testing.assert_close(actual, ref, rtol=0.01, atol=0)
+        y = layer.mix_write(state, actual, post, fused=True)
+        torch.testing.assert_close(y, layer.mix_write(state, ref, post, fused=False), rtol=0.01, atol=0)
+
+
+@cuda
+def test_mhc_final_sum_preserves_sinkhorn_cancellation():
+    torch.manual_seed(45)
+    layer = ManifoldHyperConnection(128).cuda()
+    x = torch.randn(1, 64, 4, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    h, state, post = layer.read_pre_norm(x, fused=True)
+    y = layer.mix_write_sum(state, torch.zeros_like(h), post, fused=True)
+    db, = torch.autograd.grad(y, layer.bias, torch.randn_like(y))
+    # At the symmetric initialization, summing all output streams cancels
+    # gradients to the doubly stochastic mixing map.
+    assert db[8:].abs().max() < 1e-4
+
+
+@cuda
+@pytest.mark.parametrize("reader", ["read_pre", "read_pre_norm"])
+def test_mhc_state_can_feed_both_paired_and_unpacked_writes(reader):
+    torch.manual_seed(46)
+    layer = ManifoldHyperConnection(128).cuda()
+    x = torch.randn(1, 256, 4, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    g, g_other = torch.randn_like(x), torch.randn_like(x)
+
+    def run(fused):
+        h, state, post = getattr(layer, reader)(x, fused=fused)
+        output = torch.zeros_like(h)
+        paired = layer.mix_write(state, output, post, fused=fused)
+        ordinary = layer.mix_write(tuple(state), output, post, fused=fused)
+        return torch.autograd.grad((paired, ordinary), (x, layer.bias), (g, g_other))
+
+    for actual, ref in zip(run(True), run(False)):
+        assert (actual.float() - ref.float()).norm() <= 0.015 * ref.float().norm() + 1e-4
+
+
+@cuda
+def test_mhc_fused_write_preserves_bf16_rounding():
+    torch.manual_seed(47)
+    layer = ManifoldHyperConnection(128).cuda()
+    x = torch.randn(1, 64, 1, 128, device="cuda", dtype=torch.bfloat16).expand(-1, -1, 4, -1)
+    h, state, post = layer.read_pre_norm(x, fused=True)
+    sub = torch.randn_like(h)
+    # Keep the coefficients identical, isolating rounding of the write itself.
+    for write in (layer.mix_write, layer.mix_write_sum):
+        actual = write(state, sub, post, fused=True)
+        expected = write(state, sub, post, fused=False)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)

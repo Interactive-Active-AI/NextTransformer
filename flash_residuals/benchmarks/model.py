@@ -114,7 +114,9 @@ class BenchmarkTransformerLM(nn.Module):
         self.layers = layers
         self.streams = streams
         self.group_size = group_size
-        heads = heads or (width // 128)
+        heads = width // 128 if heads is None else heads
+        if heads < 1 or width % heads or min(layers, streams, group_size) < 1:
+            raise ValueError("Need positive layer, stream and group counts and a positive head count dividing width")
         mlp_width = mlp_width or (4 * width)
 
         self.embed = nn.Embedding(vocab_size, width)
@@ -133,8 +135,10 @@ class BenchmarkTransformerLM(nn.Module):
                 [HyperConnection(width, streams=streams, index=k, fused=fused) for k in range(n_sublayers)]
             )
         elif method in ("mhc_torch", "mhc_fast"):
+            # A fast benchmark must fail if Triton cannot run, never time the reference path.
             self.residual_maps = nn.ModuleList(
-                [ManifoldHyperConnection(width, streams=streams, index=k) for k in range(n_sublayers)]
+                [ManifoldHyperConnection(width, streams=streams, index=k, fused=method == "mhc_fast")
+                 for k in range(n_sublayers)]
             )
         elif method in ("simplehc_torch", "simplehc_fast"):
             sizes = simplehc_group_sizes(n_sublayers, group_size)
@@ -240,7 +244,7 @@ class BenchmarkTransformerLM(nn.Module):
                 (lambda h, idx_k=k: self._run_sublayer(h, idx_k, prenormed=True))
                 for k in range(2 * self.layers)
             ]
-            hidden = apply_simplehc_groups_prenormed(self.residual_maps, x, fns)
+            hidden = apply_simplehc_groups_prenormed(self.residual_maps, x, fns, fused=True)
 
         elif self.method in ("attnres_torch", "attnres_fast"):
             fused = self.method == "attnres_fast"

@@ -66,6 +66,15 @@ def simplehc_group_prepare(
     or 3D `[B, T, d]` unexpanded Group-0 input (zero-copy broadcast specialization).
     Dispatches to the fused Triton path when eligible; falls back to pure PyTorch otherwise.
     """
+    if streams.ndim not in (3, 4) or streams.shape[-1] == 0 or projection.ndim != 2 or size < 1:
+        raise ValueError("invalid SimpleHC streams, projection, or group size")
+    d = streams.shape[-1]
+    n = streams.shape[2] if streams.ndim == 4 else projection.shape[0] // d
+    if (
+        n == 0 or projection.shape != (n * d, 2 * size * n)
+        or alpha.numel() != 2 * size or bias.numel() != 2 * size * n
+    ):
+        raise ValueError("SimpleHC parameters do not match the stream dimensions and group size")
     ok = HAS_TRITON and can_use_simplehc_fast_triton(streams, projection, alpha, bias, size)
     if fused is True:
         if not ok:
@@ -78,7 +87,6 @@ def simplehc_group_prepare(
 
     if streams.ndim == 3:
         b, t, d = streams.shape
-        n = projection.shape[0] // d
         streams_4d = streams[:, :, None, :].expand(b, t, n, d)
     else:
         streams_4d = streams
@@ -148,7 +156,9 @@ def simplehc_group_write_and_prepare_next(
     eligible, with automatic fallback to `simplehc_group_write_fused` + `simplehc_group_prepare`.
     """
     kind, inner = prev_state
-    if kind == "triton" and fused is not False and HAS_TRITON:
+    if kind == "triton" and fused is not False and can_use_simplehc_fast_triton(
+        inner[0], next_projection, next_alpha, next_bias, next_size
+    ):
         nh0_next, next_inner = simplehc_group_write_and_prepare_next_fast(
             inner, prev_outputs, next_projection, next_alpha, next_bias, next_size
         )
