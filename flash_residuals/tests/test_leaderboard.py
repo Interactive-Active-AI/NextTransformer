@@ -51,3 +51,11 @@ def test_sync_rejects_incomplete_quality_run(tmp_path):
 
 def test_frontier_prefers_better_score_at_equal_cost():
     assert compute_pareto_frontier([(1, 2, "a"), (1, 3, "b"), (2, 3, "c")]) == [(1, 3, "b")]
+
+
+def test_published_timings_and_readme_match_bundled_measurements():
+    board = json.loads(DEFAULT_JSON.read_text())
+    run = json.loads((DEFAULT_JSON.parent / "measurements" / "single.json").read_text())
+    sync_from_benchmark(board, run)
+    assert board == json.loads(DEFAULT_JSON.read_text())
+    assert format_markdown_table(board) in (DEFAULT_JSON.parent.parent / "README.md").read_text()

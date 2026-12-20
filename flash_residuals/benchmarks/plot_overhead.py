@@ -69,6 +69,7 @@ def main() -> None:
                 ax.annotate(f"{v:+.1f}%", (xi[i], v), textcoords="offset points", xytext=(0, 8),
                             ha="center", fontsize=9, fontweight="bold", color=c)
         ax.axhline(0, color="#64748B", linewidth=1.0, linestyle=":")
+        ax.margins(x=0.085)
         ax.set_xticks(xi)
         ax.set_xticklabels([str(v) for v in xs])
         ax.set_xlabel(xlabel)
@@ -84,7 +85,7 @@ def main() -> None:
     if optimizer != dl["meta"]["optimizer"]:
         raise ValueError("Hidden and depth sweeps must use the same optimizer")
     mode = "Full Training Step" if optimizer else "Forward + Backward"
-    fig.suptitle(f"flash_residuals: {mode} Overhead (BF16, Eager)",
+    fig.suptitle(f"Flash Residuals · {mode} Overhead (BF16, Eager)",
                  fontsize=12.5, fontweight="bold", y=1.01)
     handles, lbls = ax1.get_legend_handles_labels()
     fig.legend(handles, lbls, loc="lower center", ncol=len(lbls), frameon=False, bbox_to_anchor=(0.5, -0.04), fontsize=10)

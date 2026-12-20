@@ -171,7 +171,12 @@ def sync_from_benchmark(data: dict[str, Any], run: dict[str, Any]) -> None:
         times["peak_vram_gib"] = fast["mem_gib"]
         times["speedup_vs_torch"] = round(times["torch_ms"] / times["fast_ms"], 2) if times["torch_ms"] and times["fast_ms"] else None
         entry["efficiency"] = times
-        entry["status"] = "baseline" if mid == "dense_full" else ("oom" if fast["oom"] else "optimized")
+        if mid == "dense_full":
+            entry["status"] = "baseline"
+        elif fast["oom"]:
+            entry["status"] = "oom"
+        else:
+            entry["status"] = "experimental" if entry["optimizationStage"] == "experimental_bf16" else "optimized"
 
 
 def compute_pareto_frontier(
@@ -241,7 +246,9 @@ def format_markdown_table(data: dict[str, Any]) -> str:
             else:
                 flash_ov = f"**{eff['fast_overhead_pct']:+.2f}%**"
                 vram = f"{eff['peak_vram_gib']:.1f} GiB"
-            if stage == "fully_optimized":
+            if stage == "experimental_bf16":
+                status = "Experimental BF16"
+            elif stage in ("fused_bf16", "fully_optimized"):
                 status = "Fused BF16"
             elif stage == "initial_triton":
                 status = "Initial Triton"

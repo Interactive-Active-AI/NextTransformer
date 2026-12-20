@@ -9,7 +9,7 @@
     "notes": "Official 49.15B-token formal runs calibrated to ~4.67 GFLOPs/token."
   },
   "efficiencyProtocol": {
-    "hardware": "1x 80GB GPU (sm_90)",
+    "hardware": "1x 79 GiB GPU (sm_80)",
     "precision": "BF16 autocast + FP32 master weights + Fused AdamW",
     "executionMode": "Eager PyTorch + Triton (no CUDAGraph, no torch.compile)",
     "modelShape": {
@@ -20,7 +20,17 @@
       "N": 4,
       "K": 4
     },
-    "metric": "Steady-state full training step overhead vs dense_full (%)"
+    "metric": "Steady-state full step overhead vs standalone Dense (%)",
+    "model": "BenchmarkTransformerLM",
+    "denseParamsB": 0.75,
+    "software": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "cuda": "12.8"
+    },
+    "warmup": 3,
+    "steps": 6,
+    "lr": 0.0001
   },
   "entries": [
     {
@@ -33,33 +43,37 @@
         "gflops_per_token": 4.6747
       },
       "efficiency": {
-        "torch_ms": 156.7,
+        "torch_ms": 468.45,
         "torch_overhead_pct": 0.0,
-        "fast_ms": 156.7,
+        "torch_oom": false,
+        "fast_ms": 468.45,
         "fast_overhead_pct": 0.0,
-        "speedup_vs_torch": 1.0,
-        "peak_vram_gib": 35.1
+        "fast_oom": false,
+        "peak_vram_gib": 40.83,
+        "speedup_vs_torch": 1.0
       },
       "optimizationStage": "baseline"
     },
     {
       "methodId": "mhc",
       "name": "mHC",
-      "status": "optimized",
+      "status": "experimental",
       "quality": {
         "val_bpb": 0.661665,
         "core": 0.353278,
         "gflops_per_token": 4.6744
       },
       "efficiency": {
-        "torch_ms": 643.2,
-        "torch_overhead_pct": 310.47,
-        "fast_ms": 188.2,
-        "fast_overhead_pct": 20.27,
-        "speedup_vs_torch": 3.42,
-        "peak_vram_gib": 43.9
+        "torch_ms": 1047.09,
+        "torch_overhead_pct": 123.52,
+        "torch_oom": false,
+        "fast_ms": 557.43,
+        "fast_overhead_pct": 18.99,
+        "fast_oom": false,
+        "peak_vram_gib": 49.63,
+        "speedup_vs_torch": 1.88
       },
-      "optimizationStage": "fully_optimized"
+      "optimizationStage": "experimental_bf16"
     },
     {
       "methodId": "simplehc",
@@ -71,14 +85,16 @@
         "gflops_per_token": 4.693
       },
       "efficiency": {
-        "torch_ms": 373.7,
-        "torch_overhead_pct": 138.48,
-        "fast_ms": 163.9,
-        "fast_overhead_pct": 4.42,
-        "speedup_vs_torch": 2.28,
-        "peak_vram_gib": 37.3
+        "torch_ms": 655.67,
+        "torch_overhead_pct": 39.97,
+        "torch_oom": false,
+        "fast_ms": 496.89,
+        "fast_overhead_pct": 6.07,
+        "fast_oom": false,
+        "peak_vram_gib": 43.01,
+        "speedup_vs_torch": 1.32
       },
-      "optimizationStage": "fully_optimized"
+      "optimizationStage": "fused_bf16"
     },
     {
       "methodId": "hc",
@@ -90,13 +106,14 @@
         "gflops_per_token": 4.6985
       },
       "efficiency": {
-        "torch_ms": null,
-        "torch_overhead_pct": null,
-        "torch_oom": true,
-        "fast_ms": 384.0,
-        "fast_overhead_pct": 85.27,
-        "speedup_vs_torch": null,
-        "peak_vram_gib": 54.0
+        "torch_ms": 1082.76,
+        "torch_overhead_pct": 131.14,
+        "torch_oom": false,
+        "fast_ms": 1000.36,
+        "fast_overhead_pct": 113.55,
+        "fast_oom": false,
+        "peak_vram_gib": 60.37,
+        "speedup_vs_torch": 1.08
       },
       "optimizationStage": "initial_triton"
     },
@@ -122,12 +139,14 @@
         "gflops_per_token": 4.6799
       },
       "efficiency": {
-        "torch_ms": 420.93,
-        "torch_overhead_pct": 103.08,
-        "fast_ms": 315.83,
-        "fast_overhead_pct": 52.38,
-        "speedup_vs_torch": 1.33,
-        "peak_vram_gib": 47.5
+        "torch_ms": 651.29,
+        "torch_overhead_pct": 39.03,
+        "torch_oom": false,
+        "fast_ms": 570.17,
+        "fast_overhead_pct": 21.71,
+        "fast_oom": false,
+        "peak_vram_gib": 45.26,
+        "speedup_vs_torch": 1.14
       },
       "optimizationStage": "initial_triton"
     },
@@ -147,15 +166,15 @@
         "fast_ms": null,
         "fast_overhead_pct": null,
         "fast_oom": true,
-        "speedup_vs_torch": null,
-        "peak_vram_gib": null
+        "peak_vram_gib": null,
+        "speedup_vs_torch": null
       },
       "optimizationStage": "initial_triton"
     },
     {
       "methodId": "butterfly_res",
       "name": "ButterflyRes",
-      "status": "oom",
+      "status": "optimized",
       "quality": {
         "val_bpb": 0.655432,
         "core": 0.36757,
@@ -165,11 +184,11 @@
         "torch_ms": null,
         "torch_overhead_pct": null,
         "torch_oom": true,
-        "fast_ms": null,
-        "fast_overhead_pct": null,
-        "fast_oom": true,
-        "speedup_vs_torch": null,
-        "peak_vram_gib": null
+        "fast_ms": 964.79,
+        "fast_overhead_pct": 105.95,
+        "fast_oom": false,
+        "peak_vram_gib": 70.79,
+        "speedup_vs_torch": null
       },
       "optimizationStage": "initial_triton"
     }
