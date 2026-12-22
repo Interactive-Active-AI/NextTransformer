@@ -12,10 +12,11 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from flash_residuals.modules.attnres import AttentionResidualRead
+from flash_residuals.modules.attnres import AttentionResidualRead, MultiQueryAttentionResidualRead
 from flash_residuals.modules.butterfly_res import ButterflyReadout, ButterflySublayer
+from flash_residuals.modules.gated import GatedResidual
 from flash_residuals.modules.hc import HyperConnection
-from flash_residuals.modules.mhc import ManifoldHyperConnection
+from flash_residuals.modules.mhc import ManifoldHyperConnection, SinglePassMHC
 from flash_residuals.modules.msar import DepthRead as MsarDepthRead
 from flash_residuals.modules.msar import TemporalAugmentation as MsarTemporalAugmentation
 from flash_residuals.modules.simplehc import SimpleHCGroupGates, apply_simplehc_groups_linear
@@ -92,6 +93,12 @@ class BenchmarkTransformerLM(nn.Module):
         "msar_fast",
         "butterfly_res_torch",
         "butterfly_res_fast",
+        "gated_torch",
+        "gated_fast",
+        "single_pass_mhc_torch",
+        "single_pass_mhc_fast",
+        "mq_attnres_torch",
+        "mq_attnres_fast",
     )
 
     def __init__(
@@ -184,6 +191,27 @@ class BenchmarkTransformerLM(nn.Module):
                 ]
             )
             self.butterfly_readout = ButterflyReadout(width, groups=bf_groups, streams=bf_streams)
+        elif method in ("gated_torch", "gated_fast"):
+            fused = method == "gated_fast"
+            self.residual_maps = nn.ModuleList(
+                [GatedResidual(width, streams=streams, rank=64, fuse_read=fused, fuse_write=fused, save_read_gate=False) for _ in range(n_sublayers)]
+            )
+            self.gated_head = GatedResidual(width, streams=streams, rank=64, read_only=True, fuse_read=fused, save_read_gate=False)
+        elif method in ("single_pass_mhc_torch", "single_pass_mhc_fast"):
+            sp_mode = "fuse_all" if method == "single_pass_mhc_fast" else "ref"
+            self.sp_mhc = SinglePassMHC(width, n_sublayers, streams=streams, pre_norm=True, mode=sp_mode)
+        elif method in ("mq_attnres_torch", "mq_attnres_fast"):
+            fused = method == "mq_attnres_fast"
+            self._attnres_bounds = _depth_group_boundaries(layers, block_size=3)
+            self.residual_maps = nn.ModuleList(
+                [
+                    MultiQueryAttentionResidualRead(
+                        width, num_queries=(3 if k % 2 == 0 and k < n_sublayers else 1),
+                        num_groups=1, normalize_values=True, fused=fused,
+                    )
+                    for k in range(n_sublayers + 1)
+                ]
+            )
 
     def _run_sublayer(self, h: torch.Tensor, k: int, *, prenormed: bool) -> torch.Tensor:
         x = h if prenormed else (rms_norm(h) if self.method == "dense" else F.rms_norm(h, (self.width,)))
@@ -340,6 +368,41 @@ class BenchmarkTransformerLM(nn.Module):
                 next_k = self.residual_maps[k + 1].K if (fused and k < last_k) else None
                 streams, pre_stats = bf.write(streams, out, fb, next_k=next_k, fused=fused)
             hidden = self.butterfly_readout(streams)
+        elif self.method in ("gated_torch", "gated_fast"):
+            streams = x[:, :, None, :].expand(-1, -1, self.streams, -1).contiguous()
+            for k, gr in enumerate(self.residual_maps):
+                h, gw = gr.read(streams)
+                out = self._run_sublayer(h, k, prenormed=True)
+                streams = gr.write(streams, out, gw)
+            hidden, _ = self.gated_head.read(streams)
+
+        elif self.method in ("single_pass_mhc_torch", "single_pass_mhc_fast"):
+            streams = x[:, :, None, :].expand(-1, -1, self.streams, -1).contiguous()
+            u, st, w_curr, w_next = self.sp_mhc.init_sublayer(streams)
+            n_sub = 2 * self.layers
+            for k in range(n_sub - 1):
+                y = self._run_sublayer(u, k, prenormed=True)
+                st, u, w_next2 = self.sp_mhc.step_sublayer(k, st, y, w_curr, w_next)
+                w_curr, w_next = w_next, w_next2
+            y_last = self._run_sublayer(u, n_sub - 1, prenormed=True)
+            hidden = self.sp_mhc.final_readout(st, y_last, w_curr)
+
+        elif self.method in ("mq_attnres_torch", "mq_attnres_fast"):
+            completed = [x]
+            partial = None
+            for layer_idx in range(self.layers):
+                sources = completed if partial is None else [*completed, partial]
+                qkv_in = self.residual_maps[2 * layer_idx](sources)  # [3, B, T, D]
+                out = self.attns[layer_idx].forward_qkv(qkv_in[0], qkv_in[1], qkv_in[2])
+                partial = out if partial is None else (partial + out)
+                sources = [*completed, partial]
+                h_mlp = self.residual_maps[2 * layer_idx + 1](sources)[0]
+                out = self.mlps[layer_idx](h_mlp)
+                partial = partial + out
+                if layer_idx in self._attnres_bounds:
+                    completed.append(partial)
+                    partial = None
+            hidden = self.residual_maps[-1](completed)[0]
 
         else:
             raise AssertionError(self.method)

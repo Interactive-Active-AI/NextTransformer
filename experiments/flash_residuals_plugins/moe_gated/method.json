@@ -1,0 +1,19 @@
+{
+  "name": "moe_gated",
+  "family": "residual",
+  "title": "Gated Residual (Qwen4 GR, MoE experimental)",
+  "options": {
+    "streams": 4,
+    "rank": 64,
+    "fuse_read": 0,
+    "fuse_write": 0,
+    "save_read_gate": 0
+  },
+  "debug_options": {
+    "streams": 4,
+    "rank": 32,
+    "fuse_read": 0,
+    "fuse_write": 0,
+    "save_read_gate": 0
+  }
+}

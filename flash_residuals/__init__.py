@@ -3,6 +3,9 @@
 from . import modules, ops, utils
 from .modules import (
     AttentionResidualRead,
+    GatedResidual,
+    MultiQueryAttentionResidualRead,
+    SinglePassMHC,
     ButterflyReadout,
     ButterflySublayer,
     DepthRead,
@@ -18,6 +21,9 @@ __version__ = "0.1.0"
 
 __all__ = [
     "AttentionResidualRead",
+    "GatedResidual",
+    "MultiQueryAttentionResidualRead",
+    "SinglePassMHC",
     "ButterflyReadout",
     "ButterflySublayer",
     "DepthRead",

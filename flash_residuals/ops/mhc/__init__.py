@@ -5,6 +5,12 @@ from __future__ import annotations
 import torch
 
 from flash_residuals.utils.precision import HAS_TRITON
+from .single_pass import (
+    can_use_single_pass_mhc_triton,
+    single_pass_mhc_final,
+    single_pass_mhc_init,
+    single_pass_mhc_step,
+)
 from .naive import mhc_maps_ref, mhc_read_ref, mhc_write_ref, sinkhorn_knopp_ref
 
 if HAS_TRITON:
@@ -258,6 +264,10 @@ def mhc_mix_write_sum(
 
 
 __all__ = [
+    "can_use_single_pass_mhc_triton",
+    "single_pass_mhc_final",
+    "single_pass_mhc_init",
+    "single_pass_mhc_step",
     "FastHyperWrite",
     "FastHyperWriteInplace",
     "FastMhcMixWrite",
