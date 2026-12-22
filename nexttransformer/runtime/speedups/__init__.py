@@ -22,6 +22,9 @@ import textwrap
 EXACT = ("norm", "attention", "mlp", "residual", "depth_attention", "hyper_connection", "readout", "embedding", "data", "weights", "addnorm")
 # Same function, other rounding: not bit-identical, so outside `exact`. See README.md.
 ALL = EXACT+("cudnn", "merge")
+# Fast Flash Residuals research paths (different BF16 rounding; refused under --formal).
+FAST_RESIDUALS = ("simplehc_fast", "mhc_fast", "hc_fast")
+KNOWN = ALL + FAST_RESIDUALS
 # Sources the patches were written against, by hash of the dedented function source.
 REVIEWED = {
     "backbone.norm": "0a5b8f1719fa1e2bec21364e40102e2f1a9526a39975dce292d14085505ea976",
@@ -44,6 +47,8 @@ REVIEWED = {
     "residual.ManifoldHyperConnection.maps": "981b9974d41515a6b13b28eec17452e923c2e265338bc6dbfc244dc7ba2e5b20",
     "residual.ManifoldHyperConnection.read": "406e97afd04882d98987ccc3bae1f599d7956ddef388d825c68020218e6d3610",
     "sparse.SparseMixer._projections": "771071dfe8f55c5c0fa5a9d267362231fb3b64cb256ad6fe6f315611e9c8f502",
+    "lm.ReferenceLM._residual_hidden": "c23687b53d5d73415028e237f9d5b6494f1b3857e6e2c2410aa8e54fe342a176",
+    "simplehc.SimpleHC._ordinary_hidden": "579091e8ea9e473b31ef39f6b7a783df1865bc1ed0495b3c09eef1ccbf55ae65",
 }
 _installed = None
 COUNTS = {}
@@ -70,6 +75,7 @@ def reviewed_functions():
             "lm.ReferenceLM.set_step": lm.ReferenceLM.set_step,
             "lm.FlexibleMLP.forward": lm.FlexibleMLP.forward, "lm.ReferenceLM._block": lm.ReferenceLM._block,
             "lm.ReferenceLM._ordinary_hidden": lm.ReferenceLM._ordinary_hidden,
+            "lm.ReferenceLM._residual_hidden": lm.ReferenceLM._residual_hidden,
             "lm.ReferenceLM._readout": lm.ReferenceLM._readout, "lm.ReferenceLM._token_loss": lm.ReferenceLM._token_loss,
             "residual.depth_attention": residual.depth_attention,
             "residual.sinkhorn_knopp": residual.sinkhorn_knopp,
@@ -81,12 +87,13 @@ def reviewed_functions():
 
 
 def selection(spec):
-    """The patch names a comma list selects, with `all` and `exact` expanded."""
+    """The patch names a comma list selects, with `all`, `exact`, and `fast_residuals` expanded."""
     names = {name for name in spec.split(",") if name}
     if "all" in names: names = (names-{"all"}) | set(ALL)
     if "exact" in names: names = (names-{"exact"}) | set(EXACT)
+    if "fast_residuals" in names: names = (names-{"fast_residuals"}) | set(FAST_RESIDUALS)
     if "merge" in names: names.add("weights")  # its weight gradients leave through the update's cast
-    if names-set(ALL): raise ValueError(f"unknown speedups: {sorted(names-set(ALL))}")
+    if names-set(KNOWN): raise ValueError(f"unknown speedups: {sorted(names-set(KNOWN))}")
     return names
 
 
@@ -106,7 +113,11 @@ def install(spec="all"):
     import torch
     if not torch.cuda.is_available(): raise RuntimeError("speedups need CUDA")
     if torch.__version__.split("+")[0] != "2.9.1": raise RuntimeError("speedups were verified against torch 2.9.1")
-    changed = [name for name, function in reviewed_functions().items() if source_hash(function) != REVIEWED[name]]
+    fns = reviewed_functions()
+    if "simplehc_fast" in names:
+        from nexttransformer.models import plugins as nt_plugins
+        fns["simplehc.SimpleHC._ordinary_hidden"] = nt_plugins.load("simplehc").model._ordinary_hidden
+    changed = [name for name, function in fns.items() if source_hash(function) != REVIEWED[name]]
     if changed: raise RuntimeError(f"patched sources changed: {changed}; review the speedups before enabling them")
     from nexttransformer.runtime.speedups import patches
     patches.apply(names)
