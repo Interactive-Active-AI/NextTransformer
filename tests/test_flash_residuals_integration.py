@@ -81,7 +81,7 @@ def test_stale_fast_source_refuses_install_before_patching(monkeypatch, spec, na
 
 
 def test_experimental_plugins_are_track_specific():
-    root = Path(__file__).resolve().parents[1] / "experiments" / "flash_residuals_plugins"
+    root = Path(__file__).resolve().parents[1] / "flash_residuals" / "examples" / "plugins"
     env = dict(os.environ, NEXTTRANSFORMER_METHOD_PATHS=str(root), NEXTT_MOE_METHOD_PATHS=str(root / "moe"),
                CUDA_VISIBLE_DEVICES="", NANOCHAT_DTYPE="float32")
     subprocess.run([sys.executable, "-c", """

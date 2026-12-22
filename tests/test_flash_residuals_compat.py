@@ -13,8 +13,18 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def test_flash_residuals_has_no_nexttransformer_or_nanochat_dependency():
-    """`flash_residuals/` must remain independently installable with zero repo-internal imports."""
+    """`flash_residuals/` must remain independently installable with zero repo-internal imports.
+
+    Optional integration plugins under `flash_residuals/examples/` are excluded from the
+    standalone wheel (`flash_residuals/pyproject.toml`) and therefore allowed to reference
+    the host repository tracks.
+    """
+    examples_dir = REPO / "flash_residuals" / "examples"
+    pyproject_text = (REPO / "flash_residuals" / "pyproject.toml").read_text()
+    assert '"examples"' not in pyproject_text
     for path in sorted((REPO / "flash_residuals").rglob("*.py")):
+        if examples_dir in path.parents:
+            continue
         tree = ast.parse(path.read_text(), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
