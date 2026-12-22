@@ -9,10 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 import torch
 import torch.nn.functional as F
-import triton
-import triton.language as tl
 
-from flash_residuals.ops.common._primitives import _ptr_tensor
 from flash_residuals.utils.precision import HAS_TRITON, is_cuda_bf16
 
 
@@ -50,6 +47,11 @@ def can_use_delta_attnres_triton(query: torch.Tensor, states: Sequence[torch.Ten
 
 
 if HAS_TRITON:
+    import triton
+    import triton.language as tl
+
+    from flash_residuals.ops.common._primitives import _ptr_tensor
+
     @triton.jit
     def _delta_logits_fwd_kernel(
         ST_PTRS, Q_PTR, LOGITS, RSTD,

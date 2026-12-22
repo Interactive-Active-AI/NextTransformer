@@ -17,8 +17,6 @@ from __future__ import annotations
 
 import torch
 import torch.nn.functional as F
-import triton
-import triton.language as tl
 
 from flash_residuals.utils.precision import HAS_TRITON, MAX_ROW, is_cuda_bf16
 from .naive import mhc_maps_ref
@@ -186,387 +184,391 @@ class _FastMhcMapsOnly(torch.autograd.Function):
         )
 
 
-@triton.jit
-def _sp_mhc_update_read_fwd_kernel(
-    STREAMS, Y, RES, POST, PRE_NEXT,
-    S_NEXT, U_RAW, U_NEXT, RSTD_U,
-    M, EPS,
-    N: tl.constexpr, D: tl.constexpr,
-    DO_PRENORM: tl.constexpr,
-    ROWS: tl.constexpr, BD: tl.constexpr,
-):
-    """Single-pass fused residual update S_next = res @ S + post * y AND next read u_next = pre_next @ S_next.
+if HAS_TRITON:
+    import triton
+    import triton.language as tl
 
-    Optionally also fuses parameterless pre-RMSNorm on `u_next` (writes `nh_next` into `U_NEXT`).
-    """
-    pid_m = tl.program_id(0).to(tl.int64)
-    rows = pid_m * ROWS + tl.arange(0, ROWS)
-    live = rows < M
+    @triton.jit
+    def _sp_mhc_update_read_fwd_kernel(
+        STREAMS, Y, RES, POST, PRE_NEXT,
+        S_NEXT, U_RAW, U_NEXT, RSTD_U,
+        M, EPS,
+        N: tl.constexpr, D: tl.constexpr,
+        DO_PRENORM: tl.constexpr,
+        ROWS: tl.constexpr, BD: tl.constexpr,
+    ):
+        """Single-pass fused residual update S_next = res @ S + post * y AND next read u_next = pre_next @ S_next.
 
-    if N == 4:
-        po0 = tl.load(POST + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        po1 = tl.load(POST + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        po2 = tl.load(POST + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        po3 = tl.load(POST + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr0 = tl.load(PRE_NEXT + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr1 = tl.load(PRE_NEXT + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr2 = tl.load(PRE_NEXT + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr3 = tl.load(PRE_NEXT + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+        Optionally also fuses parameterless pre-RMSNorm on `u_next` (writes `nh_next` into `U_NEXT`).
+        """
+        pid_m = tl.program_id(0).to(tl.int64)
+        rows = pid_m * ROWS + tl.arange(0, ROWS)
+        live = rows < M
 
-        r00 = tl.load(RES + rows * 16 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        r01 = tl.load(RES + rows * 16 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        r02 = tl.load(RES + rows * 16 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        r03 = tl.load(RES + rows * 16 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-        r10 = tl.load(RES + rows * 16 + 4, mask=live, other=0.0).to(tl.float32)[:, None]
-        r11 = tl.load(RES + rows * 16 + 5, mask=live, other=0.0).to(tl.float32)[:, None]
-        r12 = tl.load(RES + rows * 16 + 6, mask=live, other=0.0).to(tl.float32)[:, None]
-        r13 = tl.load(RES + rows * 16 + 7, mask=live, other=0.0).to(tl.float32)[:, None]
-        r20 = tl.load(RES + rows * 16 + 8, mask=live, other=0.0).to(tl.float32)[:, None]
-        r21 = tl.load(RES + rows * 16 + 9, mask=live, other=0.0).to(tl.float32)[:, None]
-        r22 = tl.load(RES + rows * 16 + 10, mask=live, other=0.0).to(tl.float32)[:, None]
-        r23 = tl.load(RES + rows * 16 + 11, mask=live, other=0.0).to(tl.float32)[:, None]
-        r30 = tl.load(RES + rows * 16 + 12, mask=live, other=0.0).to(tl.float32)[:, None]
-        r31 = tl.load(RES + rows * 16 + 13, mask=live, other=0.0).to(tl.float32)[:, None]
-        r32 = tl.load(RES + rows * 16 + 14, mask=live, other=0.0).to(tl.float32)[:, None]
-        r33 = tl.load(RES + rows * 16 + 15, mask=live, other=0.0).to(tl.float32)[:, None]
+        if N == 4:
+            po0 = tl.load(POST + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            po1 = tl.load(POST + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            po2 = tl.load(POST + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            po3 = tl.load(POST + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr0 = tl.load(PRE_NEXT + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr1 = tl.load(PRE_NEXT + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr2 = tl.load(PRE_NEXT + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr3 = tl.load(PRE_NEXT + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
 
-        ss_u = tl.zeros((ROWS,), dtype=tl.float32)
-        for d0 in range(0, D, BD):
-            cols = d0 + tl.arange(0, BD)
-            mask = live[:, None] & (cols < D)[None, :]
-            y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s0 = tl.load(STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s1 = tl.load(STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s2 = tl.load(STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s3 = tl.load(STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+            r00 = tl.load(RES + rows * 16 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            r01 = tl.load(RES + rows * 16 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            r02 = tl.load(RES + rows * 16 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            r03 = tl.load(RES + rows * 16 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+            r10 = tl.load(RES + rows * 16 + 4, mask=live, other=0.0).to(tl.float32)[:, None]
+            r11 = tl.load(RES + rows * 16 + 5, mask=live, other=0.0).to(tl.float32)[:, None]
+            r12 = tl.load(RES + rows * 16 + 6, mask=live, other=0.0).to(tl.float32)[:, None]
+            r13 = tl.load(RES + rows * 16 + 7, mask=live, other=0.0).to(tl.float32)[:, None]
+            r20 = tl.load(RES + rows * 16 + 8, mask=live, other=0.0).to(tl.float32)[:, None]
+            r21 = tl.load(RES + rows * 16 + 9, mask=live, other=0.0).to(tl.float32)[:, None]
+            r22 = tl.load(RES + rows * 16 + 10, mask=live, other=0.0).to(tl.float32)[:, None]
+            r23 = tl.load(RES + rows * 16 + 11, mask=live, other=0.0).to(tl.float32)[:, None]
+            r30 = tl.load(RES + rows * 16 + 12, mask=live, other=0.0).to(tl.float32)[:, None]
+            r31 = tl.load(RES + rows * 16 + 13, mask=live, other=0.0).to(tl.float32)[:, None]
+            r32 = tl.load(RES + rows * 16 + 14, mask=live, other=0.0).to(tl.float32)[:, None]
+            r33 = tl.load(RES + rows * 16 + 15, mask=live, other=0.0).to(tl.float32)[:, None]
 
-            sn0 = (r00 * s0 + r01 * s1 + r02 * s2 + r03 * s3 + po0 * y).to(tl.bfloat16)
-            sn1 = (r10 * s0 + r11 * s1 + r12 * s2 + r13 * s3 + po1 * y).to(tl.bfloat16)
-            sn2 = (r20 * s0 + r21 * s1 + r22 * s2 + r23 * s3 + po2 * y).to(tl.bfloat16)
-            sn3 = (r30 * s0 + r31 * s1 + r32 * s2 + r33 * s3 + po3 * y).to(tl.bfloat16)
-
-            tl.store(S_NEXT + (rows[:, None] * 4 + 0) * D + cols[None, :], sn0, mask=mask)
-            tl.store(S_NEXT + (rows[:, None] * 4 + 1) * D + cols[None, :], sn1, mask=mask)
-            tl.store(S_NEXT + (rows[:, None] * 4 + 2) * D + cols[None, :], sn2, mask=mask)
-            tl.store(S_NEXT + (rows[:, None] * 4 + 3) * D + cols[None, :], sn3, mask=mask)
-
-            u = (pr0 * sn0.to(tl.float32) + pr1 * sn1.to(tl.float32) + pr2 * sn2.to(tl.float32) + pr3 * sn3.to(tl.float32)).to(tl.bfloat16)
-            tl.store(U_RAW + rows[:, None] * D + cols[None, :], u, mask=mask)
-            if DO_PRENORM:
-                uf = u.to(tl.float32)
-                ss_u += tl.sum(uf * uf, axis=1)
-
-        if DO_PRENORM:
-            rstd = tl.rsqrt(ss_u * (1.0 / D) + EPS)
-            tl.store(RSTD_U + rows, rstd, mask=live)
+            ss_u = tl.zeros((ROWS,), dtype=tl.float32)
             for d0 in range(0, D, BD):
                 cols = d0 + tl.arange(0, BD)
                 mask = live[:, None] & (cols < D)[None, :]
-                u = tl.load(U_RAW + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-                tl.store(U_NEXT + rows[:, None] * D + cols[None, :], (u * rstd[:, None]).to(tl.bfloat16), mask=mask)
-    else:
-        ss_u = tl.zeros((ROWS,), dtype=tl.float32)
-        for d0 in range(0, D, BD):
-            cols = d0 + tl.arange(0, BD)
-            mask = live[:, None] & (cols < D)[None, :]
-            y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            u_acc = tl.zeros((ROWS, BD), dtype=tl.float32)
-            for i in tl.static_range(N):
-                acc = tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None] * y
-                for j in tl.static_range(N):
-                    rij = tl.load(RES + rows * (N * N) + i * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
-                    sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-                    acc += rij * sj
-                sni = acc.to(tl.bfloat16)
-                tl.store(S_NEXT + (rows[:, None] * N + i) * D + cols[None, :], sni, mask=mask)
-                pri = tl.load(PRE_NEXT + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
-                u_acc += pri * sni.to(tl.float32)
-            u = u_acc.to(tl.bfloat16)
-            tl.store(U_RAW + rows[:, None] * D + cols[None, :], u, mask=mask)
+                y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s0 = tl.load(STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s1 = tl.load(STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s2 = tl.load(STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s3 = tl.load(STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+
+                sn0 = (r00 * s0 + r01 * s1 + r02 * s2 + r03 * s3 + po0 * y).to(tl.bfloat16)
+                sn1 = (r10 * s0 + r11 * s1 + r12 * s2 + r13 * s3 + po1 * y).to(tl.bfloat16)
+                sn2 = (r20 * s0 + r21 * s1 + r22 * s2 + r23 * s3 + po2 * y).to(tl.bfloat16)
+                sn3 = (r30 * s0 + r31 * s1 + r32 * s2 + r33 * s3 + po3 * y).to(tl.bfloat16)
+
+                tl.store(S_NEXT + (rows[:, None] * 4 + 0) * D + cols[None, :], sn0, mask=mask)
+                tl.store(S_NEXT + (rows[:, None] * 4 + 1) * D + cols[None, :], sn1, mask=mask)
+                tl.store(S_NEXT + (rows[:, None] * 4 + 2) * D + cols[None, :], sn2, mask=mask)
+                tl.store(S_NEXT + (rows[:, None] * 4 + 3) * D + cols[None, :], sn3, mask=mask)
+
+                u = (pr0 * sn0.to(tl.float32) + pr1 * sn1.to(tl.float32) + pr2 * sn2.to(tl.float32) + pr3 * sn3.to(tl.float32)).to(tl.bfloat16)
+                tl.store(U_RAW + rows[:, None] * D + cols[None, :], u, mask=mask)
+                if DO_PRENORM:
+                    uf = u.to(tl.float32)
+                    ss_u += tl.sum(uf * uf, axis=1)
+
             if DO_PRENORM:
-                uf = u.to(tl.float32)
-                ss_u += tl.sum(uf * uf, axis=1)
-        if DO_PRENORM:
-            rstd = tl.rsqrt(ss_u * (1.0 / D) + EPS)
-            tl.store(RSTD_U + rows, rstd, mask=live)
+                rstd = tl.rsqrt(ss_u * (1.0 / D) + EPS)
+                tl.store(RSTD_U + rows, rstd, mask=live)
+                for d0 in range(0, D, BD):
+                    cols = d0 + tl.arange(0, BD)
+                    mask = live[:, None] & (cols < D)[None, :]
+                    u = tl.load(U_RAW + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                    tl.store(U_NEXT + rows[:, None] * D + cols[None, :], (u * rstd[:, None]).to(tl.bfloat16), mask=mask)
+        else:
+            ss_u = tl.zeros((ROWS,), dtype=tl.float32)
             for d0 in range(0, D, BD):
                 cols = d0 + tl.arange(0, BD)
                 mask = live[:, None] & (cols < D)[None, :]
-                u = tl.load(U_RAW + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-                tl.store(U_NEXT + rows[:, None] * D + cols[None, :], (u * rstd[:, None]).to(tl.bfloat16), mask=mask)
-
-
-@triton.jit
-def _sp_mhc_update_read_proj_fwd_kernel(
-    STREAMS, Y, RES, POST, PRE_NEXT, PROJ_NEXT2,
-    S_NEXT, U_RAW, U_NEXT, RSTD_U, RAW_NEXT2, RSTD_S,
-    M, EPS,
-    N: tl.constexpr, D: tl.constexpr, C: tl.constexpr,
-    DO_PRENORM: tl.constexpr,
-    BM: tl.constexpr, BD: tl.constexpr, BC: tl.constexpr,
-):
-    """Fully fused Single-Pass mHC (Variant 3): residual update + next input read + next-next weight projection!
-
-    Computes `S_next`, `u_next` (or pre-normed `nh_next`), `rstd(flat(S_next))`, and
-    `raw_next2 = flat(S_next) @ PROJ_NEXT2` in ONE pass without ever re-reading `S_next` from HBM!
-    """
-    pid_m = tl.program_id(0).to(tl.int64)
-    rows = pid_m * BM + tl.arange(0, BM)
-    live = rows < M
-    c_offs = tl.arange(0, BC)
-    c_mask = c_offs < C
-
-    raw_acc = tl.zeros((BM, BC), dtype=tl.float32)
-    ss_s = tl.zeros((BM,), dtype=tl.float32)
-    ss_u = tl.zeros((BM,), dtype=tl.float32)
-
-    if N == 4:
-        po0 = tl.load(POST + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        po1 = tl.load(POST + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        po2 = tl.load(POST + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        po3 = tl.load(POST + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr0 = tl.load(PRE_NEXT + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr1 = tl.load(PRE_NEXT + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr2 = tl.load(PRE_NEXT + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr3 = tl.load(PRE_NEXT + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-
-        r00 = tl.load(RES + rows * 16 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        r01 = tl.load(RES + rows * 16 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        r02 = tl.load(RES + rows * 16 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        r03 = tl.load(RES + rows * 16 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-        r10 = tl.load(RES + rows * 16 + 4, mask=live, other=0.0).to(tl.float32)[:, None]
-        r11 = tl.load(RES + rows * 16 + 5, mask=live, other=0.0).to(tl.float32)[:, None]
-        r12 = tl.load(RES + rows * 16 + 6, mask=live, other=0.0).to(tl.float32)[:, None]
-        r13 = tl.load(RES + rows * 16 + 7, mask=live, other=0.0).to(tl.float32)[:, None]
-        r20 = tl.load(RES + rows * 16 + 8, mask=live, other=0.0).to(tl.float32)[:, None]
-        r21 = tl.load(RES + rows * 16 + 9, mask=live, other=0.0).to(tl.float32)[:, None]
-        r22 = tl.load(RES + rows * 16 + 10, mask=live, other=0.0).to(tl.float32)[:, None]
-        r23 = tl.load(RES + rows * 16 + 11, mask=live, other=0.0).to(tl.float32)[:, None]
-        r30 = tl.load(RES + rows * 16 + 12, mask=live, other=0.0).to(tl.float32)[:, None]
-        r31 = tl.load(RES + rows * 16 + 13, mask=live, other=0.0).to(tl.float32)[:, None]
-        r32 = tl.load(RES + rows * 16 + 14, mask=live, other=0.0).to(tl.float32)[:, None]
-        r33 = tl.load(RES + rows * 16 + 15, mask=live, other=0.0).to(tl.float32)[:, None]
-
-        for d0 in range(0, D, BD):
-            cols = d0 + tl.arange(0, BD)
-            mask = live[:, None] & (cols < D)[None, :]
-            y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s0 = tl.load(STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s1 = tl.load(STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s2 = tl.load(STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s3 = tl.load(STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-
-            sn0 = (r00 * s0 + r01 * s1 + r02 * s2 + r03 * s3 + po0 * y).to(tl.bfloat16)
-            sn1 = (r10 * s0 + r11 * s1 + r12 * s2 + r13 * s3 + po1 * y).to(tl.bfloat16)
-            sn2 = (r20 * s0 + r21 * s1 + r22 * s2 + r23 * s3 + po2 * y).to(tl.bfloat16)
-            sn3 = (r30 * s0 + r31 * s1 + r32 * s2 + r33 * s3 + po3 * y).to(tl.bfloat16)
-
-            tl.store(S_NEXT + (rows[:, None] * 4 + 0) * D + cols[None, :], sn0, mask=mask)
-            tl.store(S_NEXT + (rows[:, None] * 4 + 1) * D + cols[None, :], sn1, mask=mask)
-            tl.store(S_NEXT + (rows[:, None] * 4 + 2) * D + cols[None, :], sn2, mask=mask)
-            tl.store(S_NEXT + (rows[:, None] * 4 + 3) * D + cols[None, :], sn3, mask=mask)
-
-            sn0f = sn0.to(tl.float32); sn1f = sn1.to(tl.float32)
-            sn2f = sn2.to(tl.float32); sn3f = sn3.to(tl.float32)
-            ss_s += tl.sum(sn0f * sn0f + sn1f * sn1f + sn2f * sn2f + sn3f * sn3f, axis=1)
-
-            # Accumulate next-next projection while sn0..sn3 are hot in registers!
-            w_mask = (cols[:, None] < D) & c_mask[None, :]
-            w0 = tl.load(PROJ_NEXT2 + (0 * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
-            raw_acc = tl.dot(sn0, w0, raw_acc, out_dtype=tl.float32)
-            w1 = tl.load(PROJ_NEXT2 + (1 * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
-            raw_acc = tl.dot(sn1, w1, raw_acc, out_dtype=tl.float32)
-            w2 = tl.load(PROJ_NEXT2 + (2 * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
-            raw_acc = tl.dot(sn2, w2, raw_acc, out_dtype=tl.float32)
-            w3 = tl.load(PROJ_NEXT2 + (3 * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
-            raw_acc = tl.dot(sn3, w3, raw_acc, out_dtype=tl.float32)
-
-            u = (pr0 * sn0f + pr1 * sn1f + pr2 * sn2f + pr3 * sn3f).to(tl.bfloat16)
-            tl.store(U_RAW + rows[:, None] * D + cols[None, :], u, mask=mask)
-            if DO_PRENORM:
-                uf = u.to(tl.float32)
-                ss_u += tl.sum(uf * uf, axis=1)
-    else:
-        for d0 in range(0, D, BD):
-            cols = d0 + tl.arange(0, BD)
-            mask = live[:, None] & (cols < D)[None, :]
-            y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            u_acc = tl.zeros((BM, BD), dtype=tl.float32)
-            w_mask = (cols[:, None] < D) & c_mask[None, :]
-            for i in tl.static_range(N):
-                acc = tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None] * y
-                for j in tl.static_range(N):
-                    rij = tl.load(RES + rows * (N * N) + i * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
-                    sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-                    acc += rij * sj
-                sni = acc.to(tl.bfloat16)
-                tl.store(S_NEXT + (rows[:, None] * N + i) * D + cols[None, :], sni, mask=mask)
-                snif = sni.to(tl.float32)
-                ss_s += tl.sum(snif * snif, axis=1)
-                wi = tl.load(PROJ_NEXT2 + (i * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
-                raw_acc = tl.dot(sni, wi, raw_acc, out_dtype=tl.float32)
-                pri = tl.load(PRE_NEXT + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
-                u_acc += pri * snif
-            u = u_acc.to(tl.bfloat16)
-            tl.store(U_RAW + rows[:, None] * D + cols[None, :], u, mask=mask)
-            if DO_PRENORM:
-                uf = u.to(tl.float32)
-                ss_u += tl.sum(uf * uf, axis=1)
-
-    rstd_s = tl.rsqrt(ss_s * (1.0 / (N * D)) + EPS)
-    tl.store(RSTD_S + rows, rstd_s, mask=live)
-    tl.store(RAW_NEXT2 + rows[:, None] * C + c_offs[None, :], raw_acc, mask=live[:, None] & c_mask[None, :])
-
-    if DO_PRENORM:
-        rstd_u = tl.rsqrt(ss_u * (1.0 / D) + EPS)
-        tl.store(RSTD_U + rows, rstd_u, mask=live)
-        for d0 in range(0, D, BD):
-            cols = d0 + tl.arange(0, BD)
-            mask = live[:, None] & (cols < D)[None, :]
-            u = tl.load(U_RAW + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            tl.store(U_NEXT + rows[:, None] * D + cols[None, :], (u * rstd_u[:, None]).to(tl.bfloat16), mask=mask)
-
-
-@triton.jit
-def _sp_mhc_update_read_bwd_kernel(
-    STREAMS, Y, RES, POST, PRE_NEXT,
-    G_SNEXT, G_U,
-    D_STREAMS, D_Y, D_RES, D_POST, D_PRE_NEXT,
-    M, N: tl.constexpr, D: tl.constexpr,
-    ROWS: tl.constexpr, BD: tl.constexpr,
-):
-    """Single-pass fused backward for update+read (recomputes S_next in registers for d_pre_next)."""
-    pid_m = tl.program_id(0).to(tl.int64)
-    rows = pid_m * ROWS + tl.arange(0, ROWS)
-    live = rows < M
-
-    if N == 4:
-        po0 = tl.load(POST + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        po1 = tl.load(POST + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        po2 = tl.load(POST + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        po3 = tl.load(POST + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr0 = tl.load(PRE_NEXT + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr1 = tl.load(PRE_NEXT + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr2 = tl.load(PRE_NEXT + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        pr3 = tl.load(PRE_NEXT + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-
-        r00 = tl.load(RES + rows * 16 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
-        r01 = tl.load(RES + rows * 16 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
-        r02 = tl.load(RES + rows * 16 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
-        r03 = tl.load(RES + rows * 16 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
-        r10 = tl.load(RES + rows * 16 + 4, mask=live, other=0.0).to(tl.float32)[:, None]
-        r11 = tl.load(RES + rows * 16 + 5, mask=live, other=0.0).to(tl.float32)[:, None]
-        r12 = tl.load(RES + rows * 16 + 6, mask=live, other=0.0).to(tl.float32)[:, None]
-        r13 = tl.load(RES + rows * 16 + 7, mask=live, other=0.0).to(tl.float32)[:, None]
-        r20 = tl.load(RES + rows * 16 + 8, mask=live, other=0.0).to(tl.float32)[:, None]
-        r21 = tl.load(RES + rows * 16 + 9, mask=live, other=0.0).to(tl.float32)[:, None]
-        r22 = tl.load(RES + rows * 16 + 10, mask=live, other=0.0).to(tl.float32)[:, None]
-        r23 = tl.load(RES + rows * 16 + 11, mask=live, other=0.0).to(tl.float32)[:, None]
-        r30 = tl.load(RES + rows * 16 + 12, mask=live, other=0.0).to(tl.float32)[:, None]
-        r31 = tl.load(RES + rows * 16 + 13, mask=live, other=0.0).to(tl.float32)[:, None]
-        r32 = tl.load(RES + rows * 16 + 14, mask=live, other=0.0).to(tl.float32)[:, None]
-        r33 = tl.load(RES + rows * 16 + 15, mask=live, other=0.0).to(tl.float32)[:, None]
-
-        dpo0 = tl.zeros((ROWS,), dtype=tl.float32); dpo1 = tl.zeros((ROWS,), dtype=tl.float32)
-        dpo2 = tl.zeros((ROWS,), dtype=tl.float32); dpo3 = tl.zeros((ROWS,), dtype=tl.float32)
-        dpr0 = tl.zeros((ROWS,), dtype=tl.float32); dpr1 = tl.zeros((ROWS,), dtype=tl.float32)
-        dpr2 = tl.zeros((ROWS,), dtype=tl.float32); dpr3 = tl.zeros((ROWS,), dtype=tl.float32)
-        dr00 = tl.zeros((ROWS,), dtype=tl.float32); dr01 = tl.zeros((ROWS,), dtype=tl.float32)
-        dr02 = tl.zeros((ROWS,), dtype=tl.float32); dr03 = tl.zeros((ROWS,), dtype=tl.float32)
-        dr10 = tl.zeros((ROWS,), dtype=tl.float32); dr11 = tl.zeros((ROWS,), dtype=tl.float32)
-        dr12 = tl.zeros((ROWS,), dtype=tl.float32); dr13 = tl.zeros((ROWS,), dtype=tl.float32)
-        dr20 = tl.zeros((ROWS,), dtype=tl.float32); dr21 = tl.zeros((ROWS,), dtype=tl.float32)
-        dr22 = tl.zeros((ROWS,), dtype=tl.float32); dr23 = tl.zeros((ROWS,), dtype=tl.float32)
-        dr30 = tl.zeros((ROWS,), dtype=tl.float32); dr31 = tl.zeros((ROWS,), dtype=tl.float32)
-        dr32 = tl.zeros((ROWS,), dtype=tl.float32); dr33 = tl.zeros((ROWS,), dtype=tl.float32)
-
-        for d0 in range(0, D, BD):
-            cols = d0 + tl.arange(0, BD)
-            mask = live[:, None] & (cols < D)[None, :]
-            y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            gu = tl.load(G_U + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s0 = tl.load(STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s1 = tl.load(STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s2 = tl.load(STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            s3 = tl.load(STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-
-            sn0 = (r00 * s0 + r01 * s1 + r02 * s2 + r03 * s3 + po0 * y).to(tl.bfloat16).to(tl.float32)
-            sn1 = (r10 * s0 + r11 * s1 + r12 * s2 + r13 * s3 + po1 * y).to(tl.bfloat16).to(tl.float32)
-            sn2 = (r20 * s0 + r21 * s1 + r22 * s2 + r23 * s3 + po2 * y).to(tl.bfloat16).to(tl.float32)
-            sn3 = (r30 * s0 + r31 * s1 + r32 * s2 + r33 * s3 + po3 * y).to(tl.bfloat16).to(tl.float32)
-
-            dpr0 += tl.sum(gu * sn0, axis=1); dpr1 += tl.sum(gu * sn1, axis=1)
-            dpr2 += tl.sum(gu * sn2, axis=1); dpr3 += tl.sum(gu * sn3, axis=1)
-
-            e0 = tl.load(G_SNEXT + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pr0 * gu
-            e1 = tl.load(G_SNEXT + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pr1 * gu
-            e2 = tl.load(G_SNEXT + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pr2 * gu
-            e3 = tl.load(G_SNEXT + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pr3 * gu
-
-            dpo0 += tl.sum(e0 * y, axis=1); dpo1 += tl.sum(e1 * y, axis=1)
-            dpo2 += tl.sum(e2 * y, axis=1); dpo3 += tl.sum(e3 * y, axis=1)
-
-            dr00 += tl.sum(e0 * s0, axis=1); dr01 += tl.sum(e0 * s1, axis=1); dr02 += tl.sum(e0 * s2, axis=1); dr03 += tl.sum(e0 * s3, axis=1)
-            dr10 += tl.sum(e1 * s0, axis=1); dr11 += tl.sum(e1 * s1, axis=1); dr12 += tl.sum(e1 * s2, axis=1); dr13 += tl.sum(e1 * s3, axis=1)
-            dr20 += tl.sum(e2 * s0, axis=1); dr21 += tl.sum(e2 * s1, axis=1); dr22 += tl.sum(e2 * s2, axis=1); dr23 += tl.sum(e2 * s3, axis=1)
-            dr30 += tl.sum(e3 * s0, axis=1); dr31 += tl.sum(e3 * s1, axis=1); dr32 += tl.sum(e3 * s2, axis=1); dr33 += tl.sum(e3 * s3, axis=1)
-
-            dy = po0 * e0 + po1 * e1 + po2 * e2 + po3 * e3
-            tl.store(D_Y + rows[:, None] * D + cols[None, :], dy.to(tl.bfloat16), mask=mask)
-
-            ds0 = r00 * e0 + r10 * e1 + r20 * e2 + r30 * e3
-            ds1 = r01 * e0 + r11 * e1 + r21 * e2 + r31 * e3
-            ds2 = r02 * e0 + r12 * e1 + r22 * e2 + r32 * e3
-            ds3 = r03 * e0 + r13 * e1 + r23 * e2 + r33 * e3
-            tl.store(D_STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], ds0.to(tl.bfloat16), mask=mask)
-            tl.store(D_STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], ds1.to(tl.bfloat16), mask=mask)
-            tl.store(D_STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], ds2.to(tl.bfloat16), mask=mask)
-            tl.store(D_STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], ds3.to(tl.bfloat16), mask=mask)
-
-        tl.store(D_POST + rows * 4 + 0, dpo0, mask=live); tl.store(D_POST + rows * 4 + 1, dpo1, mask=live)
-        tl.store(D_POST + rows * 4 + 2, dpo2, mask=live); tl.store(D_POST + rows * 4 + 3, dpo3, mask=live)
-        tl.store(D_PRE_NEXT + rows * 4 + 0, dpr0, mask=live); tl.store(D_PRE_NEXT + rows * 4 + 1, dpr1, mask=live)
-        tl.store(D_PRE_NEXT + rows * 4 + 2, dpr2, mask=live); tl.store(D_PRE_NEXT + rows * 4 + 3, dpr3, mask=live)
-        tl.store(D_RES + rows * 16 + 0, dr00, mask=live); tl.store(D_RES + rows * 16 + 1, dr01, mask=live)
-        tl.store(D_RES + rows * 16 + 2, dr02, mask=live); tl.store(D_RES + rows * 16 + 3, dr03, mask=live)
-        tl.store(D_RES + rows * 16 + 4, dr10, mask=live); tl.store(D_RES + rows * 16 + 5, dr11, mask=live)
-        tl.store(D_RES + rows * 16 + 6, dr12, mask=live); tl.store(D_RES + rows * 16 + 7, dr13, mask=live)
-        tl.store(D_RES + rows * 16 + 8, dr20, mask=live); tl.store(D_RES + rows * 16 + 9, dr21, mask=live)
-        tl.store(D_RES + rows * 16 + 10, dr22, mask=live); tl.store(D_RES + rows * 16 + 11, dr23, mask=live)
-        tl.store(D_RES + rows * 16 + 12, dr30, mask=live); tl.store(D_RES + rows * 16 + 13, dr31, mask=live)
-        tl.store(D_RES + rows * 16 + 14, dr32, mask=live); tl.store(D_RES + rows * 16 + 15, dr33, mask=live)
-    else:
-        for d0 in range(0, D, BD):
-            cols = d0 + tl.arange(0, BD)
-            mask = live[:, None] & (cols < D)[None, :]
-            y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            gu = tl.load(G_U + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-            dy_acc = tl.zeros((ROWS, BD), dtype=tl.float32)
-            for i in tl.static_range(N):
-                poi = tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
-                pri = tl.load(PRE_NEXT + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
-                sn_acc = poi * y
-                for j in tl.static_range(N):
-                    rij = tl.load(RES + rows * (N * N) + i * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
-                    sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-                    sn_acc += rij * sj
-                sni = sn_acc.to(tl.bfloat16).to(tl.float32)
-                tl.atomic_add(D_PRE_NEXT + rows * N + i, tl.sum(gu * sni, axis=1), mask=live)
-                ei = tl.load(G_SNEXT + (rows[:, None] * N + i) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pri * gu
-                tl.atomic_add(D_POST + rows * N + i, tl.sum(ei * y, axis=1), mask=live)
-                dy_acc += poi * ei
-                for j in tl.static_range(N):
-                    sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
-                    tl.atomic_add(D_RES + rows * (N * N) + i * N + j, tl.sum(ei * sj, axis=1), mask=live)
-            tl.store(D_Y + rows[:, None] * D + cols[None, :], dy_acc.to(tl.bfloat16), mask=mask)
-            for j in tl.static_range(N):
-                dsj = tl.zeros((ROWS, BD), dtype=tl.float32)
+                y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                u_acc = tl.zeros((ROWS, BD), dtype=tl.float32)
                 for i in tl.static_range(N):
-                    rij = tl.load(RES + rows * (N * N) + i * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
+                    acc = tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None] * y
+                    for j in tl.static_range(N):
+                        rij = tl.load(RES + rows * (N * N) + i * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
+                        sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                        acc += rij * sj
+                    sni = acc.to(tl.bfloat16)
+                    tl.store(S_NEXT + (rows[:, None] * N + i) * D + cols[None, :], sni, mask=mask)
                     pri = tl.load(PRE_NEXT + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
+                    u_acc += pri * sni.to(tl.float32)
+                u = u_acc.to(tl.bfloat16)
+                tl.store(U_RAW + rows[:, None] * D + cols[None, :], u, mask=mask)
+                if DO_PRENORM:
+                    uf = u.to(tl.float32)
+                    ss_u += tl.sum(uf * uf, axis=1)
+            if DO_PRENORM:
+                rstd = tl.rsqrt(ss_u * (1.0 / D) + EPS)
+                tl.store(RSTD_U + rows, rstd, mask=live)
+                for d0 in range(0, D, BD):
+                    cols = d0 + tl.arange(0, BD)
+                    mask = live[:, None] & (cols < D)[None, :]
+                    u = tl.load(U_RAW + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                    tl.store(U_NEXT + rows[:, None] * D + cols[None, :], (u * rstd[:, None]).to(tl.bfloat16), mask=mask)
+
+
+    @triton.jit
+    def _sp_mhc_update_read_proj_fwd_kernel(
+        STREAMS, Y, RES, POST, PRE_NEXT, PROJ_NEXT2,
+        S_NEXT, U_RAW, U_NEXT, RSTD_U, RAW_NEXT2, RSTD_S,
+        M, EPS,
+        N: tl.constexpr, D: tl.constexpr, C: tl.constexpr,
+        DO_PRENORM: tl.constexpr,
+        BM: tl.constexpr, BD: tl.constexpr, BC: tl.constexpr,
+    ):
+        """Fully fused Single-Pass mHC (Variant 3): residual update + next input read + next-next weight projection!
+
+        Computes `S_next`, `u_next` (or pre-normed `nh_next`), `rstd(flat(S_next))`, and
+        `raw_next2 = flat(S_next) @ PROJ_NEXT2` in ONE pass without ever re-reading `S_next` from HBM!
+        """
+        pid_m = tl.program_id(0).to(tl.int64)
+        rows = pid_m * BM + tl.arange(0, BM)
+        live = rows < M
+        c_offs = tl.arange(0, BC)
+        c_mask = c_offs < C
+
+        raw_acc = tl.zeros((BM, BC), dtype=tl.float32)
+        ss_s = tl.zeros((BM,), dtype=tl.float32)
+        ss_u = tl.zeros((BM,), dtype=tl.float32)
+
+        if N == 4:
+            po0 = tl.load(POST + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            po1 = tl.load(POST + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            po2 = tl.load(POST + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            po3 = tl.load(POST + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr0 = tl.load(PRE_NEXT + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr1 = tl.load(PRE_NEXT + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr2 = tl.load(PRE_NEXT + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr3 = tl.load(PRE_NEXT + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+
+            r00 = tl.load(RES + rows * 16 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            r01 = tl.load(RES + rows * 16 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            r02 = tl.load(RES + rows * 16 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            r03 = tl.load(RES + rows * 16 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+            r10 = tl.load(RES + rows * 16 + 4, mask=live, other=0.0).to(tl.float32)[:, None]
+            r11 = tl.load(RES + rows * 16 + 5, mask=live, other=0.0).to(tl.float32)[:, None]
+            r12 = tl.load(RES + rows * 16 + 6, mask=live, other=0.0).to(tl.float32)[:, None]
+            r13 = tl.load(RES + rows * 16 + 7, mask=live, other=0.0).to(tl.float32)[:, None]
+            r20 = tl.load(RES + rows * 16 + 8, mask=live, other=0.0).to(tl.float32)[:, None]
+            r21 = tl.load(RES + rows * 16 + 9, mask=live, other=0.0).to(tl.float32)[:, None]
+            r22 = tl.load(RES + rows * 16 + 10, mask=live, other=0.0).to(tl.float32)[:, None]
+            r23 = tl.load(RES + rows * 16 + 11, mask=live, other=0.0).to(tl.float32)[:, None]
+            r30 = tl.load(RES + rows * 16 + 12, mask=live, other=0.0).to(tl.float32)[:, None]
+            r31 = tl.load(RES + rows * 16 + 13, mask=live, other=0.0).to(tl.float32)[:, None]
+            r32 = tl.load(RES + rows * 16 + 14, mask=live, other=0.0).to(tl.float32)[:, None]
+            r33 = tl.load(RES + rows * 16 + 15, mask=live, other=0.0).to(tl.float32)[:, None]
+
+            for d0 in range(0, D, BD):
+                cols = d0 + tl.arange(0, BD)
+                mask = live[:, None] & (cols < D)[None, :]
+                y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s0 = tl.load(STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s1 = tl.load(STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s2 = tl.load(STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s3 = tl.load(STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+
+                sn0 = (r00 * s0 + r01 * s1 + r02 * s2 + r03 * s3 + po0 * y).to(tl.bfloat16)
+                sn1 = (r10 * s0 + r11 * s1 + r12 * s2 + r13 * s3 + po1 * y).to(tl.bfloat16)
+                sn2 = (r20 * s0 + r21 * s1 + r22 * s2 + r23 * s3 + po2 * y).to(tl.bfloat16)
+                sn3 = (r30 * s0 + r31 * s1 + r32 * s2 + r33 * s3 + po3 * y).to(tl.bfloat16)
+
+                tl.store(S_NEXT + (rows[:, None] * 4 + 0) * D + cols[None, :], sn0, mask=mask)
+                tl.store(S_NEXT + (rows[:, None] * 4 + 1) * D + cols[None, :], sn1, mask=mask)
+                tl.store(S_NEXT + (rows[:, None] * 4 + 2) * D + cols[None, :], sn2, mask=mask)
+                tl.store(S_NEXT + (rows[:, None] * 4 + 3) * D + cols[None, :], sn3, mask=mask)
+
+                sn0f = sn0.to(tl.float32); sn1f = sn1.to(tl.float32)
+                sn2f = sn2.to(tl.float32); sn3f = sn3.to(tl.float32)
+                ss_s += tl.sum(sn0f * sn0f + sn1f * sn1f + sn2f * sn2f + sn3f * sn3f, axis=1)
+
+                # Accumulate next-next projection while sn0..sn3 are hot in registers!
+                w_mask = (cols[:, None] < D) & c_mask[None, :]
+                w0 = tl.load(PROJ_NEXT2 + (0 * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
+                raw_acc = tl.dot(sn0, w0, raw_acc, out_dtype=tl.float32)
+                w1 = tl.load(PROJ_NEXT2 + (1 * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
+                raw_acc = tl.dot(sn1, w1, raw_acc, out_dtype=tl.float32)
+                w2 = tl.load(PROJ_NEXT2 + (2 * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
+                raw_acc = tl.dot(sn2, w2, raw_acc, out_dtype=tl.float32)
+                w3 = tl.load(PROJ_NEXT2 + (3 * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
+                raw_acc = tl.dot(sn3, w3, raw_acc, out_dtype=tl.float32)
+
+                u = (pr0 * sn0f + pr1 * sn1f + pr2 * sn2f + pr3 * sn3f).to(tl.bfloat16)
+                tl.store(U_RAW + rows[:, None] * D + cols[None, :], u, mask=mask)
+                if DO_PRENORM:
+                    uf = u.to(tl.float32)
+                    ss_u += tl.sum(uf * uf, axis=1)
+        else:
+            for d0 in range(0, D, BD):
+                cols = d0 + tl.arange(0, BD)
+                mask = live[:, None] & (cols < D)[None, :]
+                y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                u_acc = tl.zeros((BM, BD), dtype=tl.float32)
+                w_mask = (cols[:, None] < D) & c_mask[None, :]
+                for i in tl.static_range(N):
+                    acc = tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None] * y
+                    for j in tl.static_range(N):
+                        rij = tl.load(RES + rows * (N * N) + i * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
+                        sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                        acc += rij * sj
+                    sni = acc.to(tl.bfloat16)
+                    tl.store(S_NEXT + (rows[:, None] * N + i) * D + cols[None, :], sni, mask=mask)
+                    snif = sni.to(tl.float32)
+                    ss_s += tl.sum(snif * snif, axis=1)
+                    wi = tl.load(PROJ_NEXT2 + (i * D + cols[:, None]) * C + c_offs[None, :], mask=w_mask, other=0.0).to(tl.bfloat16)
+                    raw_acc = tl.dot(sni, wi, raw_acc, out_dtype=tl.float32)
+                    pri = tl.load(PRE_NEXT + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
+                    u_acc += pri * snif
+                u = u_acc.to(tl.bfloat16)
+                tl.store(U_RAW + rows[:, None] * D + cols[None, :], u, mask=mask)
+                if DO_PRENORM:
+                    uf = u.to(tl.float32)
+                    ss_u += tl.sum(uf * uf, axis=1)
+
+        rstd_s = tl.rsqrt(ss_s * (1.0 / (N * D)) + EPS)
+        tl.store(RSTD_S + rows, rstd_s, mask=live)
+        tl.store(RAW_NEXT2 + rows[:, None] * C + c_offs[None, :], raw_acc, mask=live[:, None] & c_mask[None, :])
+
+        if DO_PRENORM:
+            rstd_u = tl.rsqrt(ss_u * (1.0 / D) + EPS)
+            tl.store(RSTD_U + rows, rstd_u, mask=live)
+            for d0 in range(0, D, BD):
+                cols = d0 + tl.arange(0, BD)
+                mask = live[:, None] & (cols < D)[None, :]
+                u = tl.load(U_RAW + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                tl.store(U_NEXT + rows[:, None] * D + cols[None, :], (u * rstd_u[:, None]).to(tl.bfloat16), mask=mask)
+
+
+    @triton.jit
+    def _sp_mhc_update_read_bwd_kernel(
+        STREAMS, Y, RES, POST, PRE_NEXT,
+        G_SNEXT, G_U,
+        D_STREAMS, D_Y, D_RES, D_POST, D_PRE_NEXT,
+        M, N: tl.constexpr, D: tl.constexpr,
+        ROWS: tl.constexpr, BD: tl.constexpr,
+    ):
+        """Single-pass fused backward for update+read (recomputes S_next in registers for d_pre_next)."""
+        pid_m = tl.program_id(0).to(tl.int64)
+        rows = pid_m * ROWS + tl.arange(0, ROWS)
+        live = rows < M
+
+        if N == 4:
+            po0 = tl.load(POST + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            po1 = tl.load(POST + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            po2 = tl.load(POST + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            po3 = tl.load(POST + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr0 = tl.load(PRE_NEXT + rows * 4 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr1 = tl.load(PRE_NEXT + rows * 4 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr2 = tl.load(PRE_NEXT + rows * 4 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            pr3 = tl.load(PRE_NEXT + rows * 4 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+
+            r00 = tl.load(RES + rows * 16 + 0, mask=live, other=0.0).to(tl.float32)[:, None]
+            r01 = tl.load(RES + rows * 16 + 1, mask=live, other=0.0).to(tl.float32)[:, None]
+            r02 = tl.load(RES + rows * 16 + 2, mask=live, other=0.0).to(tl.float32)[:, None]
+            r03 = tl.load(RES + rows * 16 + 3, mask=live, other=0.0).to(tl.float32)[:, None]
+            r10 = tl.load(RES + rows * 16 + 4, mask=live, other=0.0).to(tl.float32)[:, None]
+            r11 = tl.load(RES + rows * 16 + 5, mask=live, other=0.0).to(tl.float32)[:, None]
+            r12 = tl.load(RES + rows * 16 + 6, mask=live, other=0.0).to(tl.float32)[:, None]
+            r13 = tl.load(RES + rows * 16 + 7, mask=live, other=0.0).to(tl.float32)[:, None]
+            r20 = tl.load(RES + rows * 16 + 8, mask=live, other=0.0).to(tl.float32)[:, None]
+            r21 = tl.load(RES + rows * 16 + 9, mask=live, other=0.0).to(tl.float32)[:, None]
+            r22 = tl.load(RES + rows * 16 + 10, mask=live, other=0.0).to(tl.float32)[:, None]
+            r23 = tl.load(RES + rows * 16 + 11, mask=live, other=0.0).to(tl.float32)[:, None]
+            r30 = tl.load(RES + rows * 16 + 12, mask=live, other=0.0).to(tl.float32)[:, None]
+            r31 = tl.load(RES + rows * 16 + 13, mask=live, other=0.0).to(tl.float32)[:, None]
+            r32 = tl.load(RES + rows * 16 + 14, mask=live, other=0.0).to(tl.float32)[:, None]
+            r33 = tl.load(RES + rows * 16 + 15, mask=live, other=0.0).to(tl.float32)[:, None]
+
+            dpo0 = tl.zeros((ROWS,), dtype=tl.float32); dpo1 = tl.zeros((ROWS,), dtype=tl.float32)
+            dpo2 = tl.zeros((ROWS,), dtype=tl.float32); dpo3 = tl.zeros((ROWS,), dtype=tl.float32)
+            dpr0 = tl.zeros((ROWS,), dtype=tl.float32); dpr1 = tl.zeros((ROWS,), dtype=tl.float32)
+            dpr2 = tl.zeros((ROWS,), dtype=tl.float32); dpr3 = tl.zeros((ROWS,), dtype=tl.float32)
+            dr00 = tl.zeros((ROWS,), dtype=tl.float32); dr01 = tl.zeros((ROWS,), dtype=tl.float32)
+            dr02 = tl.zeros((ROWS,), dtype=tl.float32); dr03 = tl.zeros((ROWS,), dtype=tl.float32)
+            dr10 = tl.zeros((ROWS,), dtype=tl.float32); dr11 = tl.zeros((ROWS,), dtype=tl.float32)
+            dr12 = tl.zeros((ROWS,), dtype=tl.float32); dr13 = tl.zeros((ROWS,), dtype=tl.float32)
+            dr20 = tl.zeros((ROWS,), dtype=tl.float32); dr21 = tl.zeros((ROWS,), dtype=tl.float32)
+            dr22 = tl.zeros((ROWS,), dtype=tl.float32); dr23 = tl.zeros((ROWS,), dtype=tl.float32)
+            dr30 = tl.zeros((ROWS,), dtype=tl.float32); dr31 = tl.zeros((ROWS,), dtype=tl.float32)
+            dr32 = tl.zeros((ROWS,), dtype=tl.float32); dr33 = tl.zeros((ROWS,), dtype=tl.float32)
+
+            for d0 in range(0, D, BD):
+                cols = d0 + tl.arange(0, BD)
+                mask = live[:, None] & (cols < D)[None, :]
+                y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                gu = tl.load(G_U + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s0 = tl.load(STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s1 = tl.load(STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s2 = tl.load(STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                s3 = tl.load(STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+
+                sn0 = (r00 * s0 + r01 * s1 + r02 * s2 + r03 * s3 + po0 * y).to(tl.bfloat16).to(tl.float32)
+                sn1 = (r10 * s0 + r11 * s1 + r12 * s2 + r13 * s3 + po1 * y).to(tl.bfloat16).to(tl.float32)
+                sn2 = (r20 * s0 + r21 * s1 + r22 * s2 + r23 * s3 + po2 * y).to(tl.bfloat16).to(tl.float32)
+                sn3 = (r30 * s0 + r31 * s1 + r32 * s2 + r33 * s3 + po3 * y).to(tl.bfloat16).to(tl.float32)
+
+                dpr0 += tl.sum(gu * sn0, axis=1); dpr1 += tl.sum(gu * sn1, axis=1)
+                dpr2 += tl.sum(gu * sn2, axis=1); dpr3 += tl.sum(gu * sn3, axis=1)
+
+                e0 = tl.load(G_SNEXT + (rows[:, None] * 4 + 0) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pr0 * gu
+                e1 = tl.load(G_SNEXT + (rows[:, None] * 4 + 1) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pr1 * gu
+                e2 = tl.load(G_SNEXT + (rows[:, None] * 4 + 2) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pr2 * gu
+                e3 = tl.load(G_SNEXT + (rows[:, None] * 4 + 3) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pr3 * gu
+
+                dpo0 += tl.sum(e0 * y, axis=1); dpo1 += tl.sum(e1 * y, axis=1)
+                dpo2 += tl.sum(e2 * y, axis=1); dpo3 += tl.sum(e3 * y, axis=1)
+
+                dr00 += tl.sum(e0 * s0, axis=1); dr01 += tl.sum(e0 * s1, axis=1); dr02 += tl.sum(e0 * s2, axis=1); dr03 += tl.sum(e0 * s3, axis=1)
+                dr10 += tl.sum(e1 * s0, axis=1); dr11 += tl.sum(e1 * s1, axis=1); dr12 += tl.sum(e1 * s2, axis=1); dr13 += tl.sum(e1 * s3, axis=1)
+                dr20 += tl.sum(e2 * s0, axis=1); dr21 += tl.sum(e2 * s1, axis=1); dr22 += tl.sum(e2 * s2, axis=1); dr23 += tl.sum(e2 * s3, axis=1)
+                dr30 += tl.sum(e3 * s0, axis=1); dr31 += tl.sum(e3 * s1, axis=1); dr32 += tl.sum(e3 * s2, axis=1); dr33 += tl.sum(e3 * s3, axis=1)
+
+                dy = po0 * e0 + po1 * e1 + po2 * e2 + po3 * e3
+                tl.store(D_Y + rows[:, None] * D + cols[None, :], dy.to(tl.bfloat16), mask=mask)
+
+                ds0 = r00 * e0 + r10 * e1 + r20 * e2 + r30 * e3
+                ds1 = r01 * e0 + r11 * e1 + r21 * e2 + r31 * e3
+                ds2 = r02 * e0 + r12 * e1 + r22 * e2 + r32 * e3
+                ds3 = r03 * e0 + r13 * e1 + r23 * e2 + r33 * e3
+                tl.store(D_STREAMS + (rows[:, None] * 4 + 0) * D + cols[None, :], ds0.to(tl.bfloat16), mask=mask)
+                tl.store(D_STREAMS + (rows[:, None] * 4 + 1) * D + cols[None, :], ds1.to(tl.bfloat16), mask=mask)
+                tl.store(D_STREAMS + (rows[:, None] * 4 + 2) * D + cols[None, :], ds2.to(tl.bfloat16), mask=mask)
+                tl.store(D_STREAMS + (rows[:, None] * 4 + 3) * D + cols[None, :], ds3.to(tl.bfloat16), mask=mask)
+
+            tl.store(D_POST + rows * 4 + 0, dpo0, mask=live); tl.store(D_POST + rows * 4 + 1, dpo1, mask=live)
+            tl.store(D_POST + rows * 4 + 2, dpo2, mask=live); tl.store(D_POST + rows * 4 + 3, dpo3, mask=live)
+            tl.store(D_PRE_NEXT + rows * 4 + 0, dpr0, mask=live); tl.store(D_PRE_NEXT + rows * 4 + 1, dpr1, mask=live)
+            tl.store(D_PRE_NEXT + rows * 4 + 2, dpr2, mask=live); tl.store(D_PRE_NEXT + rows * 4 + 3, dpr3, mask=live)
+            tl.store(D_RES + rows * 16 + 0, dr00, mask=live); tl.store(D_RES + rows * 16 + 1, dr01, mask=live)
+            tl.store(D_RES + rows * 16 + 2, dr02, mask=live); tl.store(D_RES + rows * 16 + 3, dr03, mask=live)
+            tl.store(D_RES + rows * 16 + 4, dr10, mask=live); tl.store(D_RES + rows * 16 + 5, dr11, mask=live)
+            tl.store(D_RES + rows * 16 + 6, dr12, mask=live); tl.store(D_RES + rows * 16 + 7, dr13, mask=live)
+            tl.store(D_RES + rows * 16 + 8, dr20, mask=live); tl.store(D_RES + rows * 16 + 9, dr21, mask=live)
+            tl.store(D_RES + rows * 16 + 10, dr22, mask=live); tl.store(D_RES + rows * 16 + 11, dr23, mask=live)
+            tl.store(D_RES + rows * 16 + 12, dr30, mask=live); tl.store(D_RES + rows * 16 + 13, dr31, mask=live)
+            tl.store(D_RES + rows * 16 + 14, dr32, mask=live); tl.store(D_RES + rows * 16 + 15, dr33, mask=live)
+        else:
+            for d0 in range(0, D, BD):
+                cols = d0 + tl.arange(0, BD)
+                mask = live[:, None] & (cols < D)[None, :]
+                y = tl.load(Y + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                gu = tl.load(G_U + rows[:, None] * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                dy_acc = tl.zeros((ROWS, BD), dtype=tl.float32)
+                for i in tl.static_range(N):
+                    poi = tl.load(POST + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
+                    pri = tl.load(PRE_NEXT + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
+                    sn_acc = poi * y
+                    for j in tl.static_range(N):
+                        rij = tl.load(RES + rows * (N * N) + i * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
+                        sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                        sn_acc += rij * sj
+                    sni = sn_acc.to(tl.bfloat16).to(tl.float32)
+                    tl.atomic_add(D_PRE_NEXT + rows * N + i, tl.sum(gu * sni, axis=1), mask=live)
                     ei = tl.load(G_SNEXT + (rows[:, None] * N + i) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pri * gu
-                    dsj += rij * ei
-                tl.store(D_STREAMS + (rows[:, None] * N + j) * D + cols[None, :], dsj.to(tl.bfloat16), mask=mask)
+                    tl.atomic_add(D_POST + rows * N + i, tl.sum(ei * y, axis=1), mask=live)
+                    dy_acc += poi * ei
+                    for j in tl.static_range(N):
+                        sj = tl.load(STREAMS + (rows[:, None] * N + j) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+                        tl.atomic_add(D_RES + rows * (N * N) + i * N + j, tl.sum(ei * sj, axis=1), mask=live)
+                tl.store(D_Y + rows[:, None] * D + cols[None, :], dy_acc.to(tl.bfloat16), mask=mask)
+                for j in tl.static_range(N):
+                    dsj = tl.zeros((ROWS, BD), dtype=tl.float32)
+                    for i in tl.static_range(N):
+                        rij = tl.load(RES + rows * (N * N) + i * N + j, mask=live, other=0.0).to(tl.float32)[:, None]
+                        pri = tl.load(PRE_NEXT + rows * N + i, mask=live, other=0.0).to(tl.float32)[:, None]
+                        ei = tl.load(G_SNEXT + (rows[:, None] * N + i) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32) + pri * gu
+                        dsj += rij * ei
+                    tl.store(D_STREAMS + (rows[:, None] * N + j) * D + cols[None, :], dsj.to(tl.bfloat16), mask=mask)
 
 
 def _rms_norm_bwd_from_u(g_nh: torch.Tensor, u_raw: torch.Tensor, rstd: torch.Tensor) -> torch.Tensor:
