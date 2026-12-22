@@ -14,16 +14,16 @@ step. Speedup is PyTorch time divided by Triton time **within the same report**.
 
 | Family | `sm_90` reported · Torch → Triton | Speedup | `sm_80` measured · Torch → Triton | Speedup |
 |---|---:|---:|---:|---:|
-| mHC | 643.2 → 188.2 | **3.42×** | 1047.09 → 557.43 | **1.88×** |
-| SimpleHC | 373.7 → 163.9 | **2.28×** | 655.67 → 496.89 | **1.32×** |
-| HC | OOM → 384.0 | — | 1082.76 → 1000.36 | 1.08× |
-| AttnRes | 420.93 → 315.83 | 1.33× | 651.29 → 570.17 | 1.14× |
+| mHC | 643.2 → 188.2 | **3.42×** | 1048.42 → 558.03 | **1.88×** |
+| SimpleHC | 373.7 → 163.9 | **2.28×** | 656.48 → 493.69 | **1.33×** |
+| HC | OOM → 384.0 | — | 1083.32 → 819.63 | 1.32× |
+| AttnRes | 420.93 → 315.83 | 1.33× | 652.21 → 571.29 | 1.14× |
 | MSAR | OOM → OOM | — | OOM → OOM | — |
-| ButterflyRes | OOM → OOM | — | OOM → 964.79 | — |
+| ButterflyRes | OOM → OOM | — | OOM → 960.99 | — |
 
 The `sm_90` width sweep reports a 1.36B-parameter Dense baseline at 156.7 ms.
 The `sm_80` measurements use the revised kernels and the standalone
-`BenchmarkTransformerLM` (751,828,992 Dense parameters, 468.45 ms). The software,
+`BenchmarkTransformerLM` (751,828,992 Dense parameters, 468.51 ms). The software,
 revision and model can all affect timings. We have not retested the revised kernels
 on `sm_90`. Other GPU architectures remain unmeasured here.
 
@@ -32,13 +32,13 @@ speedup could not be calculated. See [numerical agreement](#numerical-agreement)
 the 50-step training results on each setup, including the `sm_80` mHC loss deviation.
 
 **Smaller batches on `sm_80`**. At D=1536, L=23 and T=2048, reducing the batch
-let both MSAR implementations fit. Each row has its own Dense measurement. Times are
+let both MSAR implementations fit. Dense was not measured at B=6. Times are
 milliseconds per step and the peak is PyTorch's allocated memory for the Triton run.
 
 | Batch | Dense | Method | Torch → Triton | Speedup | Triton peak |
 |---|---:|---|---:|---:|---:|
-| [B=4](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | 238.28 | MSAR (Phase II deepened) | 1049.81 → **627.54** | **1.67×** | **44.8 GiB** |
-| [B=6](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | — | MSAR (Phase II deepened) | OOM → **921.35** | — | **62.6 GiB** |
+| [B=4](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | 238.28 | MSAR (Phase II deepened) | 1049.81 → **627.54** | **1.67×** | **43.7 GiB** |
+| [B=6](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | — | MSAR (Phase II deepened) | OOM → **921.35** | — | **61.1 GiB** |
 | [B=4](benchmarks/measurements/batch4.json) | 249.15 | ButterflyRes | OOM → 513.44 | — | 40.3 GiB |
 | [B=2](benchmarks/measurements/batch2.json) | 140.01 | MSAR | 556.99 → 464.80 | 1.20× | 38.9 GiB |
 | [B=2](benchmarks/measurements/batch2.json) | 140.01 | ButterflyRes | OOM → 284.41 | — | 25.1 GiB |
@@ -62,26 +62,6 @@ The figure and table below use the `sm_80` run for all timing comparisons.
 | MSAR (`msar`) | 36.75 (+3.65) | 0.6610 | OOM | OOM | - | Optimized |
 | ButterflyRes (`butterfly_res`) | 36.76 (+3.66) | 0.6554 | OOM | **+105.12%** | 70.4 GiB | Optimized |
 
-### Real 8× sm_80 GPUs (`sm_80`) End-to-End Training Results (Phase II+)
-
-![Phase II 8× sm_80 GPUs E2E speedups and peak VRAM reduction on sm_80](assets/phase2_e2e_speedups_sm80.png)
-
-Full 8× 80 GiB sm_80 GPUs (`sm_80`) alternating timing (`10 warmup + 30 timed × 2 rounds`), endpoint checkpoint replay (`step 46,875` Dense / `step 53,686` MoE), and 200-step × 3-arm short-run parity data are archived in [`benchmarks/reports/sm80.md`](benchmarks/reports/sm80.md) (the Hopper reference report [`benchmarks/reports/sm90.md`](benchmarks/reports/sm90.md) is kept untouched):
-
-| Track | Method | `--speedups` | E2E Speedup (`sm_80`) | Peak VRAM / GPU | 200-Step Parity (`|fast−ref|` vs `|refA−refB|`) |
-|---|---|---|---:|---:|---|
-| Dense 2K (`nexttransformer.train`) | SimpleHC | `exact,simplehc_fast` | **1.630×** | 35.48 → **29.36 GiB** | `0.00011` vs `0.00628` (1M tok/step) |
-| Dense 2K (`nexttransformer.train`) | mHC | `exact` (bit-exact) | **1.582×** | 41.28 → **32.84 GiB** | `0.000e+00` (20-step bit-exact + resume) |
-| Dense 2K (`nexttransformer.train`) | mHC | `exact,mhc_fast` | **2.261×** | 41.28 → **31.71 GiB** | `0.00649–0.00960` vs `0.00311` (research) |
-| Dense 2K (`nexttransformer.train`) | HC | `exact` / `exact,hc_fast` | **1.224×** / **1.470×** | 44.47 → **32.94 GiB** | `0.000e+00` logits (`exact` @ 46,875) |
-| MoE d768 (`moe.train` FSDP2) | HC | `exact` / `hc_fast` | 1.026× / **1.118×** | 66.17 → **63.37 GiB** | `0.00015` vs `0.00011` (`exact` 100% route agree) |
-| MoE d768 (`moe.train` FSDP2) | mHC | `exact` / `mhc_fast` | **1.088×** / **1.182×** | 72.00 → **65.81 GiB** | `0.00002` vs `0.00022` |
-| MoE d768 (`moe.train` FSDP2) | SimpleHC | `simplehc` | **1.068×** | 68.67 → **66.73 GiB** | `0.00004` vs `0.00007` |
-| MoE d768 (`moe.train` FSDP2) | iHC (Hy4) | `ihc` | **1.061×** | 71.48 → **68.25 GiB** | `0.00024` vs `0.00026` |
-| MoE d768 (`moe.train` FSDP2) | MoRE | `more` (`mb=4` / `mb=8*`) | 1.092× / **1.382×*** | OOM → **65.90 GiB** (`mb=8`) | `0.00042` vs `0.00007` (`mb=4`) |
-
-> `*` On 80 GiB sm_80 GPU, PyTorch `more` OOMs at `micro_batch=8` and must drop to `micro_batch=4` (`1480.8 ms/step`); `--speedups more` fits comfortably at `micro_batch=8` (`65.90 GiB`, `1071.6 ms/step`), yielding a **1.382×** real-world E2E throughput gain. Note that MoE d768 linear warmup spans 536 updates (steps 1–200 sit inside warmup).
-
 The two axes come from **separate experiments** joined by `methodId`.
 
 - **Quality** comes from [NextTransformer's official runs](../results/runs/) at step 46,875
@@ -92,6 +72,36 @@ The two axes come from **separate experiments** joined by `methodId`.
 
 The [benchmark guide](benchmarks/README.md) explains how to refresh the
 [leaderboard](benchmarks/leaderboard.json) and reproduce the figures.
+
+### Eight-GPU training measurements on `sm_80`
+
+![Eight-GPU speedups and peak allocated memory](assets/phase2_e2e_speedups_sm80.png)
+
+The [trainer report](benchmarks/reports/sm80.md) compares 262,144 tokens per update
+in Dense 2K and MoE d768 (FSDP2). Dense mHC achieved **1.582×** with `exact` and
+**2.261×** with `exact,mhc_fast`. See the report for separate
+[checkpoint and resume comparisons](benchmarks/reports/sm80.md#3-numerical-scope).
+
+The last column compares [200-step research runs](benchmarks/measurements/wbs5_level3_fast_shortrun_sm80.json).
+It gives the absolute gaps between mean logged losses in the last 50 steps, in the
+order **fast vs A / fast vs B / A vs B**, where A and B are independent reference runs.
+Dense SimpleHC used 1,048,576 tokens per update in this comparison. Dense mHC used
+262,144. The MoE runs were still in learning-rate warmup at step 200.
+
+| Track | Method | Research selection | Speedup | Peak per GPU (ref → fast) | Mean loss gaps |
+|---|---|---|---:|---:|---|
+| Dense 2K | SimpleHC | `exact,simplehc_fast` | **1.630×** | 35.48 → 29.365 GiB | 0.006394 / 0.000109 / 0.006285 |
+| Dense 2K | mHC | `exact,mhc_fast` | **2.261×** | 41.28 → 31.71 GiB | 0.009602 / 0.006495 / 0.003107 |
+| Dense 2K | HC | `exact,hc_fast` | **1.470×** | 44.47 → 32.94 GiB | — |
+| MoE d768 | HC | `hc_fast` | **1.118×** | 66.17 → 63.37 GiB | 0.000145 / 0.000250 / 0.000105 |
+| MoE d768 | mHC | `mhc_fast` | **1.182×** | 72.00 → 65.81 GiB | 0.000024 / 0.000243 / 0.000220 |
+| MoE d768 | SimpleHC | `simplehc` | **1.068×** | 68.67 → 66.73 GiB | 0.000041 / 0.000109 / 0.000068 |
+| MoE d768 | iHC | `ihc` | **1.061×** | 71.48 → 68.25 GiB | 0.000237 / 0.000018 / 0.000255 |
+| MoE d768 | MoRE | `more` (microbatch 4) | **1.092×** | 44.87 → 41.77 GiB | 0.000419 / 0.000344 / 0.000074 |
+
+At microbatch 8, MoRE exhausted memory on the reference path. The fast path used
+65.90 GiB and took 1,071.57 ms per update. Comparing with 1,480.80 ms at microbatch 4
+on the reference path gives **1.382×** across different microbatch sizes.
 
 ## Operator coverage
 
@@ -104,15 +114,15 @@ The [benchmark guide](benchmarks/README.md) explains how to refresh the
 | Hyper-Connections (HC) | `flash_residuals.ops.hc` | Fused BF16 + Exact | Exact `NormDualProj`/`HcReadMix`/`HyperWrite` + deferred-mix `hc_read_pre_fast`/`hc_mix_write_fast` | `hc_read_ref`, `hc_write_ref` | Bit-exact (`exact`) & BF16 (`hc_fast`) |
 | Attention Residuals | `flash_residuals.ops.attnres` | Deepened Triton | `DepthWeights`, `DepthMix` (cached keys) + `multi_query_depth_attention` (recompute keys) | `depth_attention_ref`, `multi_query_depth_attention_ref` | Bit-exact (`exact`) & Recompute BF16 |
 | MSAR | `flash_residuals.ops.msar` | Deepened Triton | Causal K4/8/12 `temporal`, `completed_read_fused` (zero stacked keys), zero-FP32-copy `merge_partial_fused` | `temporal_ref`, `completed_read_ref`, `source_key`, `merge_partial` | CUDA parity |
-| ButterflyRes | `flash_residuals.ops.butterfly_res` | Deepened Triton | `read_stats`, `read_reduce`, `write_stats`, `bf_write_nextstats`, `triton_butterfly_readout` | `butterfly_so8`, `butterfly_*_ref` | CUDA parity |
+| ButterflyRes | `flash_residuals.ops.butterfly_res` | Deepened Triton | `triton_butterfly_{read_stats,read_reduce,write_stats,bf_write_nextstats,readout}` | `butterfly_so8`, `butterfly_*_ref` | CUDA parity |
 | iHC (Hy4) | `flash_residuals.ops.ihc` | Fused BF16 | `ihc_read` (1-pass RMSNorm+proj+gate), `ihc_write` | `ihc_read_ref`, `ihc_write_ref` | Fused BF16 & Reference |
 | MoRE | `flash_residuals.ops.more` | Fused BF16 | `more_group_read` (no `[B,T,N,D]` expansion), `more_group_write` | `more_group_offsets_ref`, `more_group_read_ref`, `more_group_write_ref` | Fused BF16 & Reference |
 | Gated Residual (Qwen4 GR) | `flash_residuals.ops.gated` | Fused BF16 | `gated_read` (save/recompute gate), `gated_write` (4-stream RMSNorm + low-rank read + scalar write) | `gated_read_ref`, `gated_write_ref` | Fused BF16 (save/recomp) |
-| Single-Pass mHC (DS V4.1) | `flash_residuals.ops.mhc.single_pass` | Fused BF16 | `single_pass_mhc_update_and_read`, `single_pass_mhc_all` (explicit cross-layer weights) | `single_pass_mhc_step_ref` | Fused BF16 (3-tier ablation) |
-| Multi-Query Block AttnRes | `flash_residuals.ops.attnres.multi_query` | Fused BF16 | `multi_query_depth_attention` (`Q=1..8`, `G=1..G`, raw & Inkling-2 normalized values, zero saved keys) | `multi_query_depth_attention_ref` | Fused BF16 & Reference |
-| xHC | `flash_residuals.ops.xhc` | Fused BF16 | `xhc_read` (16-stream), `xhc_sparse_mix_write` (4-stream active) + causal K4/8/12 conv | `xhc_read_ref`, `xhc_sparse_mix_write_ref` | Fused BF16 & Reference |
+| Single-Pass mHC (DS V4.1) | `flash_residuals.ops.mhc.single_pass` | Fused BF16 | `single_pass_mhc_{init,step,final}` (explicit cross-layer weights) | `mode="ref"` | Fused BF16 (3-tier ablation) |
+| Multi-Query Block AttnRes | `flash_residuals.ops.attnres.multi_query` | Fused BF16 | `multi_query_depth_attention` (`Q=1..8`, grouped queries, raw & Inkling-2 normalized values, zero saved keys) | `multi_query_depth_attention_ref` | Fused BF16 & Reference |
+| xHC | `flash_residuals.ops.xhc` | Fused BF16 | `xhc_read` (16-stream), `xhc_sparse_write` (4-stream active) + causal K4/8/12 conv | `xhc_read_ref`, `xhc_sparse_write_ref` | Fused BF16 & Reference |
 | ReZero & LayerScale | `flash_residuals.ops.scaled` | Fused BF16 | `scaled_residual_add`, `scaled_residual_add_norm` | `scaled_residual_add_ref`, `scaled_residual_add_norm_ref` | Fused BF16 & Reference |
-| Research (6 families) | `flash_residuals.ops.research` | Reference + Fused | `mhc_lite_step`, `mhar_read`, `delta_attnres` (custom on-the-fly Triton), `dual_attnres_{read,write}`, `m3former_read`, `tphc_sharded_step` | `*_ref` for all 6 families | Reference + Fused Triton |
+| Research (6 families) | `flash_residuals.ops.research` | Reference + Fused | `mhc_lite_step`, `mhar_read`, `delta_attnres` (custom on-the-fly Triton), `dual_attnres_{read,write}`, `m3former_read`, `tphc_sharded_step` | `mhc_lite_maps_ref`, `mhar_read_ref`, `delta_attnres_ref`, `dual_attnres_read_ref`, `m3former_read_ref`, PyTorch shard simulation | Reference + Fused Triton |
 
 ## Quick usage
 
@@ -254,7 +264,7 @@ mHC and SimpleHC have four streams. SimpleHC groups four consecutive sublayers w
 On the submitted `sm_90` setup, the [contributor](benchmarks/reports/sm90.md#short-training-comparison)
 reported relative loss differences **at step 50** of 1.22e-6 for mHC and 4.14e-5
 for SimpleHC. The table below uses **maxima across 50 steps** on `sm_80` with
-the [revised kernels](https://github.com/Interactive-Active-AI/NextTransformer/commit/3e0b3b5f331144e804d05daf115d91b6e8abd21e).
+the [earlier kernels](https://github.com/Interactive-Active-AI/NextTransformer/commit/3e0b3b5f331144e804d05daf115d91b6e8abd21e).
 
 The [50-step check](benchmarks/README.md#check-the-implementations) compares the
 fused BF16 paths against PyTorch on synthetic next-token prediction (D=1536, L=23, B=2,
@@ -268,11 +278,23 @@ norm error above 1%. The table shows the largest relative errors observed on `sm
 | SimpleHC | Shared weights | 0.0125% | 0.0212% | Pass |
 | mHC | Shared weights | 0.00439% | 0.00604% | Pass |
 
-**On this `sm_80` setup**, the two mHC optimizers followed different
+**Before the FP32 change**, the two mHC optimizers followed different
 trajectories. With deterministic reductions enabled, the independent mHC check reproduced
 the same loss deviation across repeated runs. At the timing revision with atomic reductions,
 separate trials fell on both sides of the loss threshold. Use the default
 `mhc.read(..., exact=True)` and `mhc.write(..., exact=True)` for exact behavior.
+
+With [FP32 projection outputs](benchmarks/measurements/wbs1_mhc_parity_ablation_sm80.json),
+the mHC diagnostic gave the following maxima. Seed 43 still exceeds the loss
+threshold. Reference runs also varied, so these measurements alone cannot attribute
+all divergence to a kernel. BF16 fast paths remain research options.
+
+| mHC update | Seed | Loss | Gradient norm |
+|---|---:|---:|---:|
+| Independent | 42 | 0.0301% | 0.1195% |
+| Independent | 43 | **0.3285%** | 0.2414% |
+| Independent | 44 | 0.0246% | 0.1268% |
+| Shared weights | 42 | 0.00635% | 0.00447% |
 
 The shared-weight diagnostic compares both implementations at each reference
 optimizer step. It isolates local numerical differences. Only the independent runs

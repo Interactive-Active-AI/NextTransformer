@@ -6,12 +6,12 @@ and Flash Residuals. Plotting uses Matplotlib. CUDA is required for timings and 
 
 ## Choose a hardware profile
 
-- [`sm_90` contributor report](reports/sm90.md` (Hopper `sm_90`, preserved untouched) and `reports/sm80.md` (Ampere 8× sm_80 GPUs `sm_80` Phase II+ report; raw JSONs in `measurements/wbs*.json`)) preserves the original width and depth
-  tables, the short training results and the [submitted leaderboard](reports/sm90.json).
-  The submitted timings apply to the original kernels.
-- [`sm_80` maintainer results](../README.md#hardware-and-training-speed) include
-  [paired timings](measurements/single.json) on the revised implementation.
-  The reproduction commands below target this standalone setup.
+- The [`sm_90` report](reports/sm90.md) preserves the contributor's original timings,
+  training comparisons and [submitted leaderboard](reports/sm90.json).
+- The [`sm_80` report](reports/sm80.md) covers the revised kernels in a
+  [single-GPU benchmark](measurements/single_phase2_sm80.json) and
+  [eight-GPU trainer runs](measurements/wbs5_level3_e2e_timing_sm80.json).
+  The reproduction commands below target the standalone model.
 
 Keep hardware profiles separate. Use each method's own PyTorch timing for speedup.
 Only compute overhead when the matching Dense baseline is available. Record the GPU
@@ -37,7 +37,8 @@ raise an error. Each plot treats an out-of-memory result as a missing timing.
 The checked-in [single point](measurements/single.json), [width sweep](measurements/hidden.json)
 and [depth sweep](measurements/depth.json) use one 80 GB-class GPU (`sm_80`) per run with
 PyTorch 2.9.1+cu128, CUDA 12.8 and Triton 3.5.1. Each file includes its own settings,
-baseline, mean latency and peak memory. The main three files use
+baseline, mean latency and peak memory. The single point is the Phase II run.
+The earlier width and depth sweeps used
 [revision f5c4c5c](https://github.com/Interactive-Active-AI/NextTransformer/commit/f5c4c5c46689078bb51881d2b996cea31b54b91d)
 with deterministic algorithms disabled. Timings vary with hardware and load.
 
@@ -77,7 +78,7 @@ python -m flash_residuals.benchmarks.verify_parity --methods mhc,simplehc --shar
 
 ```bash
 python -m flash_residuals.benchmarks.bench_e2e --batch-size 8 \
-    --methods dense,simplehc_torch,simplehc_fast,mhc_torch,mhc_fast,hc_torch,hc_fast,attnres_torch,attnres_fast,msar_torch,msar_fast,butterfly_res_torch,butterfly_res_fast \
+    --methods dense,hc_torch,hc,hc_fast,mhc_torch,mhc_fast,simplehc_torch,simplehc_fast,attnres_torch,attnres_fast,msar_torch,msar_fast,butterfly_res_torch,butterfly_res_fast,gated_torch,gated_fast,single_pass_mhc_torch,single_pass_mhc_fast,mq_attnres_torch,mq_attnres_fast \
     --out-json single.json
 python -m flash_residuals.benchmarks.plot_leaderboard --sync-benchmark single.json \
     --markdown --out leaderboard_pareto.png
