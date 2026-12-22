@@ -1,5 +1,5 @@
 {
-  "gpu": "NVIDIA A800-SXM4-80GB",
+  "gpu": "80 GiB GPU (sm_80)",
   "arch": "sm_80",
   "sublayer_chain_4layers": {
     "ref": {

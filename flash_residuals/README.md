@@ -37,7 +37,8 @@ milliseconds per step and the peak is PyTorch's allocated memory for the Triton 
 
 | Batch | Dense | Method | Torch → Triton | Speedup | Triton peak |
 |---|---:|---|---:|---:|---:|
-| [B=4](benchmarks/measurements/batch4.json) | 249.15 | MSAR | 1061.21 → 874.90 | 1.21× | 68.0 GiB |
+| [B=4](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | 238.28 | MSAR (Phase II deepened) | 1049.81 → **627.54** | **1.67×** | **44.8 GiB** |
+| [B=6](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | — | MSAR (Phase II deepened) | OOM → **921.35** | — | **62.6 GiB** |
 | [B=4](benchmarks/measurements/batch4.json) | 249.15 | ButterflyRes | OOM → 513.44 | — | 40.3 GiB |
 | [B=2](benchmarks/measurements/batch2.json) | 140.01 | MSAR | 556.99 → 464.80 | 1.20× | 38.9 GiB |
 | [B=2](benchmarks/measurements/batch2.json) | 140.01 | ButterflyRes | OOM → 284.41 | — | 25.1 GiB |
@@ -53,13 +54,33 @@ The figure and table below use the `sm_80` run for all timing comparisons.
 | Method (`methodId`) | 49B CORE-22 (↑) | 49B Val BPB (↓) | PyTorch overhead | Triton overhead | Triton peak | Implementation |
 |---|---:|---:|---:|---:|---:|---|
 | Dense (`dense_full`) | 33.10 | 0.6672 | 0.00% | 0.00% | 40.8 GiB | Baseline |
-| mHC (`mhc`) | 35.33 (+2.23) | 0.6617 | +123.52% | **+18.99%** | 49.6 GiB | Fused BF16 |
-| SimpleHC (`simplehc`) | 35.11 (+2.02) | 0.6628 | +39.97% | **+6.07%** | 43.0 GiB | Fused BF16 |
-| HC (`hc`) | 35.09 (+2.00) | 0.6644 | +131.14% | **+113.55%** | 60.4 GiB | Initial Triton |
-| iHC (Hy4) (`ihc`) | - | - | - | - | - | Reference only |
-| AttnRes (`attnres`) | 34.00 (+0.90) | 0.6630 | +39.03% | **+21.71%** | 45.3 GiB | Initial Triton |
-| MSAR (`msar`) | 36.75 (+3.65) | 0.6610 | OOM | OOM | - | Initial Triton |
-| ButterflyRes (`butterfly_res`) | 36.76 (+3.66) | 0.6554 | OOM | **+105.95%** | 70.8 GiB | Initial Triton |
+| mHC (`mhc`) | 35.33 (+2.23) | 0.6617 | +123.78% | **+19.11%** | 49.7 GiB | Fused BF16 |
+| SimpleHC (`simplehc`) | 35.11 (+2.02) | 0.6628 | +40.12% | **+5.37%** | 43.0 GiB | Fused BF16 |
+| HC (`hc`) | 35.09 (+2.00) | 0.6644 | +131.23% | **+74.94%** | 51.9 GiB | Fused BF16 |
+| iHC (Hy4) (`ihc`) | - | - | - | - | - | Pending benchmark |
+| AttnRes (`attnres`) | 34.00 (+0.90) | 0.6630 | +39.21% | **+21.94%** | 45.3 GiB | Optimized |
+| MSAR (`msar`) | 36.75 (+3.65) | 0.6610 | OOM | OOM | - | Optimized |
+| ButterflyRes (`butterfly_res`) | 36.76 (+3.66) | 0.6554 | OOM | **+105.12%** | 70.4 GiB | Optimized |
+
+### Real 8× sm_80 GPUs (`sm_80`) End-to-End Training Results (Phase II+)
+
+![Phase II 8× sm_80 GPUs E2E speedups and peak VRAM reduction on sm_80](assets/phase2_e2e_speedups_sm80.png)
+
+Full 8× 80 GiB sm_80 GPUs (`sm_80`) alternating timing (`10 warmup + 30 timed × 2 rounds`), endpoint checkpoint replay (`step 46,875` Dense / `step 53,686` MoE), and 200-step × 3-arm short-run parity data are archived in [`benchmarks/reports/sm80.md`](benchmarks/reports/sm80.md) (the Hopper reference report [`benchmarks/reports/sm90.md`](benchmarks/reports/sm90.md) is kept untouched):
+
+| Track | Method | `--speedups` | E2E Speedup (`sm_80`) | Peak VRAM / GPU | 200-Step Parity (`|fast−ref|` vs `|refA−refB|`) |
+|---|---|---|---:|---:|---|
+| Dense 2K (`nexttransformer.train`) | SimpleHC | `exact,simplehc_fast` | **1.630×** | 35.48 → **29.36 GiB** | `0.00011` vs `0.00628` (1M tok/step) |
+| Dense 2K (`nexttransformer.train`) | mHC | `exact` (bit-exact) | **1.582×** | 41.28 → **32.84 GiB** | `0.000e+00` (20-step bit-exact + resume) |
+| Dense 2K (`nexttransformer.train`) | mHC | `exact,mhc_fast` | **2.261×** | 41.28 → **31.71 GiB** | `0.00649–0.00960` vs `0.00311` (research) |
+| Dense 2K (`nexttransformer.train`) | HC | `exact` / `exact,hc_fast` | **1.224×** / **1.470×** | 44.47 → **32.94 GiB** | `0.000e+00` logits (`exact` @ 46,875) |
+| MoE d768 (`moe.train` FSDP2) | HC | `exact` / `hc_fast` | 1.026× / **1.118×** | 66.17 → **63.37 GiB** | `0.00015` vs `0.00011` (`exact` 100% route agree) |
+| MoE d768 (`moe.train` FSDP2) | mHC | `exact` / `mhc_fast` | **1.088×** / **1.182×** | 72.00 → **65.81 GiB** | `0.00002` vs `0.00022` |
+| MoE d768 (`moe.train` FSDP2) | SimpleHC | `simplehc` | **1.068×** | 68.67 → **66.73 GiB** | `0.00004` vs `0.00007` |
+| MoE d768 (`moe.train` FSDP2) | iHC (Hy4) | `ihc` | **1.061×** | 71.48 → **68.25 GiB** | `0.00024` vs `0.00026` |
+| MoE d768 (`moe.train` FSDP2) | MoRE | `more` (`mb=4` / `mb=8*`) | 1.092× / **1.382×*** | OOM → **65.90 GiB** (`mb=8`) | `0.00042` vs `0.00007` (`mb=4`) |
+
+> `*` On 80 GiB sm_80 GPU, PyTorch `more` OOMs at `micro_batch=8` and must drop to `micro_batch=4` (`1480.8 ms/step`); `--speedups more` fits comfortably at `micro_batch=8` (`65.90 GiB`, `1071.6 ms/step`), yielding a **1.382×** real-world E2E throughput gain. Note that MoE d768 linear warmup spans 536 updates (steps 1–200 sit inside warmup).
 
 The two axes come from **separate experiments** joined by `methodId`.
 
@@ -80,12 +101,18 @@ The [benchmark guide](benchmarks/README.md) explains how to refresh the
 | Base residual | `flash_residuals.ops.base` | Baseline primitive | `ResidualMix`, `AddNorm`, `MixNorm`, `AddMixNorm`, `GradSum`, `ValueResidual` | `residual_mix_ref`, `add_norm_ref`, `mix_norm_ref`, `add_mix_norm_ref`, `value_residual_ref` | Bit-exact (`exact`) |
 | Manifold HC (mHC) | `flash_residuals.ops.mhc` | Fused BF16 | `SinkhornKnopp`, `NormProj`, `MhcGatingSinkhorn`, `MhcReadMix`, `HyperWrite`, fast BF16 `mhc_read_pre_norm`, `mhc_mix_write`, `mhc_mix_write_sum` | `sinkhorn_knopp_ref`, `mhc_maps_ref`, `mhc_read_ref`, `mhc_write_ref` | Bit-exact (`exact=True`) & BF16 (`exact=False`) |
 | SimpleHC | `flash_residuals.ops.simplehc` | Fused BF16 | `simplehc_group_prepare`, `simplehc_corr_norm`, `simplehc_group_write_fused`, `simplehc_group_write_and_prepare_next`, `simplehc_group_write_sum` | `simplehc_group_gates_ref`, `simplehc_group_read_base_ref`, `simplehc_sublayer_input_ref`, `simplehc_group_write_ref` | Fused BF16 & Reference |
-| Hyper-Connections (HC) | `flash_residuals.ops.hc` | Initial Triton | `NormDualProj`, `HcReadMix`, `HyperWrite` | `hc_read_ref`, `hc_write_ref` | Bit-exact (`exact`) |
-| Attention Residuals | `flash_residuals.ops.attnres` | Initial Triton | `DepthWeights`, `DepthMix` | `depth_attention_ref` | Bit-exact (`exact`) |
-| MSAR | `flash_residuals.ops.msar` | Initial Triton | Causal K4/8/12 `temporal`, fused `completed_values` | `temporal_ref`, `completed_read_ref`, `source_key`, `merge_partial` | CUDA parity |
-| ButterflyRes | `flash_residuals.ops.butterfly_res` | Initial Triton | `read_stats`, `read_reduce`, `write_stats`, `bf_write_nextstats` | `butterfly_so8`, `butterfly_*_ref` | CUDA parity |
-| iHC (Hy4) | `flash_residuals.ops.ihc` | Reference only (Planned) | Planned (Phase II) | `ihc_read_ref`, `ihc_write_ref` | Reference |
-| MoRE | `flash_residuals.ops.more` | Reference only (Planned) | Planned (Phase II) | `more_group_offsets_ref`, `more_group_read_ref`, `more_group_write_ref` | Reference |
+| Hyper-Connections (HC) | `flash_residuals.ops.hc` | Fused BF16 + Exact | Exact `NormDualProj`/`HcReadMix`/`HyperWrite` + deferred-mix `hc_read_pre_fast`/`hc_mix_write_fast` | `hc_read_ref`, `hc_write_ref` | Bit-exact (`exact`) & BF16 (`hc_fast`) |
+| Attention Residuals | `flash_residuals.ops.attnres` | Deepened Triton | `DepthWeights`, `DepthMix` (cached keys) + `multi_query_depth_attention` (recompute keys) | `depth_attention_ref`, `multi_query_depth_attention_ref` | Bit-exact (`exact`) & Recompute BF16 |
+| MSAR | `flash_residuals.ops.msar` | Deepened Triton | Causal K4/8/12 `temporal`, `completed_read_fused` (zero stacked keys), zero-FP32-copy `merge_partial_fused` | `temporal_ref`, `completed_read_ref`, `source_key`, `merge_partial` | CUDA parity |
+| ButterflyRes | `flash_residuals.ops.butterfly_res` | Deepened Triton | `read_stats`, `read_reduce`, `write_stats`, `bf_write_nextstats`, `triton_butterfly_readout` | `butterfly_so8`, `butterfly_*_ref` | CUDA parity |
+| iHC (Hy4) | `flash_residuals.ops.ihc` | Fused BF16 | `ihc_read` (1-pass RMSNorm+proj+gate), `ihc_write` | `ihc_read_ref`, `ihc_write_ref` | Fused BF16 & Reference |
+| MoRE | `flash_residuals.ops.more` | Fused BF16 | `more_group_read` (no `[B,T,N,D]` expansion), `more_group_write` | `more_group_offsets_ref`, `more_group_read_ref`, `more_group_write_ref` | Fused BF16 & Reference |
+| Gated Residual (Qwen4 GR) | `flash_residuals.ops.gated` | Fused BF16 | `gated_read` (save/recompute gate), `gated_write` (4-stream RMSNorm + low-rank read + scalar write) | `gated_read_ref`, `gated_write_ref` | Fused BF16 (save/recomp) |
+| Single-Pass mHC (DS V4.1) | `flash_residuals.ops.mhc.single_pass` | Fused BF16 | `single_pass_mhc_update_and_read`, `single_pass_mhc_all` (explicit cross-layer weights) | `single_pass_mhc_step_ref` | Fused BF16 (3-tier ablation) |
+| Multi-Query Block AttnRes | `flash_residuals.ops.attnres.multi_query` | Fused BF16 | `multi_query_depth_attention` (`Q=1..8`, `G=1..G`, raw & Inkling-2 normalized values, zero saved keys) | `multi_query_depth_attention_ref` | Fused BF16 & Reference |
+| xHC | `flash_residuals.ops.xhc` | Fused BF16 | `xhc_read` (16-stream), `xhc_sparse_mix_write` (4-stream active) + causal K4/8/12 conv | `xhc_read_ref`, `xhc_sparse_mix_write_ref` | Fused BF16 & Reference |
+| ReZero & LayerScale | `flash_residuals.ops.scaled` | Fused BF16 | `scaled_residual_add`, `scaled_residual_add_norm` | `scaled_residual_add_ref`, `scaled_residual_add_norm_ref` | Fused BF16 & Reference |
+| Research (6 families) | `flash_residuals.ops.research` | Reference + Fused | `mhc_lite_step`, `mhar_read`, `delta_attnres` (custom on-the-fly Triton), `dual_attnres_{read,write}`, `m3former_read`, `tphc_sharded_step` | `*_ref` for all 6 families | Reference + Fused Triton |
 
 ## Quick usage
 

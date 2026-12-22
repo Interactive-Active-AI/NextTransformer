@@ -66,7 +66,7 @@ def test_contributor_report_is_separate_from_the_standalone_timings():
     measured = json.loads(DEFAULT_JSON.read_text())
     assert "sm_90" in reported["efficiencyProtocol"]["hardware"]
     assert "sm_80" in measured["efficiencyProtocol"]["hardware"]
-    for board, dense_ms in [(reported, 156.7), (measured, 468.45)]:
+    for board, dense_ms in [(reported, 156.7), (measured, 468.51)]:
         entries = {e["methodId"]: e["efficiency"] for e in board["entries"]}
         assert entries["dense_full"]["torch_ms"] == dense_ms
         for key in ("mhc", "simplehc"):

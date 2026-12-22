@@ -1,0 +1,209 @@
+{
+  "gpu": "80 GiB GPU (sm_80)",
+  "arch": "sm_80",
+  "step": 46875,
+  "val_shard": "shard_06542.parquet",
+  "tokens": 8192,
+  "checkpoints": {
+    "hc": {
+      "checkpoint": "runs/nextt-v2-residual-20261023_hc_sm80_seed42/checkpoint_00046875/model.pt",
+      "ref": {
+        "loss": 2.307306,
+        "bpb": 0.696153,
+        "gnorm": 8.893598
+      },
+      "modes": {
+        "hyper_connection": {
+          "loss": 2.307306,
+          "loss_abs_diff": 0.0,
+          "loss_rel_diff": 0.0,
+          "bpb": 0.696153,
+          "bpb_abs_diff": 0.0,
+          "logits_max_abs": 0.0,
+          "logits_mean_abs": 0.0,
+          "bit_exact_logits": true,
+          "bit_exact_grads": false,
+          "gnorm": 8.893418,
+          "gnorm_rel_diff": 2.0285869719456772e-05,
+          "median_grad_rel": 0.0019381003580704167,
+          "p95_grad_rel": 0.004361322184343944,
+          "max_grad_rel": 0.38866951966712543
+        },
+        "exact": {
+          "loss": 2.307306,
+          "loss_abs_diff": 0.0,
+          "loss_rel_diff": 0.0,
+          "bpb": 0.696153,
+          "bpb_abs_diff": 0.0,
+          "logits_max_abs": 0.0,
+          "logits_mean_abs": 0.0,
+          "bit_exact_logits": true,
+          "bit_exact_grads": false,
+          "gnorm": 8.893514,
+          "gnorm_rel_diff": 9.503760249552645e-06,
+          "median_grad_rel": 0.0035645829229820074,
+          "p95_grad_rel": 0.01048930275314809,
+          "max_grad_rel": 1.2629936359014948
+        },
+        "hc_fast": {
+          "loss": 2.305519,
+          "loss_abs_diff": 0.001786947250366211,
+          "loss_rel_diff": 0.0007744735181722797,
+          "bpb": 0.695614,
+          "bpb_abs_diff": 0.0005391524168202322,
+          "logits_max_abs": 2.8206615447998047,
+          "logits_mean_abs": 0.12659713625907898,
+          "bit_exact_logits": false,
+          "bit_exact_grads": false,
+          "gnorm": 7.769366,
+          "gnorm_rel_diff": 0.12640911292164606,
+          "median_grad_rel": 0.046975048635521634,
+          "p95_grad_rel": 0.1551798135864258,
+          "max_grad_rel": 4.409371859100879
+        }
+      }
+    },
+    "mhc": {
+      "checkpoint": "runs/nextt-v2-residual-20261023_mhc_sm80_seed42/checkpoint_00046875/model.pt",
+      "ref": {
+        "loss": 2.323873,
+        "bpb": 0.701152,
+        "gnorm": 3.741683
+      },
+      "modes": {
+        "hyper_connection": {
+          "loss": 2.323873,
+          "loss_abs_diff": 0.0,
+          "loss_rel_diff": 0.0,
+          "bpb": 0.701152,
+          "bpb_abs_diff": 0.0,
+          "logits_max_abs": 0.0,
+          "logits_mean_abs": 0.0,
+          "bit_exact_logits": true,
+          "bit_exact_grads": false,
+          "gnorm": 3.745272,
+          "gnorm_rel_diff": 0.0009592453904126782,
+          "median_grad_rel": 0.0016918798786568305,
+          "p95_grad_rel": 0.007240658268514207,
+          "max_grad_rel": 0.06147407533054961
+        },
+        "exact": {
+          "loss": 2.323873,
+          "loss_abs_diff": 0.0,
+          "loss_rel_diff": 0.0,
+          "bpb": 0.701152,
+          "bpb_abs_diff": 0.0,
+          "logits_max_abs": 0.0,
+          "logits_mean_abs": 0.0,
+          "bit_exact_logits": true,
+          "bit_exact_grads": false,
+          "gnorm": 3.741447,
+          "gnorm_rel_diff": 6.31177495173713e-05,
+          "median_grad_rel": 0.001434633974368342,
+          "p95_grad_rel": 0.0028158527773316576,
+          "max_grad_rel": 0.004187509839784076
+        },
+        "mhc_fast": {
+          "loss": 2.324452,
+          "loss_abs_diff": 0.0005793571472167969,
+          "loss_rel_diff": 0.0002493067630461306,
+          "bpb": 0.701327,
+          "bpb_abs_diff": 0.00017480191766150455,
+          "logits_max_abs": 1.3108323812484741,
+          "logits_mean_abs": 0.029464490711688995,
+          "bit_exact_logits": false,
+          "bit_exact_grads": false,
+          "gnorm": 3.756191,
+          "gnorm_rel_diff": 0.0038772568081829016,
+          "median_grad_rel": 0.035940880582544084,
+          "p95_grad_rel": 0.06450146012779015,
+          "max_grad_rel": 0.31283907392741434
+        }
+      }
+    },
+    "attnres": {
+      "checkpoint": "runs/nextt-v2-residual-20261023_attnres_sm80_seed42/checkpoint_00046875/model.pt",
+      "ref": {
+        "loss": 2.332746,
+        "bpb": 0.703829,
+        "gnorm": 4.197516
+      },
+      "modes": {
+        "depth_attention": {
+          "loss": 2.332746,
+          "loss_abs_diff": 0.0,
+          "loss_rel_diff": 0.0,
+          "bpb": 0.703829,
+          "bpb_abs_diff": 0.0,
+          "logits_max_abs": 0.0,
+          "logits_mean_abs": 0.0,
+          "bit_exact_logits": true,
+          "bit_exact_grads": false,
+          "gnorm": 4.198,
+          "gnorm_rel_diff": 0.00011532310933194188,
+          "median_grad_rel": 0.0028751965893486576,
+          "p95_grad_rel": 0.006042131506162062,
+          "max_grad_rel": 0.011356165876247541
+        },
+        "exact": {
+          "loss": 2.332746,
+          "loss_abs_diff": 0.0,
+          "loss_rel_diff": 0.0,
+          "bpb": 0.703829,
+          "bpb_abs_diff": 0.0,
+          "logits_max_abs": 0.0,
+          "logits_mean_abs": 0.0,
+          "bit_exact_logits": true,
+          "bit_exact_grads": false,
+          "gnorm": 4.197649,
+          "gnorm_rel_diff": 3.173428571398949e-05,
+          "median_grad_rel": 0.0029098330908887346,
+          "p95_grad_rel": 0.00605082852693125,
+          "max_grad_rel": 0.0076672688812009894
+        }
+      }
+    },
+    "simplehc": {
+      "checkpoint": "runs/nextt-simplehc-20261110_simplehc_sm80_seed42/checkpoint_00046875/model.pt",
+      "ref": {
+        "loss": 2.331777,
+        "bpb": 0.703537,
+        "gnorm": 6.122409
+      },
+      "modes": {
+        "simplehc_fast": {
+          "loss": 2.331791,
+          "loss_abs_diff": 1.4543533325195312e-05,
+          "loss_rel_diff": 6.237103382851503e-06,
+          "bpb": 0.703541,
+          "bpb_abs_diff": 4.388031677904358e-06,
+          "logits_max_abs": 0.9828548431396484,
+          "logits_mean_abs": 0.02583903819322586,
+          "bit_exact_logits": false,
+          "bit_exact_grads": false,
+          "gnorm": 6.082232,
+          "gnorm_rel_diff": 0.006562325370872795,
+          "median_grad_rel": 0.03330331113738782,
+          "p95_grad_rel": 0.05974016573571387,
+          "max_grad_rel": 0.19043227833905474
+        },
+        "exact,simplehc_fast": {
+          "loss": 2.331791,
+          "loss_abs_diff": 1.4543533325195312e-05,
+          "loss_rel_diff": 6.237103382851503e-06,
+          "bpb": 0.703541,
+          "bpb_abs_diff": 4.388031677904358e-06,
+          "logits_max_abs": 0.9828548431396484,
+          "logits_mean_abs": 0.02583903819322586,
+          "bit_exact_logits": false,
+          "bit_exact_grads": false,
+          "gnorm": 6.080823,
+          "gnorm_rel_diff": 0.006792487344992808,
+          "median_grad_rel": 0.03328963733605061,
+          "p95_grad_rel": 0.05974128705323916,
+          "max_grad_rel": 0.19053239299153124
+        }
+      }
+    }
+  }
+}

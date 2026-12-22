@@ -1,5 +1,5 @@
 {
-  "hardware": "NVIDIA A800-SXM4-80GB (sm_80)",
+  "hardware": "80 GiB GPU (sm_80) (sm_80)",
   "note": "Includes pure PyTorch mhc_torch ref-vs-ref chaotic saddle bifurcation proof at steps 40-50 (ref_nd1 vs ref_det: max_loss_rel=4.53e-3; ref_nd1 vs ref_nd2: 3.86e-3) plus single-variable kernel ablations and FP32 RAW_OUT fix.",
   "ref_vs_ref_bifurcation": {
     "ref_nd1_vs_ref_det_step44_rel": 0.00453,

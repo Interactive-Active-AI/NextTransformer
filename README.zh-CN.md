@@ -282,6 +282,14 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 
 现在任何 LLM（无论是否借助研究框架）就已经可以提交架构参赛：它在相同的协议下训练、在同一个排行榜上排名，并披露它是如何被发现的。见[竞技场](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/arena/overview/)。
 
+## Flash Residuals
+
+[`flash_residuals/`](flash_residuals/README.md) 是 NextTransformer 内置的零反向依赖 Triton 融合残差算子与参考实现库，覆盖 16+ 类现代残差连接（`mHC`、`SimpleHC`、`HC`、`AttnRes`、`MSAR`、`ButterflyRes`、`iHC`、`MoRE`、`Gated Residual`、`Single-Pass mHC`、`Multi-Query Block AttnRes`、`xHC`、`ReZero`、`LayerScale` 及 6 个前沿研究型算子）。
+
+- **“配置选算法、`--speedups` 选实现”**：已发布方法源码与算力指纹零改动；`exact` 逐位一致且允许用于 `--formal`，BF16 融合 `fast` 模式按需用于研究训练。
+- **8× sm_80 GPUs（`sm_80`）真实模型端到端实测**：Dense 2K `mHC` **1.58×**（`exact`）/ **2.26×**（`mhc_fast`）、`SimpleHC` **1.63×**、`HC` **1.47×**（`hc_fast`）；MoE d768 `mHC` **1.18×**、`HC` **1.12×**、`SimpleHC` **1.07×**、`iHC` **1.06×**、`MoRE` **1.38×**（在 PyTorch `micro_batch=8` OOM 的场景下成功解锁 batch-8 训练）。
+- 详见 [Flash Residuals 说明文档](flash_residuals/README.md)、[`sm_80` 基准报告](flash_residuals/benchmarks/reports/sm80.md) 与 [Flash Residuals 使用指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/flash-residuals/)。
+
 ## 基于 NextTransformer 的项目
 
 扩展 NextTransformer 的社区项目。

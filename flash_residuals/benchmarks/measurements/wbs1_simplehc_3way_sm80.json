@@ -1,5 +1,5 @@
 {
-  "hardware": "NVIDIA A800-SXM4-80GB (sm_80)",
+  "hardware": "80 GiB GPU (sm_80) (sm_80)",
   "microbench_3groups_k4_d1536_b4_t2048": {
     "bff587a": {
       "median_ms": 6.112460708618164,
@@ -63,7 +63,7 @@
       "meta": {
         "torch": "2.9.1+cu128",
         "cuda": "12.8",
-        "device": "NVIDIA A800-SXM4-80GB",
+        "device": "80 GiB GPU (sm_80)",
         "capability": "sm_80",
         "device_memory_bytes": 85167243264,
         "model": "BenchmarkTransformerLM",
@@ -243,7 +243,7 @@
       "meta": {
         "torch": "2.9.1+cu128",
         "cuda": "12.8",
-        "device": "NVIDIA A800-SXM4-80GB",
+        "device": "80 GiB GPU (sm_80)",
         "capability": "sm_80",
         "device_memory_bytes": 85167243264,
         "model": "BenchmarkTransformerLM",
@@ -423,7 +423,7 @@
       "meta": {
         "torch": "2.9.1+cu128",
         "cuda": "12.8",
-        "device": "NVIDIA A800-SXM4-80GB",
+        "device": "80 GiB GPU (sm_80)",
         "capability": "sm_80",
         "device_memory_bytes": 85167243264,
         "model": "BenchmarkTransformerLM",
@@ -605,7 +605,7 @@
       "meta": {
         "torch": "2.9.1+cu128",
         "cuda": "12.8",
-        "device": "NVIDIA A800-SXM4-80GB",
+        "device": "80 GiB GPU (sm_80)",
         "capability": "sm_80",
         "device_memory_bytes": 85167243264,
         "model": "BenchmarkTransformerLM",
@@ -759,7 +759,7 @@
       "meta": {
         "torch": "2.9.1+cu128",
         "cuda": "12.8",
-        "device": "NVIDIA A800-SXM4-80GB",
+        "device": "80 GiB GPU (sm_80)",
         "capability": "sm_80",
         "device_memory_bytes": 85167243264,
         "model": "BenchmarkTransformerLM",
@@ -913,7 +913,7 @@
       "meta": {
         "torch": "2.9.1+cu128",
         "cuda": "12.8",
-        "device": "NVIDIA A800-SXM4-80GB",
+        "device": "80 GiB GPU (sm_80)",
         "capability": "sm_80",
         "device_memory_bytes": 85167243264,
         "model": "BenchmarkTransformerLM",

@@ -6,7 +6,7 @@ and Flash Residuals. Plotting uses Matplotlib. CUDA is required for timings and 
 
 ## Choose a hardware profile
 
-- [`sm_90` contributor report](reports/sm90.md) preserves the original width and depth
+- [`sm_90` contributor report](reports/sm90.md` (Hopper `sm_90`, preserved untouched) and `reports/sm80.md` (Ampere 8× sm_80 GPUs `sm_80` Phase II+ report; raw JSONs in `measurements/wbs*.json`)) preserves the original width and depth
   tables, the short training results and the [submitted leaderboard](reports/sm90.json).
   The submitted timings apply to the original kernels.
 - [`sm_80` maintainer results](../README.md#hardware-and-training-speed) include

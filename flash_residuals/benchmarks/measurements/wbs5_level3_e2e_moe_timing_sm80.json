@@ -1,0 +1,161 @@
+{
+  "gpu": "80 GiB GPU (sm_80)",
+  "arch": "sm_80",
+  "world_size": 8,
+  "track": "d768-240tpp",
+  "rows_per_update": 64,
+  "tokens_per_step": 262144,
+  "protocol": "10 warmup + 30 timed x 2 alternating rounds",
+  "methods": {
+    "hc": {
+      "micro_batch": 8,
+      "ref": {
+        "mean_ms_per_step": 1138.16,
+        "mean_tok_per_s": 230322.0,
+        "peak_gib": 66.17,
+        "unique_saved_gib": 39.51,
+        "speedup_vs_ref": 1.0
+      },
+      "exact": {
+        "mean_ms_per_step": 1109.9,
+        "mean_tok_per_s": 236186.6,
+        "peak_gib": 63.31,
+        "unique_saved_gib": 36.47,
+        "speedup_vs_ref": 1.0255
+      },
+      "hc_fast": {
+        "mean_ms_per_step": 1018.5,
+        "mean_tok_per_s": 257383.5,
+        "peak_gib": 63.37,
+        "unique_saved_gib": 36.52,
+        "speedup_vs_ref": 1.1175
+      }
+    },
+    "mhc": {
+      "micro_batch": 8,
+      "ref": {
+        "mean_ms_per_step": 1100.39,
+        "mean_tok_per_s": 238228.8,
+        "peak_gib": 72.0,
+        "unique_saved_gib": 42.87,
+        "speedup_vs_ref": 1.0
+      },
+      "exact": {
+        "mean_ms_per_step": 1011.51,
+        "mean_tok_per_s": 259159.8,
+        "peak_gib": 65.87,
+        "unique_saved_gib": 36.72,
+        "speedup_vs_ref": 1.0879
+      },
+      "mhc_fast": {
+        "mean_ms_per_step": 930.91,
+        "mean_tok_per_s": 281599.6,
+        "peak_gib": 65.81,
+        "unique_saved_gib": 36.52,
+        "speedup_vs_ref": 1.1821
+      }
+    },
+    "simplehc": {
+      "micro_batch": 8,
+      "ref": {
+        "mean_ms_per_step": 984.64,
+        "mean_tok_per_s": 266232.6,
+        "peak_gib": 68.67,
+        "unique_saved_gib": 36.76,
+        "speedup_vs_ref": 1.0
+      },
+      "simplehc": {
+        "mean_ms_per_step": 921.68,
+        "mean_tok_per_s": 284417.4,
+        "peak_gib": 66.73,
+        "unique_saved_gib": 34.92,
+        "speedup_vs_ref": 1.0683
+      }
+    },
+    "ihc": {
+      "micro_batch": 8,
+      "ref": {
+        "mean_ms_per_step": 1005.07,
+        "mean_tok_per_s": 260822.0,
+        "peak_gib": 71.48,
+        "unique_saved_gib": 39.75,
+        "speedup_vs_ref": 1.0
+      },
+      "ihc": {
+        "mean_ms_per_step": 947.14,
+        "mean_tok_per_s": 276773.9,
+        "peak_gib": 68.25,
+        "unique_saved_gib": 36.57,
+        "speedup_vs_ref": 1.0612
+      }
+    },
+    "more_mb8": {
+      "ref": {
+        "oom": true,
+        "note": "OOM on 80GB sm_80 (64.8 GiB allocated + 12.25 GiB requested)"
+      },
+      "more": {
+        "ms_per_step": 1071.57,
+        "tok_per_s": 244635.5,
+        "peak_gib": 65.904,
+        "unique_saved_gib": 39.1,
+        "counts_per_step": {
+          "more": 33
+        }
+      }
+    },
+    "more_mb4": {
+      "micro_batch": 4,
+      "ref": {
+        "rounds": [
+          {
+            "ms_per_step": 1479.59,
+            "tok_per_s": 177173.7,
+            "peak_gib": 44.867,
+            "unique_saved_gib": 29.12,
+            "counts_per_step": {}
+          },
+          {
+            "ms_per_step": 1482.01,
+            "tok_per_s": 176884.0,
+            "peak_gib": 44.865,
+            "unique_saved_gib": 29.162,
+            "counts_per_step": {}
+          }
+        ],
+        "mean_ms_per_step": 1480.8,
+        "mean_tok_per_s": 177028.9,
+        "peak_gib": 44.867,
+        "unique_saved_gib": 29.141,
+        "speedup_vs_ref": 1.0
+      },
+      "more": {
+        "rounds": [
+          {
+            "ms_per_step": 1354.34,
+            "tok_per_s": 193558.4,
+            "peak_gib": 41.769,
+            "unique_saved_gib": 26.193,
+            "counts_per_step": {
+              "more": 66
+            }
+          },
+          {
+            "ms_per_step": 1357.2,
+            "tok_per_s": 193150.9,
+            "peak_gib": 41.769,
+            "unique_saved_gib": 26.191,
+            "counts_per_step": {
+              "more": 66
+            }
+          }
+        ],
+        "mean_ms_per_step": 1355.77,
+        "mean_tok_per_s": 193354.6,
+        "peak_gib": 41.769,
+        "unique_saved_gib": 26.192,
+        "speedup_vs_ref": 1.0922
+      }
+    }
+  }
+}
