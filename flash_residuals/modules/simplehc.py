@@ -130,9 +130,8 @@ def apply_simplehc_groups_linear(
 ) -> torch.Tensor:
     """Controlled linear-chain fast path for standard Transformer stacks.
 
-    Fuses deferred `d_out` accumulation directly into `CorrNorm` backward (matching
-    zero-overhead single-pass traffic) while preserving full detached-sublayer safety
-    and raising an explicit RuntimeError if an external gradient branch (such as an
-    auxiliary loss on an intermediate sublayer output) is attached.
+    This path may fuse deferred output gradients into correction backward.
+    Use `apply_simplehc_groups_prenormed` for graphs with auxiliary losses
+    or shared outputs. Detected conflicting branches raise RuntimeError.
     """
     return apply_simplehc_groups_prenormed(groups, x, sublayers, fused=fused, linear=True)

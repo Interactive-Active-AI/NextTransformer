@@ -51,13 +51,33 @@ def test_dense_speedups_fast_residuals_selection_and_formal_gate():
     assert dense_speedups.formal("exact") is True
     assert dense_speedups.selection("all") == set(dense_speedups.ALL)
     assert not dense_speedups.selection("all").intersection(dense_speedups.FAST_RESIDUALS)
-    from nexttransformer.models import plugins
-    name = "simplehc.SimpleHC._ordinary_hidden"
-    assert dense_speedups.source_hash(plugins.load("simplehc").model._ordinary_hidden) == dense_speedups.REVIEWED[name]
+    sources = dense_speedups.reviewed_functions(dense_speedups.FAST_RESIDUALS)
+    assert set(sources) == set(dense_speedups.REVIEWED)
+    for spec in ("exact", "all"):
+        shared = dense_speedups.reviewed_functions(dense_speedups.selection(spec))
+        assert "lm.ReferenceLM._residual_hidden" not in shared
+        assert "lm.ReferenceLM._attention_branch" not in shared
+        assert not any(name.startswith("simplehc.") for name in shared)
     for bad in ("simplehc_fast", "mhc_fast", "hc_fast", "fast_residuals", "exact,simplehc_fast"):
         assert dense_speedups.formal(bad) is False
     with pytest.raises(ValueError):
         dense_speedups.selection("nonexistent_dense_patch")
+
+
+@pytest.mark.parametrize("spec,name", [
+    ("hc_fast", "lm.ReferenceLM._residual_hidden"),
+    ("mhc_fast", "lm.ReferenceLM._attention_branch"),
+    ("simplehc_fast", "simplehc.SimpleHC._sublayer"),
+    ("simplehc_fast", "simplehc.GroupGates.forward"),
+])
+def test_stale_fast_source_refuses_install_before_patching(monkeypatch, spec, name):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch, "__version__", "2.9.1")
+    monkeypatch.setitem(dense_speedups.REVIEWED, name, "stale")
+    with pytest.raises(RuntimeError, match="patched sources changed") as error:
+        dense_speedups.install(spec)
+    assert name in str(error.value)
+    assert not dense_speedups.active(spec)
 
 
 def test_experimental_plugins_are_track_specific():

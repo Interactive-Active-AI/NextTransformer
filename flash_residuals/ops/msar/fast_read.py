@@ -1,4 +1,4 @@
-"""Memory-saving fused MSAR depth read & partial merge eliminating FP32 key stacking (fixes B=8 OOM)."""
+"""MSAR depth read and partial merge without stacking FP32 keys."""
 
 from __future__ import annotations
 
