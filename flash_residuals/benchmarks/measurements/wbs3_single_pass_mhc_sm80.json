@@ -1,0 +1,88 @@
+{
+  "gpu": "80 GiB GPU (sm_80)",
+  "arch": "sm_80",
+  "sublayer_chain_4layers": {
+    "ref": {
+      "median_ms": 32.9687,
+      "mean_ms": 32.9714,
+      "min_ms": 32.9452,
+      "peak_mib": 1715.5,
+      "saved_mib": 1166.38,
+      "s_next_hbm_mib_per_boundary_fwd": 480.0
+    },
+    "fuse_update_read": {
+      "median_ms": 11.6347,
+      "mean_ms": 11.7792,
+      "min_ms": 11.6183,
+      "peak_mib": 1257.98,
+      "saved_mib": 584.81,
+      "s_next_hbm_mib_per_boundary_fwd": 192.0
+    },
+    "fuse_all": {
+      "median_ms": 12.4938,
+      "mean_ms": 12.3292,
+      "min_ms": 11.775,
+      "peak_mib": 1327.67,
+      "saved_mib": 584.81,
+      "s_next_hbm_mib_per_boundary_fwd": 96.0
+    },
+    "std_mhc_fast": {
+      "median_ms": 5.7457,
+      "mean_ms": 5.7457,
+      "min_ms": 5.7283,
+      "peak_mib": 1158.98,
+      "saved_mib": 584.5
+    }
+  },
+  "e2e_models": {
+    "nextt_dense2k_sp_mhc_ref": {
+      "median_ms": 398.0995,
+      "mean_ms": 397.9473,
+      "min_ms": 394.8124,
+      "peak_mib": 21346.21,
+      "saved_gib": 15.546
+    },
+    "nextt_dense2k_sp_mhc_fuse_update_read": {
+      "median_ms": 211.0331,
+      "mean_ms": 210.9836,
+      "min_ms": 210.5815,
+      "peak_mib": 25660.66,
+      "saved_gib": 12.296
+    },
+    "nextt_dense2k_sp_mhc_fuse_all": {
+      "median_ms": 213.8573,
+      "mean_ms": 213.9096,
+      "min_ms": 213.161,
+      "peak_mib": 25660.66,
+      "saved_gib": 12.296
+    },
+    "bench_lm_dense": {
+      "median_ms": 127.7164,
+      "mean_ms": 127.8628,
+      "min_ms": 127.6477,
+      "peak_mib": 20278.77,
+      "saved_gib": 8.038
+    },
+    "bench_lm_mhc_fast": {
+      "median_ms": 157.5199,
+      "mean_ms": 157.6326,
+      "min_ms": 157.3202,
+      "peak_mib": 22547.91,
+      "saved_gib": 10.254
+    },
+    "bench_lm_single_pass_mhc_torch": {
+      "median_ms": 354.089,
+      "mean_ms": 354.4723,
+      "min_ms": 352.3645,
+      "peak_mib": 26479.47,
+      "saved_gib": 14.054
+    },
+    "bench_lm_single_pass_mhc_fast": {
+      "median_ms": 178.602,
+      "mean_ms": 178.7234,
+      "min_ms": 178.4515,
+      "peak_mib": 28880.9,
+      "saved_gib": 10.805
+    }
+  }
+}

@@ -234,6 +234,7 @@ def main(argv=None):
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--micro-batch", type=int, default=8)
     p.add_argument("--offload-activations", action="store_true", help="hold large saved activations in host memory")
+    p.add_argument("--speedups", default=None, help="opt-in Flash Residuals speedups (exact, fast, or comma list; --formal permits only exact)")
     p.add_argument("--formal", action="store_true")
     p.add_argument("--resume", type=Path, help="a checkpoint_<step> directory of this run")
     p.add_argument("--smoke-steps", type=int, help="research: stop after this many updates")
@@ -252,6 +253,14 @@ def main(argv=None):
     if args.debug:
         config = config.debug()
     track = get_track(config.track)
+    from moe import speedups as moe_speedups
+    if args.speedups:
+        try:
+            moe_speedups.selection(args.speedups)
+        except ValueError as exc:
+            p.error(str(exc))
+        if args.formal and not moe_speedups.formal(args.speedups):
+            p.error("formal MoE runs permit only exact speedups (--speedups exact / hc / mhc)")
     if args.formal and (args.debug or args.max_per_task > 0 or args.long_limit or args.no_eval):
         p.error("formal runs use the full model, schedule and evaluation")
 
@@ -261,6 +270,10 @@ def main(argv=None):
     record = formal_checks(config, calibration, manifest_digest, args, world, track) if args.formal else None
     flops_per_token = record["flops_per_token"] if record else compute.analytic(config)["total"]
 
+    if args.speedups and device.type == "cuda":
+        moe_speedups.install(args.speedups)
+    else:
+        moe_speedups.uninstall()
     model = build_model(config, device)
     dynamic_cost = hasattr(model, "cumulative_flops")
     if dynamic_cost and not record:
@@ -285,7 +298,7 @@ def main(argv=None):
         protocol=PROTOCOL.version, protocol_hash=PROTOCOL.fingerprint, track=track.name, track_hash=track.fingerprint,
         method=config.method, model=config.serialized(), model_hash=config.fingerprint, calibration=calibration,
         formal=args.formal, data_manifest_sha256=manifest_digest, world_size=world, micro_batch=args.micro_batch,
-        accumulation=accumulation, offload_activations=args.offload_activations,
+        accumulation=accumulation, offload_activations=args.offload_activations, speedups=args.speedups,
         torch=torch.__version__, commit=git_commit(), resumed_from=start or None,
         flops_per_token=flops_per_token, parameters=build_model(config, "meta").parameter_counts()))
     if start == 0:

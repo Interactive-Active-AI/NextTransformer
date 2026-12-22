@@ -1,0 +1,27 @@
+{
+  "name": "dense_single_pass_mhc",
+  "family": "residual",
+  "title": "DeepSeek V4.1 Single-Pass mHC (experimental)",
+  "paper": {
+    "title": "DeepSeek V4.1 Single-Pass mHC",
+    "url": ""
+  },
+  "options": {
+    "streams": 4,
+    "gate_init": 0.01,
+    "sinkhorn_iterations": 20,
+    "mode": "fuse_all"
+  },
+  "debug_options": {
+    "streams": 4,
+    "gate_init": 0.01,
+    "sinkhorn_iterations": 20,
+    "mode": "fuse_all"
+  },
+  "shell": {
+    "layers": 23,
+    "mlp_width": 6144,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}

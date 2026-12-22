@@ -1,6 +1,7 @@
 """Functional residual operators across all supported families."""
 
-from .attnres import depth_attention, depth_attention_ref
+from . import research
+from .attnres import depth_attention, depth_attention_ref, multi_query_depth_attention, multi_query_depth_attention_ref
 from .base import (
     add_mix_norm,
     add_mix_norm_ref,
@@ -22,6 +23,7 @@ from .butterfly_res import (
     can_use_butterfly_triton,
 )
 from .common import rms_norm, rms_norm_ref
+from .gated import gated_read, gated_read_ref, gated_write, gated_write_ref
 from .hc import hc_read, hc_read_ref, hc_write, hc_write_ref
 from .ihc import ihc_read, ihc_write
 from .mhc import (
@@ -35,6 +37,9 @@ from .mhc import (
     mhc_read_ref,
     mhc_write,
     mhc_write_ref,
+    single_pass_mhc_final,
+    single_pass_mhc_init,
+    single_pass_mhc_step,
     sinkhorn_knopp,
     sinkhorn_knopp_ref,
 )
@@ -49,6 +54,8 @@ from .msar import (
     temporal,
     temporal_ref,
 )
+from .scaled import scaled_residual_add, scaled_residual_add_norm, scaled_residual_add_norm_ref, scaled_residual_add_ref
+from .xhc import xhc_read, xhc_read_ref, xhc_sparse_write, xhc_sparse_write_ref
 from .simplehc import (
     simplehc_corr_norm,
     simplehc_group_gates,
@@ -79,6 +86,12 @@ __all__ = [
     "completed_values_ref",
     "depth_attention",
     "depth_attention_ref",
+    "gated_read",
+    "gated_read_ref",
+    "gated_write",
+    "gated_write_ref",
+    "multi_query_depth_attention",
+    "multi_query_depth_attention_ref",
     "hc_read",
     "hc_read_ref",
     "hc_write",
@@ -101,6 +114,7 @@ __all__ = [
     "more_group_offsets",
     "more_group_read",
     "more_group_write",
+    "research",
     "residual_mix",
     "residual_mix_ref",
     "rms_norm",
@@ -115,11 +129,22 @@ __all__ = [
     "simplehc_group_write_and_prepare_next",
     "simplehc_group_write_sum",
     "simplehc_sublayer_input",
+    "single_pass_mhc_final",
+    "single_pass_mhc_init",
+    "single_pass_mhc_step",
     "sinkhorn_knopp",
     "sinkhorn_knopp_ref",
     "source_key",
     "temporal",
     "temporal_ref",
     "value_residual",
+    "scaled_residual_add",
+    "scaled_residual_add_norm",
+    "scaled_residual_add_norm_ref",
+    "scaled_residual_add_ref",
     "value_residual_ref",
+    "xhc_read",
+    "xhc_read_ref",
+    "xhc_sparse_write",
+    "xhc_sparse_write_ref",
 ]

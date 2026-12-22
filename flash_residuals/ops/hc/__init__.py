@@ -8,6 +8,13 @@ from flash_residuals.utils.precision import HAS_TRITON
 from .naive import hc_read_ref, hc_write_ref
 
 if HAS_TRITON:
+    from .fast import (
+        can_use_hc_fast_triton,
+        hc_mix_write_fast,
+        hc_mix_write_sum_fast,
+        hc_read_pre_fast,
+        hc_read_pre_norm_fast,
+    )
     from .fused import (
         HcReadMix,
         HyperWrite,
@@ -30,6 +37,10 @@ else:
 
     def can_use_hc_write_triton(*args, **kwargs) -> bool:
         return False
+
+    def can_use_hc_fast_triton(*args, **kwargs) -> bool:
+        return False
+    hc_read_pre_fast = hc_read_pre_norm_fast = hc_mix_write_fast = hc_mix_write_sum_fast = None
 
 
 def hc_read(
@@ -73,6 +84,11 @@ def hc_write(
 
 
 __all__ = [
+    "can_use_hc_fast_triton",
+    "hc_mix_write_fast",
+    "hc_mix_write_sum_fast",
+    "hc_read_pre_fast",
+    "hc_read_pre_norm_fast",
     "HcReadMix",
     "HyperWrite",
     "NormDualProj",

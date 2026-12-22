@@ -3,6 +3,9 @@
 from . import modules, ops, utils
 from .modules import (
     AttentionResidualRead,
+    GatedResidual,
+    MultiQueryAttentionResidualRead,
+    SinglePassMHC,
     ButterflyReadout,
     ButterflySublayer,
     DepthRead,
@@ -10,7 +13,16 @@ from .modules import (
     IdentityHyperConnection,
     ManifoldHyperConnection,
     MultiChannelResidualMapping,
+    LayerScale,
+    DeltaAttentionResidual,
+    DualAttentionResidual,
+    M3FormerResidual,
+    MHCLite,
+    MultiHeadAttentionResidual,
+    ReZero,
+    TensorParallelHyperConnection,
     SimpleHCGroupGates,
+    XHyperConnection,
     TemporalAugmentation,
 )
 
@@ -18,6 +30,9 @@ __version__ = "0.1.0"
 
 __all__ = [
     "AttentionResidualRead",
+    "GatedResidual",
+    "MultiQueryAttentionResidualRead",
+    "SinglePassMHC",
     "ButterflyReadout",
     "ButterflySublayer",
     "DepthRead",
@@ -25,7 +40,16 @@ __all__ = [
     "IdentityHyperConnection",
     "ManifoldHyperConnection",
     "MultiChannelResidualMapping",
+    "LayerScale",
+    "DeltaAttentionResidual",
+    "DualAttentionResidual",
+    "M3FormerResidual",
+    "MHCLite",
+    "MultiHeadAttentionResidual",
+    "ReZero",
+    "TensorParallelHyperConnection",
     "SimpleHCGroupGates",
+    "XHyperConnection",
     "TemporalAugmentation",
     "__version__",
     "modules",

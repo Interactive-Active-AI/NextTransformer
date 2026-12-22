@@ -66,12 +66,13 @@ class SimpleHCGroupGates(nn.Module):
         *,
         sum_streams: bool = False,
         fused: bool | None = None,
+        linear: bool = False,
     ) -> torch.Tensor:
         """Run `size` pre-normed callables `fn(rms_norm(h)) -> out` using the fused SimpleHC pipeline."""
         if len(sublayers) != self.size:
             raise ValueError("expected one callable per SimpleHC sublayer")
         nh0, state = simplehc_group_prepare(
-            streams, self.projection, self.alpha, self.bias, self.size, fused=fused
+            streams, self.projection, self.alpha, self.bias, self.size, fused=fused, linear=linear
         )
         outputs: list[torch.Tensor] = [sublayers[0](nh0)]
         for index in range(1, self.size):
@@ -88,6 +89,7 @@ def apply_simplehc_groups_prenormed(
     sublayers,
     *,
     fused: bool | None = None,
+    linear: bool = False,
 ) -> torch.Tensor:
     """Run all SimpleHC groups end-to-end with cross-group boundary fusion and final stream sum.
 
@@ -101,7 +103,7 @@ def apply_simplehc_groups_prenormed(
     if len(sublayers) != sum(group.size for group in groups):
         raise ValueError("expected one callable per SimpleHC sublayer")
     nh0, state = simplehc_group_prepare(
-        x, groups[0].projection, groups[0].alpha, groups[0].bias, groups[0].size, fused=fused
+        x, groups[0].projection, groups[0].alpha, groups[0].bias, groups[0].size, fused=fused, linear=linear
     )
     k = 0
     for gi, gates in enumerate(groups):
@@ -114,6 +116,22 @@ def apply_simplehc_groups_prenormed(
         if gi + 1 < n_groups:
             nxt = groups[gi + 1]
             nh0, state = simplehc_group_write_and_prepare_next(
-                state, outputs, nxt.projection, nxt.alpha, nxt.bias, nxt.size, fused=fused
+                state, outputs, nxt.projection, nxt.alpha, nxt.bias, nxt.size, fused=fused, linear=linear
             )
     return simplehc_group_write_sum(state, outputs)
+
+
+def apply_simplehc_groups_linear(
+    groups,
+    x: torch.Tensor,
+    sublayers,
+    *,
+    fused: bool | None = None,
+) -> torch.Tensor:
+    """Controlled linear-chain fast path for standard Transformer stacks.
+
+    This path may fuse deferred output gradients into correction backward.
+    Use `apply_simplehc_groups_prenormed` for graphs with auxiliary losses
+    or shared outputs. Detected conflicting branches raise RuntimeError.
+    """
+    return apply_simplehc_groups_prenormed(groups, x, sublayers, fused=fused, linear=True)

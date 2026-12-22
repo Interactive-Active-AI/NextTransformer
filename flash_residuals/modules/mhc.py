@@ -166,3 +166,62 @@ class ManifoldHyperConnection(nn.Module):
     ) -> torch.Tensor:
         use_fused = self.fused if fused is None else fused
         return mhc_mix_write_sum(state, output, weights, fused=use_fused)
+
+
+class SinglePassMHC(nn.Module):
+    """DeepSeek V4.1 Single-Pass mHC predictor bank with explicit cross-layer weight passing."""
+
+    def __init__(
+        self,
+        width: int,
+        num_sublayers: int,
+        streams: int = 4,
+        gate_init: float = 0.01,
+        iterations: int = 20,
+        *,
+        pre_norm: bool = False,
+        mode: str = "fuse_all",
+    ):
+        super().__init__()
+        self.width = width
+        self.num_sublayers = num_sublayers
+        self.streams = streams
+        self.iterations = iterations
+        self.pre_norm = pre_norm
+        self.mode = mode
+        self.predictors = nn.ModuleList(
+            ManifoldHyperConnection(width, streams=streams, index=k, gate_init=gate_init, iterations=iterations)
+            for k in range(num_sublayers)
+        )
+
+    def init_sublayer(self, streams_0: torch.Tensor, *, mode: str | None = None):
+        from flash_residuals.ops.mhc import single_pass_mhc_init
+        m = self.mode if mode is None else mode
+        p0 = self.predictors[0]
+        p1 = self.predictors[1] if self.num_sublayers > 1 else None
+        return single_pass_mhc_init(
+            streams_0, p0.projection, p0.bias, p0.gates, self.iterations,
+            proj_1=None if p1 is None else p1.projection,
+            bias_1=None if p1 is None else p1.bias,
+            gates_1=None if p1 is None else p1.gates,
+            pre_norm=self.pre_norm,
+            mode=m,
+        )
+
+    def step_sublayer(self, k: int, streams: torch.Tensor, output: torch.Tensor, weights_curr, weights_next, *, mode: str | None = None):
+        from flash_residuals.ops.mhc import single_pass_mhc_step
+        m = self.mode if mode is None else mode
+        p2 = self.predictors[k + 2] if (k + 2) < self.num_sublayers else None
+        return single_pass_mhc_step(
+            streams, output, weights_curr, weights_next,
+            proj_next2=None if p2 is None else p2.projection,
+            bias_next2=None if p2 is None else p2.bias,
+            gates_next2=None if p2 is None else p2.gates,
+            iterations=self.iterations,
+            pre_norm=self.pre_norm,
+            mode=m,
+        )
+
+    def final_readout(self, streams: torch.Tensor, output: torch.Tensor, weights_last, *, mode: str | None = None) -> torch.Tensor:
+        from flash_residuals.ops.mhc import single_pass_mhc_final
+        return single_pass_mhc_final(streams, output, weights_last, mode=self.mode if mode is None else mode)

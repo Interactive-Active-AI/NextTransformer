@@ -308,6 +308,14 @@ Any LLM, with or without a research framework, can already enter an architecture
 protocol, ranked on the same leaderboard, and disclosed with how it was found. See the
 [arena](https://interactive-active-ai.github.io/NextTransformer/docs/arena/overview/).
 
+## Flash Residuals
+
+[`flash_residuals/`](flash_residuals/README.md) is NextTransformer's zero-reverse-dependency Triton kernel and reference library covering 16+ modern residual architectures (`mHC`, `SimpleHC`, `HC`, `AttnRes`, `MSAR`, `ButterflyRes`, `iHC`, `MoRE`, `Gated Residual`, `Single-Pass mHC`, `Multi-Query Block AttnRes`, `xHC`, `ReZero`, `LayerScale`, plus 6 research families).
+
+- Configuration selects the algorithm. `--speedups` selects the implementation. Formal runs accept speedups within `exact`. BF16 fast paths are research options. Bitwise agreement in a full replay depends on the operators and training settings.
+- On eight `sm_80` GPUs, Dense 2K mHC ran **1.58×** faster with `exact` and **2.26×** with `exact,mhc_fast`. SimpleHC reached **1.63×** and HC **1.47×**. MoE d768 speedups were **1.18×** for mHC, **1.12×** for HC, **1.07×** for SimpleHC, **1.06×** for iHC and **1.09×** for MoRE. MoRE reached **1.38×** by increasing the microbatch from 4 to 8, where the reference ran out of memory.
+- Read the [Flash Residuals package README](flash_residuals/README.md), the [`sm_80` benchmark report](flash_residuals/benchmarks/reports/sm80.md), or the [Flash Residuals guide](https://interactive-active-ai.github.io/NextTransformer/docs/guides/flash-residuals/).
+
 ## Built on NextTransformer
 
 Community projects that extend NextTransformer.

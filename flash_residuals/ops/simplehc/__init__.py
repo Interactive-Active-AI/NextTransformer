@@ -30,6 +30,7 @@ if HAS_TRITON:
         can_use_simplehc_fast_triton,
         simplehc_corr_norm_fast,
         simplehc_group_prepare_fast,
+        simplehc_group_prepare_raw_fast,
         simplehc_group_write_fast,
         simplehc_group_write_and_prepare_next_fast,
         simplehc_group_write_sum_fast,
@@ -37,7 +38,7 @@ if HAS_TRITON:
 else:
     FastSimpleHCCorrNorm = FastSimpleHCGroupWrite = FastSimpleHCGroupWriteSum = None
     FastSimpleHCPrepare = None
-    simplehc_corr_norm_fast = simplehc_group_prepare_fast = None
+    simplehc_corr_norm_fast = simplehc_group_prepare_fast = simplehc_group_prepare_raw_fast = None
     simplehc_group_write_fast = simplehc_group_write_sum_fast = None
     simplehc_group_write_and_prepare_next_fast = None
 
@@ -59,6 +60,7 @@ def simplehc_group_prepare(
     size: int,
     *,
     fused: bool | None = None,
+    linear: bool = False,
 ):
     """Prepare a SimpleHC group: returns `(norm_h0, state)` for pre-normed sublayer execution.
 
@@ -79,10 +81,10 @@ def simplehc_group_prepare(
     if fused is True:
         if not ok:
             raise ValueError("fused simplehc_group_prepare preconditions not met")
-        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size)
+        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size, linear=linear)
         return nh0, ("triton", state)
     if fused is None and ok:
-        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size)
+        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size, linear=linear)
         return nh0, ("triton", state)
 
     if streams.ndim == 3:
@@ -149,6 +151,7 @@ def simplehc_group_write_and_prepare_next(
     next_size: int,
     *,
     fused: bool | None = None,
+    linear: bool = False,
 ):
     """Cross-group fused boundary: write back previous group and prepare next group.
 
@@ -160,15 +163,52 @@ def simplehc_group_write_and_prepare_next(
         inner[0], next_projection, next_alpha, next_bias, next_size
     ):
         nh0_next, next_inner = simplehc_group_write_and_prepare_next_fast(
-            inner, prev_outputs, next_projection, next_alpha, next_bias, next_size
+            inner, prev_outputs, next_projection, next_alpha, next_bias, next_size, linear=linear
         )
         return nh0_next, ("triton", next_inner)
     streams = simplehc_group_write_fused(prev_state, prev_outputs)
     return simplehc_group_prepare(
-        streams, next_projection, next_alpha, next_bias, next_size, fused=fused
+        streams, next_projection, next_alpha, next_bias, next_size, fused=fused, linear=linear
     )
 
+
+
+def simplehc_group_prepare_raw(
+    streams: torch.Tensor,
+    projection: torch.Tensor,
+    alpha: torch.Tensor,
+    bias: torch.Tensor,
+    size: int,
+    *,
+    fused: bool | None = None,
+):
+    """Prepare a SimpleHC group returning un-normed `(b0, b1, ..., dots, state)` for learned-RMSNorm sublayers (e.g., MoE K=2)."""
+    if streams.ndim not in (3, 4) or streams.shape[-1] == 0 or projection.ndim != 2 or size < 1:
+        raise ValueError("invalid SimpleHC streams, projection, or group size")
+    ok = HAS_TRITON and can_use_simplehc_fast_triton(streams, projection, alpha, bias, size)
+    if fused is True:
+        if not ok:
+            raise ValueError("fused simplehc_group_prepare_raw preconditions not met")
+        bases, dots, state = simplehc_group_prepare_raw_fast(streams, projection, alpha, bias, size)
+        return (*bases, dots, ("triton", state))
+    if fused is None and ok:
+        bases, dots, state = simplehc_group_prepare_raw_fast(streams, projection, alpha, bias, size)
+        return (*bases, dots, ("triton", state))
+    if streams.ndim == 3:
+        b, t, d = streams.shape
+        n = projection.shape[0] // d
+        streams_4d = streams[:, :, None, :].expand(b, t, n, d)
+    else:
+        streams_4d = streams
+    pre, post = simplehc_group_gates_ref(streams_4d, projection, alpha, bias, size)
+    base = simplehc_group_read_base_ref(streams_4d, pre)
+    dots = torch.einsum("btin,btjn->btij", pre, post)
+    bases = tuple(base[:, :, i] for i in range(size))
+    return (*bases, dots, ("ref", (streams_4d, pre, post, base)))
+
+
 __all__ = [
+    "simplehc_group_prepare_raw",
     "FastSimpleHCCorrNorm",
     "FastSimpleHCGroupWrite",
     "FastSimpleHCGroupWriteSum",

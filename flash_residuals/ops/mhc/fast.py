@@ -62,7 +62,7 @@ def _norm_proj_fwd_1pass_kernel(
 
     rstd = tl.rsqrt(ssq * (1.0 / K) + EPS)
     tl.store(RSTD_OUT + rm, rstd, mask=mask_m)
-    tl.store(RAW_OUT + rm[:, None] * C + rc[None, :], acc.to(tl.bfloat16), mask=mask_m[:, None] & mask_c[None, :])
+    tl.store(RAW_OUT + rm[:, None] * C + rc[None, :], acc, mask=mask_m[:, None] & mask_c[None, :])
 
 
 @triton.jit
@@ -675,7 +675,7 @@ class FastMhcRead(torch.autograd.Function):
         # 1. Single-pass fused rstd + (x @ W) for n <= 4; two-step fallback for n > 4
         rstd = torch.empty(m, device=streams.device, dtype=torch.float32)
         if n <= 4 and m >= 64:
-            raw = torch.empty((m, c), device=streams.device, dtype=torch.bfloat16)
+            raw = torch.empty((m, c), device=streams.device, dtype=torch.float32)
             bc = max(16, triton.next_power_of_2(c))
             _norm_proj_fwd_1pass_kernel[(triton.cdiv(m, 64),)](
                 x2d, proj_bf, raw, rstd,
@@ -1093,7 +1093,7 @@ class FastMhcReadPre(torch.autograd.Function):
 
         rstd = torch.empty(m, device=streams.device, dtype=torch.float32)
         if n <= 4 and m >= 64:
-            raw = torch.empty((m, c), device=streams.device, dtype=torch.bfloat16)
+            raw = torch.empty((m, c), device=streams.device, dtype=torch.float32)
             bc = max(16, triton.next_power_of_2(c))
             _norm_proj_fwd_1pass_kernel[(triton.cdiv(m, 64),)](
                 x2d, proj_bf, raw, rstd,
@@ -1415,7 +1415,7 @@ class FastMhcReadPreNorm(torch.autograd.Function):
         x2d = streams.view(m, k)
         rstd = torch.empty(m, device=streams.device, dtype=torch.float32)
         if n <= 4 and m >= 64:
-            raw = torch.empty((m, c), device=streams.device, dtype=torch.bfloat16)
+            raw = torch.empty((m, c), device=streams.device, dtype=torch.float32)
             bc = max(16, triton.next_power_of_2(c))
             _norm_proj_fwd_1pass_kernel[(triton.cdiv(m, 64), 1)](
                 x2d, projection, raw, rstd, m, _F32_EPS,

@@ -10,6 +10,7 @@ from .fused import (
     triton_butterfly_bf_write_nextstats,
     triton_butterfly_read_reduce,
     triton_butterfly_read_stats,
+    triton_butterfly_readout,
     triton_butterfly_write_stats,
 )
 from .naive import (
@@ -91,5 +92,6 @@ __all__ = [
     "triton_butterfly_bf_write_nextstats",
     "triton_butterfly_read_reduce",
     "triton_butterfly_read_stats",
+    "triton_butterfly_readout",
     "triton_butterfly_write_stats",
 ]

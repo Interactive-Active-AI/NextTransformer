@@ -1,0 +1,202 @@
+{
+  "gpu": "80 GiB GPU (sm_80)",
+  "arch": "sm_80",
+  "step": 53686,
+  "tokens": 16384,
+  "deterministic_index_add": true,
+  "nondet_index_add_note": "Without deterministic_algorithms, PyTorch Experts.forward index_add_ atomicAdd causes REF1 vs REF2 logits_max~2.59 and ~95.5% routing agreement.",
+  "checkpoints": {
+    "baseline": {
+      "checkpoint": "moe/d768-240tpp/runs/baseline/checkpoint_53686",
+      "ref": {
+        "loss": 2.438052,
+        "bpb": 0.752036,
+        "gnorm": 1.300475
+      },
+      "modes": {}
+    },
+    "hc": {
+      "checkpoint": "moe/d768-240tpp/runs/hc/checkpoint_53686",
+      "ref": {
+        "loss": 2.415827,
+        "bpb": 0.745181,
+        "gnorm": 1.369775
+      },
+      "modes": {
+        "ref_repeat": {
+          "counts": {},
+          "loss": 2.415827,
+          "loss_abs_diff": 0.0,
+          "loss_rel_diff": 0.0,
+          "bpb": 0.745181,
+          "bpb_abs_diff": 0.0,
+          "logits_max_abs": 0.0,
+          "logits_mean_abs": 0.0,
+          "bit_exact_logits": true,
+          "bit_exact_grads": true,
+          "gnorm": 1.369775,
+          "gnorm_rel_diff": 0.0,
+          "median_grad_rel": 0.0,
+          "p95_grad_rel": 0.0,
+          "max_grad_rel": 0.0,
+          "routing_exact_agree_pct": 100.0,
+          "routing_set_agree_pct": 100.0,
+          "per_layer_exact_agree_pct": {
+            "0": 100.0,
+            "1": 100.0,
+            "2": 100.0,
+            "3": 100.0,
+            "4": 100.0,
+            "5": 100.0,
+            "6": 100.0,
+            "7": 100.0
+          }
+        },
+        "exact": {
+          "counts": {
+            "hc": 32
+          },
+          "loss": 2.415827,
+          "loss_abs_diff": 0.0,
+          "loss_rel_diff": 0.0,
+          "bpb": 0.745181,
+          "bpb_abs_diff": 0.0,
+          "logits_max_abs": 0.0,
+          "logits_mean_abs": 0.0,
+          "bit_exact_logits": true,
+          "bit_exact_grads": true,
+          "gnorm": 1.369775,
+          "gnorm_rel_diff": 0.0,
+          "median_grad_rel": 0.0,
+          "p95_grad_rel": 0.0,
+          "max_grad_rel": 0.0,
+          "routing_exact_agree_pct": 100.0,
+          "routing_set_agree_pct": 100.0,
+          "per_layer_exact_agree_pct": {
+            "0": 100.0,
+            "1": 100.0,
+            "2": 100.0,
+            "3": 100.0,
+            "4": 100.0,
+            "5": 100.0,
+            "6": 100.0,
+            "7": 100.0
+          }
+        },
+        "hc_fast": {
+          "counts": {
+            "hc_fast": 8
+          },
+          "loss": 2.416251,
+          "loss_abs_diff": 0.0004241466522216797,
+          "loss_rel_diff": 0.00017556994108389914,
+          "bpb": 0.745311,
+          "bpb_abs_diff": 0.00013083131187108243,
+          "logits_max_abs": 2.90625,
+          "logits_mean_abs": 0.03597301244735718,
+          "bit_exact_logits": false,
+          "bit_exact_grads": false,
+          "gnorm": 1.369964,
+          "gnorm_rel_diff": 0.000138112800219672,
+          "median_grad_rel": 0.06750230312229101,
+          "p95_grad_rel": 0.15834827184954556,
+          "max_grad_rel": 1.3785015296096155,
+          "routing_exact_agree_pct": 92.4576,
+          "routing_set_agree_pct": 96.3722,
+          "per_layer_exact_agree_pct": {
+            "0": 93.158,
+            "1": 91.8396,
+            "2": 93.0054,
+            "3": 92.4866,
+            "4": 92.981,
+            "5": 92.3218,
+            "6": 92.3828,
+            "7": 91.4856
+          }
+        }
+      }
+    },
+    "simplehc": {
+      "checkpoint": "moe/d768-240tpp/runs/simplehc/checkpoint_53686",
+      "ref": {
+        "loss": 2.410919,
+        "bpb": 0.743667,
+        "gnorm": 1.332507
+      },
+      "modes": {
+        "simplehc": {
+          "counts": {
+            "simplehc": 8
+          },
+          "loss": 2.411893,
+          "loss_abs_diff": 0.0009741783142089844,
+          "loss_rel_diff": 0.00040406933220571027,
+          "bpb": 0.743967,
+          "bpb_abs_diff": 0.00030049282760269413,
+          "logits_max_abs": 3.15625,
+          "logits_mean_abs": 0.02838164195418358,
+          "bit_exact_logits": false,
+          "bit_exact_grads": false,
+          "gnorm": 1.333771,
+          "gnorm_rel_diff": 0.0009483443610589006,
+          "median_grad_rel": 0.05879325451310594,
+          "p95_grad_rel": 0.09393727683413024,
+          "max_grad_rel": 0.16601161364897377,
+          "routing_exact_agree_pct": 93.9537,
+          "routing_set_agree_pct": 97.1893,
+          "per_layer_exact_agree_pct": {
+            "0": 96.2646,
+            "1": 94.9585,
+            "2": 94.0491,
+            "3": 93.75,
+            "4": 93.3472,
+            "5": 93.5364,
+            "6": 93.0664,
+            "7": 92.6575
+          }
+        }
+      }
+    },
+    "ihc": {
+      "checkpoint": "moe/d768-240tpp/runs/ihc/checkpoint_53686",
+      "ref": {
+        "loss": 2.407469,
+        "bpb": 0.742602,
+        "gnorm": 1.315389
+      },
+      "modes": {
+        "ihc": {
+          "counts": {
+            "ihc": 33
+          },
+          "loss": 2.407284,
+          "loss_abs_diff": 0.00018453598022460938,
+          "loss_rel_diff": 7.665145257473616e-05,
+          "bpb": 0.742545,
+          "bpb_abs_diff": 5.6921548840960234e-05,
+          "logits_max_abs": 4.4921875,
+          "logits_mean_abs": 0.027029484510421753,
+          "bit_exact_logits": false,
+          "bit_exact_grads": false,
+          "gnorm": 1.325954,
+          "gnorm_rel_diff": 0.008031202088859548,
+          "median_grad_rel": 0.16347234847725595,
+          "p95_grad_rel": 0.6817672880105126,
+          "max_grad_rel": 17.696047058730098,
+          "routing_exact_agree_pct": 94.2863,
+          "routing_set_agree_pct": 97.3923,
+          "per_layer_exact_agree_pct": {
+            "0": 96.344,
+            "1": 95.4041,
+            "2": 94.635,
+            "3": 94.1711,
+            "4": 94.0063,
+            "5": 93.8904,
+            "6": 93.219,
+            "7": 92.6208
+          }
+        }
+      }
+    }
+  }
+}

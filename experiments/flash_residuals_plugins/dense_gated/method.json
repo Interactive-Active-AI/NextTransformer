@@ -1,0 +1,29 @@
+{
+  "name": "dense_gated",
+  "family": "residual",
+  "title": "Gated Residual (Qwen4 GR, experimental)",
+  "paper": {
+    "title": "Qwen3.8-Flash-Next / Qwen4 Gated Residual",
+    "url": ""
+  },
+  "options": {
+    "streams": 4,
+    "rank": 64,
+    "fuse_read": false,
+    "fuse_write": false,
+    "save_read_gate": false
+  },
+  "debug_options": {
+    "streams": 4,
+    "rank": 32,
+    "fuse_read": false,
+    "fuse_write": false,
+    "save_read_gate": false
+  },
+  "shell": {
+    "layers": 23,
+    "mlp_width": 6144,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}

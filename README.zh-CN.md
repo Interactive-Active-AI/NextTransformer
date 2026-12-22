@@ -282,6 +282,14 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 
 现在任何 LLM（无论是否借助研究框架）就已经可以提交架构参赛：它在相同的协议下训练、在同一个排行榜上排名，并披露它是如何被发现的。见[竞技场](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/arena/overview/)。
 
+## Flash Residuals
+
+[`flash_residuals/`](flash_residuals/README.md) 是 NextTransformer 内置的零反向依赖 Triton 融合残差算子与参考实现库，覆盖 16+ 类现代残差连接（`mHC`、`SimpleHC`、`HC`、`AttnRes`、`MSAR`、`ButterflyRes`、`iHC`、`MoRE`、`Gated Residual`、`Single-Pass mHC`、`Multi-Query Block AttnRes`、`xHC`、`ReZero`、`LayerScale` 及 6 个前沿研究型算子）。
+
+- 配置决定算法，`--speedups` 选择实现。`--formal` 只接受 `exact` 范围内的加速项。BF16 快速路径仅用于研究。回放中的逐位一致性取决于具体算子和训练设置。
+- 在 8 张 `sm_80` GPU 上，Dense 2K 的 mHC 加速 **1.58×**（`exact`）或 **2.26×**（`exact,mhc_fast`），SimpleHC **1.63×**，HC **1.47×**。MoE d768 的 mHC、HC、SimpleHC、iHC 和 MoRE 分别加速 **1.18×、1.12×、1.07×、1.06×、1.09×**。MoRE 将微批量从参考实现的 4 提至 8 时达到 **1.38×**，参考实现在 8 时显存不足。
+- 详见 [Flash Residuals 说明文档](flash_residuals/README.md)、[`sm_80` 基准报告](flash_residuals/benchmarks/reports/sm80.md) 与 [Flash Residuals 使用指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/flash-residuals/)。
+
 ## 基于 NextTransformer 的项目
 
 扩展 NextTransformer 的社区项目。

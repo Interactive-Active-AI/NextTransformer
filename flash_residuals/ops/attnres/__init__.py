@@ -5,6 +5,12 @@ from __future__ import annotations
 import torch
 
 from flash_residuals.utils.precision import HAS_TRITON
+from .multi_query import (
+    FastMultiQueryDepthAttention,
+    can_use_multi_query_attnres_triton,
+    multi_query_depth_attention,
+    multi_query_depth_attention_ref,
+)
 from .naive import depth_attention_ref
 
 if HAS_TRITON:
@@ -40,6 +46,10 @@ def depth_attention(
 
 
 __all__ = [
+    "FastMultiQueryDepthAttention",
+    "can_use_multi_query_attnres_triton",
+    "multi_query_depth_attention",
+    "multi_query_depth_attention_ref",
     "DepthMix",
     "DepthWeights",
     "can_use_depth_attention_triton",
