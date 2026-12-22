@@ -22,12 +22,14 @@ from flash_residuals.modules.msar import TemporalAugmentation as MsarTemporalAug
 from flash_residuals.modules.simplehc import SimpleHCGroupGates, apply_simplehc_groups_linear
 from flash_residuals.ops.common import rms_norm
 from flash_residuals.ops.hc import hc_mix_write_fast, hc_mix_write_sum_fast, hc_read_pre_norm_fast
+from flash_residuals.ops.mhc import can_use_single_pass_mhc_triton
 from flash_residuals.ops.msar import completed_read as msar_completed_read
 from flash_residuals.ops.msar import completed_read_fused as msar_completed_read_fused
 from flash_residuals.ops.msar import merge_partial_fused as msar_merge_partial_fused
 from flash_residuals.ops.msar import merge_partial as msar_merge_partial
 from flash_residuals.ops.msar import source_key as msar_source_key
 from flash_residuals.ops.simplehc import simplehc_group_sizes
+from flash_residuals.utils.precision import HAS_TRITON, is_cuda_bf16
 
 
 class CausalSelfAttention(nn.Module):
@@ -225,6 +227,9 @@ class BenchmarkTransformerLM(nn.Module):
         if torch.is_autocast_enabled("cuda"):
             x = x.to(torch.get_autocast_dtype("cuda"))
 
+        if self.method.endswith("_fast") and not (HAS_TRITON and is_cuda_bf16(x) and x.numel()):
+            raise ValueError(f"fused {self.method} requires nonempty CUDA BF16 activations and Triton")
+
         if self.method == "dense":
             for k in range(2 * self.layers):
                 x = x + self._run_sublayer(x, k, prenormed=False)
@@ -403,6 +408,10 @@ class BenchmarkTransformerLM(nn.Module):
         elif self.method in ("single_pass_mhc_torch", "single_pass_mhc_fast"):
             streams = x[:, :, None, :].expand(-1, -1, self.streams, -1).contiguous()
             u, st, w_curr, w_next = self.sp_mhc.init_sublayer(streams)
+            if self.method == "single_pass_mhc_fast" and not can_use_single_pass_mhc_triton(
+                streams, u, w_curr[1], w_curr[2], w_next[0]
+            ):
+                raise ValueError("fused single-pass mHC does not support this layout")
             n_sub = 2 * self.layers
             for k in range(n_sub - 1):
                 y = self._run_sublayer(u, k, prenormed=True)

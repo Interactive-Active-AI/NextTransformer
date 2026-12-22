@@ -22,7 +22,9 @@ def more_group_offsets_ref(
         z = rms_norm_ref(z, eps=norm_eps)
     v_mat = v.to(z.dtype).view(rank, streams, groups)
     centered = v_mat - v_mat.mean(dim=-1, keepdim=True)
-    return (z @ centered.flatten(1)).unflatten(-1, (streams, groups))
+    # Match the MoE coefficient path even inside a BF16 training autocast region.
+    with torch.autocast(device_type=z.device.type, enabled=False):
+        return (z @ centered.flatten(1)).unflatten(-1, (streams, groups))
 
 
 def more_group_read_ref(

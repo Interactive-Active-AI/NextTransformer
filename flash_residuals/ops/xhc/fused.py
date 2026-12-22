@@ -7,11 +7,6 @@ import torch.nn.functional as F
 import triton
 import triton.language as tl
 
-from flash_residuals.ops.mhc.fast import (
-    _mhc_bwd_k3_dx_add_dproj_kernel,
-    _norm_proj_fwd_1pass_kernel,
-    _rstd_only_kernel,
-)
 from flash_residuals.ops.msar import temporal as msar_temporal
 from flash_residuals.utils.precision import MAX_ROW, is_cuda_bf16
 
@@ -26,6 +21,7 @@ def can_use_xhc_triton(
     k = active_idx.numel()
     return (
         n in (4, 8, 16)
+        and active_idx.ndim == 1 and active_idx.dtype in (torch.int32, torch.int64)
         and k in (2, 4, 8)
         and k <= n
         and d >= 64
@@ -291,11 +287,23 @@ class FastXhcSparseWrite(torch.autograd.Function):
     def forward(ctx, streams, output, active_idx, h_local, h_post):
         s_c = streams if streams.is_contiguous() else streams.contiguous()
         o_c = output if output.is_contiguous() else output.contiguous()
+        if not can_use_xhc_triton(streams, active_idx):
+            raise ValueError("expected CUDA BF16 streams and an integer vector of active indices")
+        b, t, n, d = streams.shape
+        k = active_idx.numel()
+        if (output.shape != (b, t, d) or output.dtype != streams.dtype
+                or h_local.shape != (b, t, k, k) or h_post.shape != (b, t, k)
+                or any(x.device != streams.device for x in (output, h_local, h_post))
+                or any(x.dtype not in (torch.float32, torch.bfloat16) for x in (h_local, h_post))):
+            raise ValueError("xHC output or mixing coefficients do not match the active streams")
+        # Check before narrowing to int32 and indexing raw device pointers.
+        ordered = active_idx.sort().values
+        torch._assert_async((ordered[0] >= 0) & (ordered[-1] < n) & (ordered[1:] > ordered[:-1]).all(),
+                            "xHC active indices must be distinct and in range")
         idx_c = active_idx.to(torch.int32).contiguous()
         hl_c = h_local if h_local.is_contiguous() else h_local.contiguous()
         hp_c = h_post if h_post.is_contiguous() else h_post.contiguous()
-        b, t, n, d = s_c.shape
-        k_act = idx_c.numel()
+        k_act = k
         m = b * t
         out = torch.empty_like(s_c)
         rows, bd = 4, (256 if d >= 256 else 128)
@@ -355,9 +363,14 @@ def xhc_read_fused(
     h_post = 2.0 * torch.sigmoid(gates[1].float() * post_l + bias_post.float())
     h_local = F.softmax(gates[2].float() * loc_l.unflatten(-1, (k, k)) + bias_local.float().view(k, k), dim=-1)
 
+    if h_pre.shape != (b, t, n):
+        raise ValueError("xHC read coefficients must match the full stream count")
     layer_input = _FastXhcFullRead.apply(streams, h_pre)
     if conv_weight is not None:
-        branches = msar_temporal(layer_input, conv_weight, fused=True)  # [B, T, 4, D]
+        if len(conv_weight) != 3 or any(w.shape != (d, 1, size) or w.device != streams.device
+                                        for w, size in zip(conv_weight, (4, 8, 12))):
+            raise ValueError("xHC temporal weights must have widths 4, 8 and 12 on the streams device")
+        branches = msar_temporal(layer_input, tuple(w.contiguous() for w in conv_weight), fused=True)  # [B, T, 4, D]
         if conv_gate is not None:
             layer_input = torch.einsum("k,btkd->btd", conv_gate.float(), branches.float()).to(branches.dtype)
         else:

@@ -1309,17 +1309,21 @@ class _SimpleHCGroupHub:
         if prev_id is None:
             self.out_ids[j] = oid
             self.k1_outs[j] = out.detach()
-            if torch.is_grad_enabled() and out.requires_grad:
+            if out.requires_grad and out.is_leaf:
+                self.can_defer_ddots = False
+            elif torch.is_grad_enabled() and out.requires_grad:
                 out.register_hook(_make_deferred_do_hook(self.dots, self.size, j, self.slots[j]))
                 self.can_defer_do[j] = True
         elif prev_id != oid:
             self.can_defer_do[j] = False
+            self.can_defer_ddots = False
 
     def verify_write_outputs(self, outputs) -> None:
         for j in range(min(len(outputs), self.size - 1)):
             prev_id = self.out_ids.get(j)
             if prev_id is not None and prev_id != id(outputs[j]):
                 self.can_defer_do[j] = False
+                self.can_defer_ddots = False
 
     def record_write_grads(self, d_outs, needs_out_grads) -> None:
         for j in range(min(len(d_outs), self.size - 1)):
@@ -1896,7 +1900,7 @@ def can_use_simplehc_fast_triton(
 ) -> bool:
     if not (is_cuda_bf16(streams) and streams.ndim in (3, 4) and size in (1, 2, 3, 4)):
         return False
-    if projection.ndim != 2:
+    if projection.ndim != 2 or streams.shape[-1] == 0 or streams.device.index != torch.cuda.current_device():
         return False
     if streams.ndim == 4:
         b, t, n, d = streams.shape
@@ -1956,6 +1960,11 @@ def simplehc_corr_norm_fast(state, a_idx: int, outputs):
     if not 1 <= a_idx < size:
         raise ValueError("invalid SimpleHC correction index")
     _check_outputs(streams_pass, outputs, a_idx)
+    # Only the explicitly linear API guarantees a single consumer per correction.
+    # A general graph can visit the same row twice, with different outputs or
+    # gradients. Return each edge to autograd instead of overwriting a hook slot.
+    if hub is not None and not hub.linear_chain:
+        hub = None
     if hub is not None:
         for j, out in enumerate(outputs):
             hub.register_output(j, out)

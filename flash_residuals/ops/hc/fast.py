@@ -1,27 +1,17 @@
-"""High-throughput BF16 Triton kernels for Hyper-Connections (HC, exact=False).
+"""BF16 Hyper-Connections with fused stream normalization and projection.
 
-Eliminates HC's +113% A800 overhead by:
-1. Fusing per-stream RMSNorm + dual projection `(dynamic_alpha, dynamic_beta)` in 1 pass without saving `[M, N, D]` normed streams.
-2. Deferring `H_res @ streams` from `read` into `mix_write` (reusing `mhc_mix_write_fast` & `mhc_mix_write_sum_fast` directly!).
-3. Fusing `pre @ streams` + parameterless pre-RMSNorm (`hc_read_pre_norm_fast`) for Dense blocks, while keeping `hc_read_pre_fast` for MoE learned-norm blocks.
-
-Note: `exact=True` bit-exact kernels in `ops/hc/fused.py` remain completely untouched.
+The HC state is a plain tuple. The shared mHC write dispatcher therefore
+differentiates the mixing einsum normally and accelerates the pointwise
+write when eligible. Only mHC has a paired deferred-backward alias.
 """
 
 from __future__ import annotations
 
 import torch
-import torch.nn.functional as F
 import triton
 import triton.language as tl
 
-from flash_residuals.ops.mhc.fast import (
-    _mhc_read_pre_fwd_kernel,
-    _mhc_read_pre_norm_fwd_kernel,
-    _mhc_rmsnorm_bwd_from_norm_kernel,
-    mhc_mix_write_fast,
-    mhc_mix_write_sum_fast,
-)
+from flash_residuals.ops.mhc.fast import _mhc_read_pre_fwd_kernel
 from flash_residuals.utils.precision import MAX_ROW, is_cuda_bf16
 
 _F32_EPS = float(torch.finfo(torch.float32).eps)
@@ -164,7 +154,11 @@ class _FastHcReadPreBase(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, streams, dynamic_alpha, dynamic_beta, static_alpha, static_beta, alpha_scale, beta_scale, pre_norm: bool):
-        s_c = streams if streams.is_contiguous() else streams.contiguous()
+        if not can_use_hc_fast_triton(streams, dynamic_alpha, dynamic_beta):
+            raise ValueError("fused HC read requires compatible CUDA BF16 streams and projections")
+        if alpha_scale.numel() != 1 or beta_scale.numel() != 1:
+            raise ValueError("HC scales must be scalars")
+        s_c = streams.contiguous()
         b, t, n, d = s_c.shape
         m = b * t
         mn = m * n
@@ -193,8 +187,8 @@ class _FastHcReadPreBase(torch.autograd.Function):
         th_b = torch.tanh(b_log)
         as_f = alpha_scale.float()
         bs_f = beta_scale.float()
-        alpha = as_f * th_a + static_alpha.float().view(n, n + 1)
-        beta = bs_f * th_b + static_beta.float().view(n)
+        alpha = as_f * th_a + static_alpha.float().reshape(n, n + 1)
+        beta = bs_f * th_b + static_beta.float().reshape(n)
 
         pre = alpha[..., 0].contiguous()  # [B, T, N]
         # Transpose last two dims of alpha[..., 1:] so res_t[i, j] = alpha[j, i+1] matches mhc_mix_write_fast!
@@ -202,8 +196,6 @@ class _FastHcReadPreBase(torch.autograd.Function):
 
         if pre_norm:
             h_raw = torch.empty((b, t, d), device=s_c.device, dtype=torch.bfloat16)
-            out_h = torch.empty((b, t, d), device=s_c.device, dtype=torch.bfloat16)
-            rstd_h = torch.empty(m, device=s_c.device, dtype=torch.float32)
             rows_p, bd_p = 4, (256 if d >= 256 else 128)
             _mhc_read_pre_fwd_kernel[(triton.cdiv(m, rows_p), triton.cdiv(d, bd_p))](
                 s_c, pre, h_raw, m, N=n, D=d, ROWS=rows_p, BD=bd_p, num_warps=4,
@@ -337,8 +329,10 @@ def hc_mix_write_fast(
     output: torch.Tensor,
     weights: torch.Tensor,
 ) -> torch.Tensor:
-    """Deferred HC mix+write reusing `mhc_mix_write_fast`."""
-    return mhc_mix_write_fast(state, output, weights)
+    """Mix HC streams and dispatch the pointwise write."""
+    from flash_residuals.ops.mhc import mhc_mix_write
+
+    return mhc_mix_write(state, output, weights)
 
 
 def hc_mix_write_sum_fast(
@@ -346,8 +340,10 @@ def hc_mix_write_sum_fast(
     output: torch.Tensor,
     weights: torch.Tensor,
 ) -> torch.Tensor:
-    """Final-layer deferred HC mix+write+sum reusing `mhc_mix_write_sum_fast`."""
-    return mhc_mix_write_sum_fast(state, output, weights)
+    """Mix, write and sum the final HC streams."""
+    from flash_residuals.ops.mhc import mhc_mix_write_sum
+
+    return mhc_mix_write_sum(state, output, weights)
 
 
 __all__ = [

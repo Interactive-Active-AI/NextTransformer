@@ -315,3 +315,40 @@ def test_simplehc_concurrent_cuda_streams():
     for gg, sg, gr in zip(got_b, single_b, ref_b):
         assert (gg.float() - sg.float()).norm() <= 1e-3 * sg.float().norm() + 1e-4
         assert (gg.float() - gr.float()).norm() <= 0.05 * gr.float().norm() + 1e-4
+
+
+@cuda
+def test_repeated_correction_accumulates_both_gradients():
+    torch.manual_seed(63)
+    group = SimpleHCGroupGates(128, size=4).cuda()
+    x = torch.randn(1, 64, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    grad = torch.randn_like(x)
+
+    def run(fused):
+        h, state = _prepare(group, x, fused)
+        outputs = [h.tanh()]
+        for row in range(1, 4):
+            outputs.append(simplehc_corr_norm(state, row, outputs).tanh())
+        y = simplehc_group_write_sum(state, outputs)
+        aux = simplehc_corr_norm(state, 1, outputs[:1])
+        return torch.autograd.grad((y, aux), (x, *group.parameters()), (grad, 10 * grad))
+
+    for got, ref in zip(run(True), run(False)):
+        assert (got.float() - ref.float()).norm() < 0.03 * ref.float().norm() + 1e-4
+
+
+@cuda
+def test_linear_guard_survives_group_boundary():
+    from flash_residuals.modules.simplehc import apply_simplehc_groups_linear
+
+    groups = [SimpleHCGroupGates(128, size=k).cuda() for k in (4, 2)]
+    x = torch.randn(1, 64, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    captured = []
+
+    def capture(h):
+        captured.append(h.tanh())
+        return captured[-1]
+
+    y = apply_simplehc_groups_linear(groups, x, [torch.tanh] * 4 + [capture, torch.tanh], fused=True)
+    with pytest.raises(RuntimeError, match="external gradient branch"):
+        torch.autograd.grad(y.sum() + captured[0].sum(), x)

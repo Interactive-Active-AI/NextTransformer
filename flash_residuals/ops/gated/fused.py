@@ -283,7 +283,7 @@ def _gated_read_saved_bwd_kernel(
     live = rows < M
     mask_md = live[:, None] & (cols < D)[None, :]
     gx = tl.load(G_OUT + rows[:, None] * D + cols[None, :], mask=mask_md, other=0.0).to(tl.float32) * (1.0 / N)
-    inv_scale = 1.0 / READ_SCALE
+    inv_scale = 1.0 / tl.where(READ_SCALE == 0.0, 1.0, READ_SCALE)
     for s in tl.static_range(N):
         off = (rows[:, None] * N + s) * D + cols[None, :]
         g = tl.load(G_SAVE + off, mask=mask_md, other=0.0).to(tl.float32)
@@ -455,7 +455,7 @@ class FastGatedRead(torch.autograd.Function):
 
         d_ww = None
         d_bw = None
-        if not ctx.read_only and g_write_grad is not None:
+        if not ctx.read_only and g_write_grad is not None and ctx.write_scale != 0.0:
             sig_w = g_write.float() * (1.0 / ctx.write_scale)
             dw_log = (g_write_grad.float() * (g_write.float() * (1.0 - sig_w))).view(m, n)
             if ctx.has_bw:

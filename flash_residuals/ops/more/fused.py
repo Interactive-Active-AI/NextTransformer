@@ -44,10 +44,13 @@ def can_use_more_read_triton(
         return False
     tensors = [projection, scales, bias, u, v_read, alpha, bias_g]
     if not read_only:
-        if v_write is None:
+        if v_write is None or v_write.numel() != rank * n * groups:
             return False
         tensors.append(v_write)
-    if projection.shape != (n * d, maps * n) or u.numel() != n * d * maps * rank:
+    if (projection.shape != (n * d, maps * n) or u.numel() != n * d * maps * rank
+            or scales.shape != (maps,) or alpha.shape != (maps,) or bias.numel() != maps * n
+            or bias_g.numel() != maps * n * groups or v_read.numel() != rank * n * groups
+            or maps * (n + rank) > 128):
         return False
     return all(
         p.device == streams.device and p.dtype in (torch.float32, torch.bfloat16)
@@ -66,7 +69,7 @@ def can_use_more_write_triton(
     g = post.shape[-1]
     return (
         n in (2, 4, 8)
-        and g >= 1
+        and d > 0 and g >= 1
         and d % g == 0
         and d % 4 == 0
         and b * t > 0
@@ -319,8 +322,8 @@ class _FastMoreNormDualProj(torch.autograd.Function):
         c_tot = w_cat.shape[1]
         c2 = c_tot - c1
 
-        gc = g_common.float().view(m, c1) if g_common is not None else torch.zeros((m, c1), device=s_c.device, dtype=torch.float32)
-        gl = g_latent.float().view(m, c2) if g_latent is not None else torch.zeros((m, c2), device=s_c.device, dtype=torch.float32)
+        gc = g_common.float().reshape(m, c1) if g_common is not None else torch.zeros((m, c1), device=s_c.device, dtype=torch.float32)
+        gl = g_latent.float().reshape(m, c2) if g_latent is not None else torch.zeros((m, c2), device=s_c.device, dtype=torch.float32)
         g_all = torch.cat((gc, gl), dim=1)
         g_scaled = (g_all * rstd[:, None]).to(torch.bfloat16).contiguous()
         dot = (g_all * (raw * rstd[:, None])).sum(dim=-1)

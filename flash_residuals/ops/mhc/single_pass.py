@@ -55,7 +55,7 @@ def can_use_single_pass_mhc_triton(
     m = b * t
     if n not in (2, 4, 8) or d < 64 or d % 64 != 0 or d > MAX_ROW or m == 0:
         return False
-    if streams.device.index != torch.cuda.current_device():
+    if streams.device.index != torch.cuda.current_device() or output.device != streams.device:
         return False
     if output.shape != (b, t, d) or post.shape != (b, t, n) or res.shape != (b, t, n, n) or pre_next.shape != (b, t, n):
         return False
@@ -90,9 +90,8 @@ def _mhc_maps_fast_helper(
     gates: torch.Tensor,
     iterations: int,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    from .fast import mhc_read_pre_fast
     # Reuse FastMhcMaps via simple autograd wrapper around _norm_proj_fwd_1pass + _fast_mhc_gating_sk_fwd
-    return _FastMhcMapsOnly.apply(streams, projection, bias, gates, iterations)
+    return _FastMhcMapsOnly.apply(streams, projection.contiguous(), bias.contiguous(), gates.contiguous(), iterations)
 
 
 class _FastMhcMapsOnly(torch.autograd.Function):
@@ -654,8 +653,8 @@ class FastSinglePassUpdateReadProj(torch.autograd.Function):
         res_c = res if res.is_contiguous() else res.contiguous()
         pr_c = pre_next if pre_next.is_contiguous() else pre_next.contiguous()
         p2_c = proj_next2 if proj_next2.is_contiguous() else proj_next2.contiguous()
-        b2_f = bias_next2 if bias_next2.dtype == torch.float32 else bias_next2.float()
-        g2_f = gates_next2 if gates_next2.dtype == torch.float32 else gates_next2.float()
+        b2_f = bias_next2.float().contiguous()
+        g2_f = gates_next2.float().contiguous()
 
         b, t, n, d = s_c.shape
         m = b * t
@@ -802,21 +801,20 @@ def single_pass_mhc_init(
 
     Weights are returned explicitly so activation checkpointing preserves identical weights across recomputation.
     """
-    use_fast = (
-        mode != "ref"
-        and HAS_TRITON
-        and is_cuda_bf16(streams_0)
-        and streams_0.ndim == 4
-        and streams_0.shape[2] in (2, 4, 8)
-        and streams_0.shape[3] % 4 == 0
-        and streams_0.shape[3] <= MAX_ROW
-    )
-    if use_fast:
-        w0 = _mhc_maps_fast_helper(streams_0, proj_0, bias_0, gates_0, iterations)
-        w1 = _mhc_maps_fast_helper(streams_0, proj_1, bias_1, gates_1, iterations) if proj_1 is not None else None
-    else:
-        w0 = mhc_maps_ref(streams_0, proj_0, bias_0, gates_0, iterations)
-        w1 = mhc_maps_ref(streams_0, proj_1, bias_1, gates_1, iterations) if proj_1 is not None else None
+    def maps(projection, bias, gates):
+        if bias is None or gates is None:
+            raise ValueError("each Single-Pass mHC projection requires bias and gates")
+        if (mode != "ref" and HAS_TRITON and is_cuda_bf16(streams_0)
+                and bias.dtype in (torch.float32, torch.bfloat16)
+                and gates.dtype in (torch.float32, torch.bfloat16)):
+            p = projection.contiguous()
+            b, g = bias.float().contiguous(), gates.float().contiguous()
+            if can_use_mhc_fast_triton(streams_0, p, b, g, iterations):
+                return _mhc_maps_fast_helper(streams_0, p, b, g, iterations)
+        return mhc_maps_ref(streams_0, projection, bias, gates, iterations)
+
+    w0 = maps(proj_0, bias_0, gates_0)
+    w1 = maps(proj_1, bias_1, gates_1) if proj_1 is not None else None
     u0 = torch.einsum("btj,btjd->btd", w0[0].to(streams_0.dtype), streams_0)
     if pre_norm:
         u0 = F.rms_norm(u0, (u0.shape[-1],))

@@ -231,7 +231,7 @@ def test_single_pass_mhc_activation_checkpointing():
 # --- 3. Inkling 2 Multi-Query Block AttnRes -----------------------------------------------------------------
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
-@pytest.mark.parametrize("num_queries", [1, 3, 4])
+@pytest.mark.parametrize("num_queries", [1, 3, 4, 8])
 @pytest.mark.parametrize("num_groups", [1, 4])
 @pytest.mark.parametrize("normalize_values", [False, True])
 def test_multi_query_attnres_parity(num_queries: int, num_groups: int, normalize_values: bool):

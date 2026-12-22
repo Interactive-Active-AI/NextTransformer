@@ -163,7 +163,7 @@ def simplehc_group_write_and_prepare_next(
         inner[0], next_projection, next_alpha, next_bias, next_size
     ):
         nh0_next, next_inner = simplehc_group_write_and_prepare_next_fast(
-            inner, prev_outputs, next_projection, next_alpha, next_bias, next_size
+            inner, prev_outputs, next_projection, next_alpha, next_bias, next_size, linear=linear
         )
         return nh0_next, ("triton", next_inner)
     streams = simplehc_group_write_fused(prev_state, prev_outputs)

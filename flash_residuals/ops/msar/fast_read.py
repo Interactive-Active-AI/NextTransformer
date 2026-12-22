@@ -20,7 +20,7 @@ def can_use_msar_fast_read_triton(queries: torch.Tensor, sources: Sequence[torch
     if n != 4 or d < 64 or d % 4 != 0 or b * t == 0 or queries.ndim != 3:
         return False
     q, qn, qd = queries.shape
-    if q < 1 or q > 8 or qn != 4 or qd != d:
+    if q < 1 or q > 8 or qn != 4 or qd != d or queries.dtype not in (torch.float32, torch.bfloat16):
         return False
     dev = sources[0].device
     if dev.index != torch.cuda.current_device() or queries.device != dev:
@@ -213,12 +213,12 @@ class _FastMsarScores(torch.autograd.Function):
 
         w_f = weights.view(q_cnt, c_cnt, m, 4)
         if g_weights is not None:
-            gw = g_weights.float().view(q_cnt, c_cnt, m, 4)
+            gw = g_weights.float().reshape(q_cnt, c_cnt, m, 4)
             dl = w_f * (gw - (w_f * gw).sum(dim=1, keepdim=True))
         else:
             dl = torch.zeros_like(w_f)
         if g_lse is not None:
-            dl = dl + w_f * g_lse.float().view(q_cnt, 1, m, 4)
+            dl = dl + w_f * g_lse.float().reshape(q_cnt, 1, m, 4)
         dl = dl.contiguous()
 
         src_ptrs = _ptr_tensor(srcs, srcs[0].device)
@@ -242,6 +242,10 @@ def completed_read_fused(
     """Memory-saving MSAR completed_read without FP32 history-key stack (`keys` recomputed on-the-fly)."""
     from .fused import completed_values as _completed_values_fused
 
+    if not can_use_msar_fast_read_triton(queries, sources):
+        raise ValueError("fused MSAR completed read requires matching CUDA BF16 [B, T, 4, D] sources and Q=1..8")
+    # Both scores and values use flat pointers, including when sources are expanded views.
+    sources = tuple(s.contiguous() for s in sources)
     weights, lse = _FastMsarScores.apply(queries, eps, *sources)
     values = _completed_values_fused(weights, sources)
     return values, lse
@@ -472,6 +476,10 @@ def merge_partial_fused(
         and is_cuda_bf16(partial)
         and retrieved.ndim == 4
         and retrieved.shape[2] == 4
+        and retrieved.numel() > 0
+        and retrieved.device.index == torch.cuda.current_device()
+        and retrieved.device == partial.device == query.device == completed_lse.device
+        and completed_lse.shape == retrieved.shape[:-1]
         and partial.shape == (retrieved.shape[0], retrieved.shape[1], retrieved.shape[3])
         and query.shape == (4, retrieved.shape[3])
     ):

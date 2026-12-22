@@ -22,7 +22,7 @@ from flash_residuals.utils.precision import HAS_TRITON, is_cuda_bf16
 
 def _normalize_queries(queries: torch.Tensor, width: int, num_groups: int) -> tuple[torch.Tensor, bool]:
     """Normalize queries to `[Q, G, D_g]` and return `(q_3d, squeezed_q1)`."""
-    if width % num_groups != 0:
+    if num_groups < 1 or width % num_groups != 0:
         raise ValueError(f"width {width} must be divisible by num_groups {num_groups}")
     d_g = width // num_groups
     if queries.ndim == 1:

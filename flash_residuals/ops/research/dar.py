@@ -7,7 +7,6 @@ import torch
 import torch.nn.functional as F
 
 from flash_residuals.ops.attnres import depth_attention
-from flash_residuals.ops.common import rms_norm
 from flash_residuals.ops.scaled import scaled_residual_add
 
 
@@ -41,13 +40,13 @@ def dual_attnres_read(
     eps: float = 1e-6,
     fused: bool | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Dual AttnRes cross-stream read reusing fused `rms_norm` and fused `depth_attention`."""
+    """Cross-stream read using the requested RMSNorm epsilon and optional fused depth attention."""
     if len(history_a) != len(history_b) or len(history_a) == 0:
         raise ValueError("history_a and history_b must be non-empty and have equal length")
-    if fused is False:
-        return dual_attnres_read_ref(query_a, query_b, history_a, history_b, eps=eps)
-    keys_a = [rms_norm(x, fused=fused) for x in history_a]
-    keys_b = [rms_norm(x, fused=fused) for x in history_b]
+    # The shared fused RMSNorm uses a fixed epsilon. Preserve the requested
+    # epsilon for both key sets while still fusing the depth attention reads.
+    keys_a = [F.rms_norm(x.float(), (x.shape[-1],), eps=eps).to(x.dtype) for x in history_a]
+    keys_b = [F.rms_norm(x.float(), (x.shape[-1],), eps=eps).to(x.dtype) for x in history_b]
     out_a = depth_attention(query_a, history_a, keys_b, fused=fused)
     out_b = depth_attention(query_b, history_b, keys_a, fused=fused)
     return out_a, out_b

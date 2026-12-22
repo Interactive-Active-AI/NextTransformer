@@ -16,6 +16,7 @@ from flash_residuals.utils.precision import coefficient_precision, rms_norm_ref
 _PERM_CACHE: dict[tuple[torch.device, torch.dtype], torch.Tensor] = {}
 
 
+@torch.inference_mode(False)
 def permutation_matrices_4(device: torch.device, dtype: torch.dtype = torch.float32) -> torch.Tensor:
     """Return all 24 4x4 permutation matrices `[24, 4, 4]` on `(device, dtype)`."""
     key = (device, dtype)
@@ -49,7 +50,7 @@ def mhc_lite_maps_ref(
     h_pre = torch.sigmoid(g[0] * pre_l + b_pre)
     h_post = 2.0 * torch.sigmoid(g[1] * post_l + b_post)
     perm_w = F.softmax(g[2] * perm_l + b_perm, dim=-1)  # [B, T, 24]
-    perms = permutation_matrices_4(streams.device, torch.float32)  # [24, 4, 4]
+    perms = permutation_matrices_4(streams.device, perm_w.dtype)  # [24, 4, 4]
     h_res = torch.einsum("btp,pij->btij", perm_w, perms)
     return h_pre, h_post, h_res
 

@@ -199,7 +199,7 @@ class FastIhcRead(torch.autograd.Function):
         if maps == 1:
             d_act = d_pre.unsqueeze(1)
         else:
-            d_post = g_post.float().view(m, n) * 2.0 if g_post is not None else torch.zeros((m, n), device=s_c.device, dtype=torch.float32)
+            d_post = g_post.float().reshape(m, n) * 2.0 if g_post is not None else torch.zeros((m, n), device=s_c.device, dtype=torch.float32)
             d_act = torch.stack((d_pre, d_post), dim=1)
         d_lin = d_act * sig * (1.0 - sig)  # [M, maps, n]
         d_bias = d_lin.sum(dim=0).view(ctx.bias_shape)

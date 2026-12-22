@@ -125,7 +125,7 @@ class TensorParallelHyperConnection(nn.Module):
 
     def __init__(self, width: int, streams: int = 4, tp_size: int = 2, index: int = 0, gate_init: float = 0.01, iterations: int = 20, *, fused: bool | None = None):
         super().__init__()
-        if width % tp_size != 0:
+        if tp_size < 1 or width % tp_size != 0:
             raise ValueError(f"width {width} must be divisible by tp_size {tp_size}")
         self.width = width
         self.streams = streams

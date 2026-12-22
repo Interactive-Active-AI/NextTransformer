@@ -13,14 +13,13 @@ def can_use_scaled_triton(x: torch.Tensor, y: torch.Tensor, scale: torch.Tensor)
     if not (is_cuda_bf16(x) and is_cuda_bf16(y) and x.shape == y.shape and x.ndim >= 2):
         return False
     d = x.shape[-1]
-    m = x.numel() // d
-    if d < 16 or d > MAX_ROW or m == 0 or x.device != y.device or x.device != scale.device:
+    if d < 16 or d > MAX_ROW or x.numel() == 0 or x.device != y.device or x.device != scale.device:
         return False
     if x.device.index != torch.cuda.current_device():
         return False
     if scale.dtype not in (torch.float32, torch.bfloat16):
         return False
-    return scale.numel() == 1 or (scale.ndim == 1 and scale.shape[0] == d)
+    return (scale.numel() == 1 and scale.ndim <= x.ndim) or (scale.ndim == 1 and scale.shape[0] == d)
 
 
 @triton.jit

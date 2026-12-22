@@ -881,6 +881,11 @@ if HAS_TRITON:
             return gx, gr_part.sum(dim=0).to(ctx.r_dtype)
 
     def triton_butterfly_readout(x: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        if x.ndim != 5 or x.shape[2:] != r.shape or x.device != r.device:
+            raise ValueError("Butterfly readout weights must match [groups, streams, head_dim] on the input device")
+        if (not can_use_butterfly_triton(x) or x.dtype != torch.bfloat16 or not x.numel()
+                or x.device.index != torch.cuda.current_device()):
+            return (x.float() * r.float()).sum(dim=-2).to(x.dtype).flatten(-2)
         return _ButterflyReadoutFn.apply(x, r)
 else:
     def triton_butterfly_readout(x: torch.Tensor, r: torch.Tensor) -> torch.Tensor:

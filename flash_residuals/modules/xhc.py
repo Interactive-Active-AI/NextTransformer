@@ -26,6 +26,10 @@ class XHyperConnection(nn.Module):
         fused: bool | None = None,
     ):
         super().__init__()
+        if not 1 <= active_streams <= streams:
+            raise ValueError("active_streams must be between 1 and streams")
+        if use_temporal_conv and conv_width != 4:
+            raise ValueError("xHC uses the fixed 4, 8 and 12 temporal kernels")
         self.width = width
         self.streams = streams
         self.active_streams = active_streams

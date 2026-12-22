@@ -13,7 +13,7 @@ from flash_residuals.benchmarks.plot_overhead import overhead_pct
 from flash_residuals.benchmarks.verify_parity import max_relative_error
 
 
-@pytest.mark.parametrize("method", ["mhc_fast", "simplehc_fast"])
+@pytest.mark.parametrize("method", [m for m in BenchmarkTransformerLM.SUPPORTED_METHODS if m.endswith("_fast")])
 def test_fast_benchmark_disallows_reference_fallback(method):
     model = BenchmarkTransformerLM(method=method, width=128, layers=1, vocab_size=16)
     with pytest.raises(ValueError, match="fused"):

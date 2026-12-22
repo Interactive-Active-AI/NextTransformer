@@ -26,14 +26,19 @@ def tphc_sharded_step(
     iterations: int = 20,
     eps: float = 1e-6,
     fused: bool | None = None,
-) -> tuple[list[torch.Tensor], dict[str, int]]:
+) -> tuple[list[torch.Tensor], dict[str, int | float]]:
     """Simulate TP-sharded Hyper-Connection step across `tp_size = len(streams_shards)` shards.
 
-    Returns `(next_streams_shards, comm_stats)` where `comm_stats` reports exact all-reduce bytes
-    vs naive full-stream all-gather.
+    The byte counts compare collective payload sizes, excluding transport
+    overhead and the number of transfers required by the collective algorithm.
     """
     tp_size = len(streams_shards)
+    if not tp_size or len(proj_shards) != tp_size or len(sublayer_shard_fns) != tp_size:
+        raise ValueError("expected one projection and sublayer per non-empty stream shard")
     b, t, n, d_local = streams_shards[0].shape
+    if not d_local or any(s.shape != streams_shards[0].shape or s.dtype != streams_shards[0].dtype
+                          for s in streams_shards):
+        raise ValueError("TPHC requires equal-sized stream shards of the same dtype")
     d_full = tp_size * d_local
     c = 2 * n + n * n
 
@@ -64,9 +69,9 @@ def tphc_sharded_step(
         y_shard = fn(u_shard)
         next_shards.append(mhc_mix_write((s_shard, h_res), y_shard, h_post, fused=fused))
 
-    # Communication accounting (bytes transferred per rank in Ring All-Reduce vs naive All-Gather)
+    # Compare FP32 summary and full-stream collective payloads.
     tphc_reduce_bytes = b * t * (1 + c) * 4
-    naive_allgather_bytes = b * t * n * d_full * 2
+    naive_allgather_bytes = b * t * n * d_full * streams_shards[0].element_size()
     comm_stats = {
         "tp_size": tp_size,
         "tphc_allreduce_bytes": tphc_reduce_bytes,
