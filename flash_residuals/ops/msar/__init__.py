@@ -14,11 +14,15 @@ from .naive import (
 )
 
 if HAS_TRITON:
+    from .fast_read import can_use_msar_fast_read_triton, completed_read_fused, merge_partial_fused
     from .fused import completed_values as _completed_values_fused
     from .fused import temporal as _temporal_fused
 else:
     _completed_values_fused = None
     _temporal_fused = None
+    completed_read_fused = merge_partial_fused = None
+    def can_use_msar_fast_read_triton(*args, **kwargs) -> bool:
+        return False
 
 
 def can_use_msar_triton(value: torch.Tensor) -> bool:
@@ -69,6 +73,9 @@ def completed_read(
 
 
 __all__ = [
+    "can_use_msar_fast_read_triton",
+    "completed_read_fused",
+    "merge_partial_fused",
     "can_use_msar_triton",
     "completed_read",
     "completed_read_ref",

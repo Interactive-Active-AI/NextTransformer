@@ -1,5 +1,6 @@
 """Functional residual operators across all supported families."""
 
+from . import research
 from .attnres import depth_attention, depth_attention_ref, multi_query_depth_attention, multi_query_depth_attention_ref
 from .base import (
     add_mix_norm,
@@ -53,6 +54,8 @@ from .msar import (
     temporal,
     temporal_ref,
 )
+from .scaled import scaled_residual_add, scaled_residual_add_norm, scaled_residual_add_norm_ref, scaled_residual_add_ref
+from .xhc import xhc_read, xhc_read_ref, xhc_sparse_write, xhc_sparse_write_ref
 from .simplehc import (
     simplehc_corr_norm,
     simplehc_group_gates,
@@ -111,6 +114,7 @@ __all__ = [
     "more_group_offsets",
     "more_group_read",
     "more_group_write",
+    "research",
     "residual_mix",
     "residual_mix_ref",
     "rms_norm",
@@ -134,5 +138,13 @@ __all__ = [
     "temporal",
     "temporal_ref",
     "value_residual",
+    "scaled_residual_add",
+    "scaled_residual_add_norm",
+    "scaled_residual_add_norm_ref",
+    "scaled_residual_add_ref",
     "value_residual_ref",
+    "xhc_read",
+    "xhc_read_ref",
+    "xhc_sparse_write",
+    "xhc_sparse_write_ref",
 ]

@@ -1,0 +1,133 @@
+{
+  "gpu": "NVIDIA A800-SXM4-80GB",
+  "arch": "sm_80",
+  "planned_ops": {
+    "ihc_moe_d768": {
+      "ref": {
+        "median_ms": 3.6516,
+        "min_ms": 3.6444,
+        "peak_mib": 666.08,
+        "saved_mib": 217.36
+      },
+      "fused": {
+        "median_ms": 1.5708,
+        "min_ms": 1.5616,
+        "peak_mib": 544.69,
+        "saved_mib": 121.66
+      },
+      "speedup": 2.325
+    },
+    "ihc_moe_d1024": {
+      "ref": {
+        "median_ms": 4.5947,
+        "min_ms": 4.5875,
+        "peak_mib": 882.13,
+        "saved_mib": 289.38
+      },
+      "fused": {
+        "median_ms": 1.7428,
+        "min_ms": 1.7357,
+        "peak_mib": 720.75,
+        "saved_mib": 161.69
+      },
+      "speedup": 2.636
+    },
+    "more_moe_d768_g64": {
+      "ref": {
+        "median_ms": 8.2237,
+        "min_ms": 8.2186,
+        "peak_mib": 867.39,
+        "saved_mib": 394.09
+      },
+      "fused": {
+        "median_ms": 4.5312,
+        "min_ms": 4.5005,
+        "peak_mib": 660.89,
+        "saved_mib": 219.59
+      },
+      "speedup": 1.815
+    },
+    "more_moe_d1024_g16": {
+      "ref": {
+        "median_ms": 6.7901,
+        "min_ms": 6.7758,
+        "peak_mib": 1037.51,
+        "saved_mib": 438.13
+      },
+      "fused": {
+        "median_ms": 3.07,
+        "min_ms": 3.0556,
+        "peak_mib": 753.01,
+        "saved_mib": 187.63
+      },
+      "speedup": 2.212
+    },
+    "xhc_16to4_dense2k": {
+      "ref": {
+        "median_ms": 14.6248,
+        "min_ms": 14.6135,
+        "peak_mib": 2300.8,
+        "saved_mib": 795.27
+      },
+      "fused": {
+        "median_ms": 6.6724,
+        "min_ms": 6.6632,
+        "peak_mib": 2205.05,
+        "saved_mib": 602.2
+      },
+      "speedup": 2.192
+    },
+    "rezero_add": {
+      "ref": {
+        "median_ms": 0.7578,
+        "min_ms": 0.7526,
+        "peak_mib": 304.27
+      },
+      "fused": {
+        "median_ms": 0.3062,
+        "min_ms": 0.298,
+        "peak_mib": 160.26
+      },
+      "speedup": 2.475
+    },
+    "rezero_add_norm": {
+      "ref": {
+        "median_ms": 0.8407,
+        "min_ms": 0.8356,
+        "peak_mib": 328.27
+      },
+      "fused": {
+        "median_ms": 0.3707,
+        "min_ms": 0.3645,
+        "peak_mib": 208.29
+      },
+      "speedup": 2.268
+    },
+    "layerscale_add": {
+      "ref": {
+        "median_ms": 0.7578,
+        "min_ms": 0.7526,
+        "peak_mib": 400.27
+      },
+      "fused": {
+        "median_ms": 0.3707,
+        "min_ms": 0.3645,
+        "peak_mib": 160.27
+      },
+      "speedup": 2.044
+    },
+    "layerscale_add_norm": {
+      "ref": {
+        "median_ms": 0.8499,
+        "min_ms": 0.8438,
+        "peak_mib": 424.28
+      },
+      "fused": {
+        "median_ms": 0.5171,
+        "min_ms": 0.512,
+        "peak_mib": 208.31
+      },
+      "speedup": 1.644
+    }
+  }
+}

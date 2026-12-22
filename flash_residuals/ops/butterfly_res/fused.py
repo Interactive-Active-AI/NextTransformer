@@ -820,3 +820,69 @@ def triton_butterfly_write_stats(x: torch.Tensor, y: torch.Tensor, k: torch.Tens
 @torch.compiler.disable
 def triton_butterfly_bf_write_nextstats(x, y, theta, wc, dw, ggate, next_k, reverse_bf: bool):
     return _BfWriteNextStatsFn.apply(x, y, theta, wc, dw, ggate, next_k, reverse_bf)
+
+
+if HAS_TRITON:
+    @triton.jit
+    def _bf_readout_fwd(X, R, OUT, BT, G: tl.constexpr, N: tl.constexpr, DH: tl.constexpr):
+        """Fused ButterflyReadout: collapses [BT, G, N, DH] -> [BT, G*DH] without FP32 8-stream materialization."""
+        pid = tl.program_id(0).to(tl.int64)
+        g = pid % G
+        n_offs = tl.arange(0, N)
+        d_offs = tl.arange(0, DH)
+        tile = n_offs[:, None] * DH + d_offs[None, :]
+        x = tl.load(X + pid * (N * DH) + tile).to(tl.float32)
+        r = tl.load(R + g * (N * DH) + tile).to(tl.float32)
+        out = tl.sum(x * r, axis=0)
+        tl.store(OUT + pid * DH + d_offs, out.to(tl.bfloat16))
+
+    @triton.jit
+    def _bf_readout_bwd(X, R, GO, GX, GR_PART, BT, G: tl.constexpr, N: tl.constexpr, DH: tl.constexpr, CHUNK_T: tl.constexpr):
+        pid = tl.program_id(0).to(tl.int64)
+        g = pid % G
+        cid = pid // G
+        t0 = cid * CHUNK_T
+        t1 = tl.minimum(t0 + CHUNK_T, BT)
+        n_offs = tl.arange(0, N)
+        d_offs = tl.arange(0, DH)
+        tile = n_offs[:, None] * DH + d_offs[None, :]
+        r = tl.load(R + g * (N * DH) + tile).to(tl.float32)
+        gr_acc = tl.zeros((N, DH), dtype=tl.float32)
+        for ti in range(t0, t1):
+            row = ti * G + g
+            x = tl.load(X + row * (N * DH) + tile).to(tl.float32)
+            go = tl.load(GO + row * DH + d_offs).to(tl.float32)
+            gr_acc += x * go[None, :]
+            tl.store(GX + row * (N * DH) + tile, (r * go[None, :]).to(tl.bfloat16))
+        tl.store(GR_PART + (cid * G + g) * (N * DH) + tile, gr_acc)
+
+    class _ButterflyReadoutFn(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, x: torch.Tensor, r: torch.Tensor):
+            B, T, G, N, Dh = x.shape
+            xc, rc = x.contiguous(), r.contiguous()
+            out = torch.empty((B, T, G * Dh), device=x.device, dtype=x.dtype)
+            _bf_readout_fwd[(B * T * G,)](xc, rc, out, B * T, G=G, N=N, DH=Dh, num_warps=2)
+            ctx.r_dtype = r.dtype
+            ctx.save_for_backward(xc, rc)
+            return out
+
+        @staticmethod
+        def backward(ctx, go: torch.Tensor):
+            xc, rc = ctx.saved_tensors
+            B, T, G, N, Dh = xc.shape
+            BT = B * T
+            chunk_t, n_chunks = _pick_bwd_chunk(BT)
+            gx = torch.empty_like(xc)
+            gr_part = torch.empty((n_chunks, G, N, Dh), device=xc.device, dtype=torch.float32)
+            _bf_readout_bwd[(n_chunks * G,)](
+                xc, rc, go.contiguous(), gx, gr_part, BT, G=G, N=N, DH=Dh, CHUNK_T=chunk_t, num_warps=2
+            )
+            return gx, gr_part.sum(dim=0).to(ctx.r_dtype)
+
+    def triton_butterfly_readout(x: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        return _ButterflyReadoutFn.apply(x, r)
+else:
+    def triton_butterfly_readout(x: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        b, t, g, _, dh = x.shape
+        return (x.float() * r.float()).sum(dim=-2).to(x.dtype).reshape(b, t, g * dh)

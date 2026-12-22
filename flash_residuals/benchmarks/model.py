@@ -21,7 +21,10 @@ from flash_residuals.modules.msar import DepthRead as MsarDepthRead
 from flash_residuals.modules.msar import TemporalAugmentation as MsarTemporalAugmentation
 from flash_residuals.modules.simplehc import SimpleHCGroupGates, apply_simplehc_groups_linear
 from flash_residuals.ops.common import rms_norm
+from flash_residuals.ops.hc import hc_mix_write_fast, hc_mix_write_sum_fast, hc_read_pre_norm_fast
 from flash_residuals.ops.msar import completed_read as msar_completed_read
+from flash_residuals.ops.msar import completed_read_fused as msar_completed_read_fused
+from flash_residuals.ops.msar import merge_partial_fused as msar_merge_partial_fused
 from flash_residuals.ops.msar import merge_partial as msar_merge_partial
 from flash_residuals.ops.msar import source_key as msar_source_key
 from flash_residuals.ops.simplehc import simplehc_group_sizes
@@ -190,7 +193,7 @@ class BenchmarkTransformerLM(nn.Module):
                     for k in range(n_sublayers)
                 ]
             )
-            self.butterfly_readout = ButterflyReadout(width, groups=bf_groups, streams=bf_streams)
+            self.butterfly_readout = ButterflyReadout(width, groups=bf_groups, streams=bf_streams, fused=fused)
         elif method in ("gated_torch", "gated_fast"):
             fused = method == "gated_fast"
             self.residual_maps = nn.ModuleList(
@@ -227,8 +230,22 @@ class BenchmarkTransformerLM(nn.Module):
                 x = x + self._run_sublayer(x, k, prenormed=False)
             hidden = x
 
-        elif self.method in ("hc", "hc_torch", "hc_fast"):
-            fused = False if self.method == "hc_torch" else True
+        elif self.method == "hc_fast":
+            streams = x[:, :, None, :].expand(-1, -1, self.streams, -1).contiguous()
+            last_k = len(self.residual_maps) - 1
+            for k, hc in enumerate(self.residual_maps):
+                nh, state, weights = hc_read_pre_norm_fast(
+                    streams, hc.dynamic_alpha, hc.dynamic_beta,
+                    hc.static_alpha, hc.static_beta, hc.alpha_scale, hc.beta_scale,
+                )
+                out = self._run_sublayer(nh, k, prenormed=True)
+                if k == last_k:
+                    hidden = hc_mix_write_sum_fast(state, out, weights)
+                else:
+                    streams = hc_mix_write_fast(state, out, weights)
+
+        elif self.method in ("hc", "hc_torch"):
+            fused = self.method == "hc"
             streams = x[:, :, None, :].expand(-1, -1, self.streams, -1).contiguous()
             for k, hc in enumerate(self.residual_maps):
                 h, mixed, weights = hc.read(streams, fused=fused)
@@ -302,7 +319,7 @@ class BenchmarkTransformerLM(nn.Module):
             # Initial embedding source augmented into 4 streams
             src0 = self.msar_temporals[0](x, fused=fused)
             completed = [src0]
-            completed_keys = [msar_source_key(src0)]
+            completed_keys = None if fused else [msar_source_key(src0)]
             partial_raw: torch.Tensor | None = None
             group_idx = 0
             # Partition layers into depth groups for batched completed_read per group
@@ -320,7 +337,10 @@ class BenchmarkTransformerLM(nn.Module):
                 read_ks = [sk for sk in sub_ks if sk > 0]
                 if read_ks:
                     qs = torch.stack([self.residual_maps[sk].query for sk in read_ks], dim=0)
-                    comp_vals, comp_lse = msar_completed_read(qs, completed, completed_keys, fused=fused)
+                    if fused:
+                        comp_vals, comp_lse = msar_completed_read_fused(qs, completed)
+                    else:
+                        comp_vals, comp_lse = msar_completed_read(qs, completed, completed_keys, fused=False)
                 else:
                     comp_vals = comp_lse = None
                 q_pos = 0
@@ -331,8 +351,11 @@ class BenchmarkTransformerLM(nn.Module):
                         cv = comp_vals[q_pos]
                         cl = comp_lse[q_pos]
                         if partial_raw is not None:
-                            p_streams = partial_raw[:, :, None, :].expand(-1, -1, 4, -1)
-                            streams_h = msar_merge_partial(cv, cl, p_streams, msar_source_key(p_streams), self.residual_maps[sk].query)
+                            if fused:
+                                streams_h = msar_merge_partial_fused(cv, cl, self.residual_maps[sk].query, partial_raw)
+                            else:
+                                p_streams = partial_raw[:, :, None, :].expand(-1, -1, 4, -1)
+                                streams_h = msar_merge_partial(cv, cl, p_streams, msar_source_key(p_streams), self.residual_maps[sk].query)
                         else:
                             streams_h = cv
                         h = self.residual_maps[sk](streams_h)
@@ -346,7 +369,8 @@ class BenchmarkTransformerLM(nn.Module):
                 if group_idx < len(self.msar_temporals) and partial_raw is not None:
                     src_g = self.msar_temporals[group_idx](partial_raw, fused=fused)
                     completed.append(src_g)
-                    completed_keys.append(msar_source_key(src_g))
+                    if not fused:
+                        completed_keys.append(msar_source_key(src_g))
                     partial_raw = None
 
         elif self.method in ("butterfly_res_torch", "butterfly_res_fast"):

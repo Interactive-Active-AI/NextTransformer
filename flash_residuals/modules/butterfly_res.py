@@ -143,7 +143,8 @@ class ButterflySublayer(nn.Module):
 class ButterflyReadout(nn.Module):
     """Stream readout collapsing `[B, T, G, N, Dh]` to `[B, T, G * Dh]`."""
 
-    def __init__(self, width: int, groups: int = 24, streams: int = 8):
+    def __init__(self, width: int, groups: int = 24, streams: int = 8, *, fused: bool = False):
+        self.fused = fused
         super().__init__()
         self.groups = groups
         self.streams = streams
@@ -158,6 +159,10 @@ class ButterflyReadout(nn.Module):
         eta = torch.randn_like(self.readout_r) * 0.02
         self.readout_r.copy_((1.0 / self.streams) + eta - eta.mean(dim=-2, keepdim=True))
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, *, fused: bool | None = None) -> torch.Tensor:
+        use_f = self.fused if fused is None else fused
+        if use_f and can_use_butterfly_triton(x) and x.dtype == torch.bfloat16:
+            from flash_residuals.ops.butterfly_res.fused import triton_butterfly_readout
+            return triton_butterfly_readout(x, self.readout_r)
         b, t, g, _, dh = x.shape
         return (x.float() * self.readout_r.float()).sum(dim=-2).to(x.dtype).reshape(b, t, g * dh)

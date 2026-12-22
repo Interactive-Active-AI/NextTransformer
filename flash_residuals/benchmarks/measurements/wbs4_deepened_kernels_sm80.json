@@ -1,0 +1,152 @@
+{
+  "gpu": "NVIDIA A800-SXM4-80GB",
+  "arch": "sm_80",
+  "e2e_b4_l23": {
+    "dense": {
+      "median_ms": 238.28,
+      "peak_mib": 20159.5,
+      "unique_saved_mib": 16228.3
+    },
+    "hc_torch": {
+      "median_ms": 555.41,
+      "peak_mib": 34565.5,
+      "unique_saved_mib": 26222.6
+    },
+    "hc": {
+      "median_ms": 511.73,
+      "peak_mib": 30152.4,
+      "unique_saved_mib": 21809.4
+    },
+    "hc_fast": {
+      "median_ms": 426.42,
+      "peak_mib": 25797.8,
+      "unique_saved_mib": 21870.8
+    },
+    "mhc_fast": {
+      "median_ms": 291.06,
+      "peak_mib": 24665.9,
+      "unique_saved_mib": 20740.6
+    },
+    "msar_torch": {
+      "median_ms": 1049.81,
+      "peak_mib": 65007.6,
+      "unique_saved_mib": 62760.1
+    },
+    "msar_fast": {
+      "median_ms": 627.54,
+      "peak_mib": 44777.0,
+      "unique_saved_mib": 35880.4
+    },
+    "butterfly_res_torch": {
+      "oom": true
+    },
+    "butterfly_res_fast": {
+      "median_ms": 498.94,
+      "peak_mib": 40257.5,
+      "unique_saved_mib": 31325.1
+    }
+  },
+  "msar_batch_scaling": {
+    "B4": {
+      "msar_torch": {
+        "median_ms": 1049.81,
+        "peak_mib": 65007.6,
+        "unique_saved_mib": 62760.1
+      },
+      "msar_fast": {
+        "median_ms": 627.54,
+        "peak_mib": 44777.0,
+        "unique_saved_mib": 35880.4
+      }
+    },
+    "B6": {
+      "msar_torch": {
+        "oom": true
+      },
+      "msar_fast": {
+        "median_ms": 921.35,
+        "peak_mib": 62559.6,
+        "unique_saved_mib": 53149.3
+      }
+    },
+    "B8": {
+      "msar_torch": {
+        "oom": true
+      },
+      "msar_fast": {
+        "oom": true
+      }
+    }
+  },
+  "attnres_block_vs_full": {
+    "block_S8": {
+      "torch_ref": {
+        "median_ms": 6.29,
+        "peak_mib": 9143.2,
+        "unique_saved_mib": 768.6
+      },
+      "fused_cached_keys": {
+        "median_ms": 3.14,
+        "peak_mib": 8711.2,
+        "unique_saved_mib": 384.6
+      },
+      "fused_recompute_keys": {
+        "median_ms": 4.18,
+        "peak_mib": 8304.0,
+        "unique_saved_mib": 192.5
+      }
+    },
+    "full_S24": {
+      "torch_ref": {
+        "median_ms": 18.83,
+        "peak_mib": 11447.7,
+        "unique_saved_mib": 2305.9
+      },
+      "fused_cached_keys": {
+        "median_ms": 8.39,
+        "peak_mib": 10247.7,
+        "unique_saved_mib": 1153.9
+      },
+      "fused_recompute_keys": {
+        "median_ms": 7.97,
+        "peak_mib": 9074.0,
+        "unique_saved_mib": 577.5
+      }
+    },
+    "full_S46": {
+      "torch_ref": {
+        "median_ms": 35.29,
+        "peak_mib": 14616.4,
+        "unique_saved_mib": 4419.6
+      },
+      "fused_cached_keys": {
+        "median_ms": 12.7,
+        "peak_mib": 12360.4,
+        "unique_saved_mib": 2211.6
+      },
+      "fused_recompute_keys": {
+        "median_ms": 15.06,
+        "peak_mib": 10133.0,
+        "unique_saved_mib": 1106.9
+      }
+    }
+  },
+  "butterfly_readout_sublayer": {
+    "shape": "B=4, T=2048, G=12, N=8, Dh=128",
+    "torch_ref": {
+      "median_ms": 3.253,
+      "mean_ms": 3.253,
+      "peak_mib": 1548.1,
+      "saved_mib": 384.0,
+      "unique_saved_mib": 384.0
+    },
+    "triton_fused": {
+      "median_ms": 0.719,
+      "mean_ms": 0.737,
+      "peak_mib": 438.1,
+      "saved_mib": 192.0,
+      "unique_saved_mib": 192.0
+    },
+    "speedup": 4.52
+  }
+}

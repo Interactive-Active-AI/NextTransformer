@@ -1,0 +1,370 @@
+{
+  "gpu": "NVIDIA A800-SXM4-80GB",
+  "arch": "sm_80",
+  "ops": {
+    "mhc_lite": {
+      "dense_2k_d1536": {
+        "ref": {
+          "median_ms": 6.493,
+          "peak_mib": 692.1,
+          "saved_mib": 410.8
+        },
+        "fused": {
+          "median_ms": 4.825,
+          "peak_mib": 692.1,
+          "saved_mib": 410.8
+        },
+        "speedup": 1.35
+      },
+      "moe_4k_d768": {
+        "ref": {
+          "median_ms": 5.493,
+          "peak_mib": 1254.1,
+          "saved_mib": 413.0
+        },
+        "fused": {
+          "median_ms": 4.739,
+          "peak_mib": 1254.1,
+          "saved_mib": 413.1
+        },
+        "speedup": 1.16
+      },
+      "moe_4k_d1024": {
+        "ref": {
+          "median_ms": 7.166,
+          "peak_mib": 1775.6,
+          "saved_mib": 549.1
+        },
+        "fused": {
+          "median_ms": 6.178,
+          "peak_mib": 1775.6,
+          "saved_mib": 549.2
+        },
+        "speedup": 1.16
+      }
+    },
+    "mhar_h4": {
+      "dense_2k_d1536": {
+        "ref": {
+          "median_ms": 16.227,
+          "peak_mib": 2752.3,
+          "saved_mib": 1347.5
+        },
+        "fused": {
+          "median_ms": 3.548,
+          "peak_mib": 476.4,
+          "saved_mib": 194.0
+        },
+        "speedup": 4.57
+      },
+      "moe_4k_d768": {
+        "ref": {
+          "median_ms": 30.431,
+          "peak_mib": 4655.8,
+          "saved_mib": 2026.5
+        },
+        "fused": {
+          "median_ms": 4.153,
+          "peak_mib": 1236.8,
+          "saved_mib": 294.0
+        },
+        "speedup": 7.33
+      },
+      "moe_4k_d1024": {
+        "ref": {
+          "median_ms": 39.362,
+          "peak_mib": 6312.4,
+          "saved_mib": 2698.5
+        },
+        "fused": {
+          "median_ms": 5.561,
+          "peak_mib": 1749.4,
+          "saved_mib": 390.0
+        },
+        "speedup": 7.08
+      }
+    },
+    "mhar_h8": {
+      "dense_2k_d1536": {
+        "ref": {
+          "median_ms": 18.079,
+          "peak_mib": 2752.3,
+          "saved_mib": 1351.0
+        },
+        "fused": {
+          "median_ms": 2.85,
+          "peak_mib": 480.5,
+          "saved_mib": 196.0
+        },
+        "speedup": 6.34
+      },
+      "moe_4k_d768": {
+        "ref": {
+          "median_ms": 32.18,
+          "peak_mib": 4655.8,
+          "saved_mib": 2037.0
+        },
+        "fused": {
+          "median_ms": 4.325,
+          "peak_mib": 1248.3,
+          "saved_mib": 300.0
+        },
+        "speedup": 7.44
+      },
+      "moe_4k_d1024": {
+        "ref": {
+          "median_ms": 42.361,
+          "peak_mib": 6312.4,
+          "saved_mib": 2709.0
+        },
+        "fused": {
+          "median_ms": 4.546,
+          "peak_mib": 1760.9,
+          "saved_mib": 396.0
+        },
+        "speedup": 9.32
+      }
+    },
+    "delta_attnres": {
+      "dense_2k_d1536": {
+        "ref": {
+          "median_ms": 15.906,
+          "peak_mib": 2752.3,
+          "saved_mib": 1344.9
+        },
+        "fused": {
+          "median_ms": 4.086,
+          "peak_mib": 857.3,
+          "saved_mib": 192.5
+        },
+        "speedup": 3.89
+      },
+      "moe_4k_d768": {
+        "ref": {
+          "median_ms": 28.934,
+          "peak_mib": 4655.8,
+          "saved_mib": 2018.6
+        },
+        "fused": {
+          "median_ms": 6.125,
+          "peak_mib": 1802.8,
+          "saved_mib": 289.5
+        },
+        "speedup": 4.72
+      },
+      "moe_4k_d1024": {
+        "ref": {
+          "median_ms": 37.508,
+          "peak_mib": 6312.4,
+          "saved_mib": 2690.6
+        },
+        "fused": {
+          "median_ms": 8.075,
+          "peak_mib": 2507.4,
+          "saved_mib": 385.5
+        },
+        "speedup": 4.64
+      }
+    },
+    "dar_read_write": {
+      "dense_2k_d1536": {
+        "ref": {
+          "median_ms": 13.891,
+          "peak_mib": 2152.8,
+          "saved_mib": 1633.3
+        },
+        "fused": {
+          "median_ms": 5.319,
+          "peak_mib": 1505.3,
+          "saved_mib": 1201.3
+        },
+        "speedup": 2.61
+      },
+      "moe_4k_d768": {
+        "ref": {
+          "median_ms": 19.75,
+          "peak_mib": 3673.3,
+          "saved_mib": 2403.8
+        },
+        "fused": {
+          "median_ms": 7.352,
+          "peak_mib": 2738.8,
+          "saved_mib": 1779.8
+        },
+        "speedup": 2.69
+      },
+      "moe_4k_d1024": {
+        "ref": {
+          "median_ms": 25.524,
+          "peak_mib": 5001.9,
+          "saved_mib": 3203.8
+        },
+        "fused": {
+          "median_ms": 8.927,
+          "peak_mib": 3755.4,
+          "saved_mib": 2371.8
+        },
+        "speedup": 2.86
+      }
+    },
+    "m3former_g4": {
+      "dense_2k_d1536": {
+        "ref": {
+          "median_ms": 26.954,
+          "peak_mib": 2920.3,
+          "saved_mib": 1448.0
+        },
+        "fused": {
+          "median_ms": 13.1,
+          "peak_mib": 725.8,
+          "saved_mib": 293.0
+        },
+        "speedup": 2.06
+      },
+      "moe_4k_d768": {
+        "ref": {
+          "median_ms": 56.923,
+          "peak_mib": 4823.8,
+          "saved_mib": 2136.0
+        },
+        "fused": {
+          "median_ms": 13.74,
+          "peak_mib": 1504.6,
+          "saved_mib": 399.0
+        },
+        "speedup": 4.14
+      },
+      "moe_4k_d1024": {
+        "ref": {
+          "median_ms": 63.325,
+          "peak_mib": 6536.4,
+          "saved_mib": 2840.0
+        },
+        "fused": {
+          "median_ms": 19.595,
+          "peak_mib": 2096.4,
+          "saved_mib": 527.0
+        },
+        "speedup": 3.23
+      }
+    },
+    "tphc_tp2": {
+      "dense_2k_d1536": {
+        "ref": {
+          "median_ms": 9.567,
+          "peak_mib": 1222.2,
+          "saved_mib": 557.3
+        },
+        "fused": {
+          "median_ms": 6.41,
+          "peak_mib": 1222.2,
+          "saved_mib": 508.0
+        },
+        "speedup": 1.49,
+        "comm_stats": {
+          "tp_size": 2,
+          "tphc_allreduce_bytes": 819200,
+          "naive_allgather_bytes": 100663296,
+          "comm_reduction_ratio": 122.88
+        }
+      },
+      "moe_4k_d768": {
+        "ref": {
+          "median_ms": 9.683,
+          "peak_mib": 1493.2,
+          "saved_mib": 610.3
+        },
+        "fused": {
+          "median_ms": 6.519,
+          "peak_mib": 1493.2,
+          "saved_mib": 511.5
+        },
+        "speedup": 1.49,
+        "comm_stats": {
+          "tp_size": 2,
+          "tphc_allreduce_bytes": 1638400,
+          "naive_allgather_bytes": 100663296,
+          "comm_reduction_ratio": 61.44
+        }
+      },
+      "moe_4k_d1024": {
+        "ref": {
+          "median_ms": 11.585,
+          "peak_mib": 2178.8,
+          "saved_mib": 778.3
+        },
+        "fused": {
+          "median_ms": 8.377,
+          "peak_mib": 2178.8,
+          "saved_mib": 679.6
+        },
+        "speedup": 1.38,
+        "comm_stats": {
+          "tp_size": 2,
+          "tphc_allreduce_bytes": 1638400,
+          "naive_allgather_bytes": 134217728,
+          "comm_reduction_ratio": 81.92
+        }
+      }
+    },
+    "tphc_tp4": {
+      "dense_2k_d1536": {
+        "ref": {
+          "median_ms": 10.117,
+          "peak_mib": 1200.4,
+          "saved_mib": 558.1
+        },
+        "fused": {
+          "median_ms": 6.796,
+          "peak_mib": 1200.4,
+          "saved_mib": 508.8
+        },
+        "speedup": 1.49,
+        "comm_stats": {
+          "tp_size": 4,
+          "tphc_allreduce_bytes": 819200,
+          "naive_allgather_bytes": 100663296,
+          "comm_reduction_ratio": 122.88
+        }
+      },
+      "moe_4k_d768": {
+        "ref": {
+          "median_ms": 10.43,
+          "peak_mib": 1496.7,
+          "saved_mib": 611.8
+        },
+        "fused": {
+          "median_ms": 7.098,
+          "peak_mib": 1496.7,
+          "saved_mib": 513.3
+        },
+        "speedup": 1.47,
+        "comm_stats": {
+          "tp_size": 4,
+          "tphc_allreduce_bytes": 1638400,
+          "naive_allgather_bytes": 100663296,
+          "comm_reduction_ratio": 61.44
+        }
+      },
+      "moe_4k_d1024": {
+        "ref": {
+          "median_ms": 12.144,
+          "peak_mib": 2166.1,
+          "saved_mib": 779.8
+        },
+        "fused": {
+          "median_ms": 8.777,
+          "peak_mib": 2166.1,
+          "saved_mib": 681.3
+        },
+        "speedup": 1.38,
+        "comm_stats": {
+          "tp_size": 4,
+          "tphc_allreduce_bytes": 1638400,
+          "naive_allgather_bytes": 134217728,
+          "comm_reduction_ratio": 81.92
+        }
+      }
+    }
+  }
+}

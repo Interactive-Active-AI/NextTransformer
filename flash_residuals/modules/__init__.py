@@ -8,7 +8,18 @@ from .ihc import IdentityHyperConnection
 from .mhc import ManifoldHyperConnection, SinglePassMHC
 from .more import MultiChannelResidualMapping
 from .msar import DepthRead, TemporalAugmentation
+from .layerscale import LayerScale
+from .research import (
+    DeltaAttentionResidual,
+    DualAttentionResidual,
+    M3FormerResidual,
+    MHCLite,
+    MultiHeadAttentionResidual,
+    TensorParallelHyperConnection,
+)
+from .rezero import ReZero
 from .simplehc import SimpleHCGroupGates
+from .xhc import XHyperConnection
 
 __all__ = [
     "AttentionResidualRead",
@@ -23,5 +34,14 @@ __all__ = [
     "ManifoldHyperConnection",
     "MultiChannelResidualMapping",
     "SimpleHCGroupGates",
+    "LayerScale",
+    "DeltaAttentionResidual",
+    "DualAttentionResidual",
+    "M3FormerResidual",
+    "MHCLite",
+    "MultiHeadAttentionResidual",
+    "ReZero",
+    "TensorParallelHyperConnection",
     "TemporalAugmentation",
+    "XHyperConnection",
 ]
