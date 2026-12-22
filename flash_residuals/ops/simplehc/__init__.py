@@ -59,6 +59,7 @@ def simplehc_group_prepare(
     size: int,
     *,
     fused: bool | None = None,
+    linear: bool = False,
 ):
     """Prepare a SimpleHC group: returns `(norm_h0, state)` for pre-normed sublayer execution.
 
@@ -79,10 +80,10 @@ def simplehc_group_prepare(
     if fused is True:
         if not ok:
             raise ValueError("fused simplehc_group_prepare preconditions not met")
-        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size)
+        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size, linear=linear)
         return nh0, ("triton", state)
     if fused is None and ok:
-        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size)
+        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size, linear=linear)
         return nh0, ("triton", state)
 
     if streams.ndim == 3:
@@ -149,6 +150,7 @@ def simplehc_group_write_and_prepare_next(
     next_size: int,
     *,
     fused: bool | None = None,
+    linear: bool = False,
 ):
     """Cross-group fused boundary: write back previous group and prepare next group.
 
@@ -165,7 +167,7 @@ def simplehc_group_write_and_prepare_next(
         return nh0_next, ("triton", next_inner)
     streams = simplehc_group_write_fused(prev_state, prev_outputs)
     return simplehc_group_prepare(
-        streams, next_projection, next_alpha, next_bias, next_size, fused=fused
+        streams, next_projection, next_alpha, next_bias, next_size, fused=fused, linear=linear
     )
 
 __all__ = [

@@ -18,7 +18,7 @@ from flash_residuals.modules.hc import HyperConnection
 from flash_residuals.modules.mhc import ManifoldHyperConnection
 from flash_residuals.modules.msar import DepthRead as MsarDepthRead
 from flash_residuals.modules.msar import TemporalAugmentation as MsarTemporalAugmentation
-from flash_residuals.modules.simplehc import SimpleHCGroupGates, apply_simplehc_groups_prenormed
+from flash_residuals.modules.simplehc import SimpleHCGroupGates, apply_simplehc_groups_linear
 from flash_residuals.ops.common import rms_norm
 from flash_residuals.ops.msar import completed_read as msar_completed_read
 from flash_residuals.ops.msar import merge_partial as msar_merge_partial
@@ -244,7 +244,7 @@ class BenchmarkTransformerLM(nn.Module):
                 (lambda h, idx_k=k: self._run_sublayer(h, idx_k, prenormed=True))
                 for k in range(2 * self.layers)
             ]
-            hidden = apply_simplehc_groups_prenormed(self.residual_maps, x, fns, fused=True)
+            hidden = apply_simplehc_groups_linear(self.residual_maps, x, fns, fused=True)
 
         elif self.method in ("attnres_torch", "attnres_fast"):
             fused = self.method == "attnres_fast"
