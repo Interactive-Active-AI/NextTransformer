@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
+from pathlib import Path
 import subprocess
 import sys
 
@@ -47,10 +49,70 @@ def test_moe_speedups_selection_and_formal_gate():
 def test_dense_speedups_fast_residuals_selection_and_formal_gate():
     assert dense_speedups.selection("fast_residuals") == set(dense_speedups.FAST_RESIDUALS)
     assert dense_speedups.formal("exact") is True
+    assert dense_speedups.selection("all") == set(dense_speedups.ALL)
+    assert not dense_speedups.selection("all").intersection(dense_speedups.FAST_RESIDUALS)
+    from nexttransformer.models import plugins
+    name = "simplehc.SimpleHC._ordinary_hidden"
+    assert dense_speedups.source_hash(plugins.load("simplehc").model._ordinary_hidden) == dense_speedups.REVIEWED[name]
     for bad in ("simplehc_fast", "mhc_fast", "hc_fast", "fast_residuals", "exact,simplehc_fast"):
         assert dense_speedups.formal(bad) is False
     with pytest.raises(ValueError):
         dense_speedups.selection("nonexistent_dense_patch")
+
+
+def test_experimental_plugins_are_track_specific():
+    root = Path(__file__).resolve().parents[1] / "experiments" / "flash_residuals_plugins"
+    env = dict(os.environ, NEXTTRANSFORMER_METHOD_PATHS=str(root), NEXTT_MOE_METHOD_PATHS=str(root / "moe"),
+               CUDA_VISIBLE_DEVICES="", NANOCHAT_DTYPE="float32")
+    subprocess.run([sys.executable, "-c", """
+import torch
+from moe import plugins
+from moe.model import build_model as build_moe
+from nexttransformer.models.config import debug_config
+from nexttransformer.models.lm import build_model
+from nexttransformer.models.registry import PLUGINS
+
+assert "moe_gated" not in PLUGINS
+for name in ("dense_gated", "dense_single_pass_mhc", "moe_gated"):
+    if name == "moe_gated":
+        cfg = plugins.config_for(name, "d768", debug=True)
+        model = build_moe(cfg, "cpu")
+    else:
+        assert name not in plugins.registry()
+        cfg = debug_config(name)
+        model = build_model(cfg)
+    idx = torch.randint(0, cfg.vocab_size, (2, cfg.sequence_len))
+    model(idx, idx).backward()
+    for key, p in model.named_parameters():
+        if p.requires_grad:
+            assert p.grad is not None and p.grad.isfinite().all(), (name, key)
+"""], env=env, check=True)
+
+
+def test_moe_reinstall_restores_unselected_plugins(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    hc = moe_plugins.module("hc").HyperConnection
+    mhc = moe_plugins.module("mhc").ManifoldHyperConnection
+    simple = moe_plugins.module("simplehc").SimpleHCBlock
+    ihc = moe_plugins.module("ihc")
+    more = moe_plugins.module("more")
+    original = (hc.read, hc.write, mhc.read, mhc.write, simple.forward, ihc.write, more.write_groups)
+    try:
+        moe_speedups.install("fast")
+        patched = simple.forward
+        assert patched is not original[4]
+        moe_speedups.install("fast")
+        assert simple.forward is patched
+        moe_speedups.install("exact")
+        assert (simple.forward, ihc.write, more.write_groups) == original[4:]
+        assert not any(moe_speedups.active(name) for name in moe_speedups.FAST)
+        moe_speedups.install("mhc")
+        assert (hc.read, hc.write) == original[:2]
+        assert mhc.read is not original[2]
+    finally:
+        moe_speedups.uninstall()
+    assert (hc.read, hc.write, mhc.read, mhc.write, simple.forward, ihc.write, more.write_groups) == original
+    assert all(isinstance(vars(cls)["write"], staticmethod) for cls in (hc, mhc))
 
 
 # --- CUDA kernel & MoE integration tests --------------------------------------------------------------------
@@ -206,6 +268,9 @@ def test_moe_speedups_graceful_fallback_on_fp32(caplog):
     ("hc", "hc_fast", False),
     ("mhc", "mhc_fast", False),
     ("simplehc", "simplehc_fast", False),
+    ("simplehc", "exact,simplehc_fast", False),
+    ("mhc", "exact,mhc_fast", False),
+    ("hc", "exact,hc_fast", False),
 ])
 def test_dense_real_model_speedups_parity(method: str, spec: str, bit_exact: bool):
     script = f"""
@@ -245,11 +310,35 @@ def step(model):
     return loss.detach().clone(), grads
 
 ref_loss, ref_grads = step(ref_model)
+ref_trace = ref_model.last_trace
+ref_model.eval()
+with torch.no_grad():
+    ref_logits = ref_model(idx)
+eval_trace = ref_model.last_trace
 
 speedups.install("{spec}")
+speedups.install("{spec}")
+try:
+    speedups.install("fast_residuals")
+except RuntimeError:
+    pass
+else:
+    raise AssertionError("a conflicting selection must be rejected")
 fast_model = build_model(cfg, device).train()
 fast_model.load_state_dict(init_state)
 fast_loss, fast_grads = step(fast_model)
+assert ref_grads.keys() == fast_grads.keys()
+assert fast_model.last_trace == ref_trace
+fast_model.eval()
+with torch.no_grad():
+    assert torch.equal(fast_model(idx), ref_logits)
+    assert fast_model.last_trace == eval_trace
+try:
+    fast_model(idx, kv_cache=object())
+except NotImplementedError:
+    pass
+else:
+    raise AssertionError("the full-sequence model does not support a KV cache")
 
 loss_exact = torch.equal(
     fast_loss.contiguous().view(torch.int32),
@@ -281,6 +370,6 @@ print(json.dumps({{
         assert res["counts"].get("hyper_connection", 0) > 0, res
         assert res["loss_exact"] and res["grad_exact"], res
     else:
-        assert res["counts"].get(spec, 0) > 0, res
+        assert res["counts"].get(spec.split(",")[-1], 0) > 0, res
         assert res["loss_rel"] < 5e-3, res
         assert res["max_grad_rel"] < 3e-2, res

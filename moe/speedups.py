@@ -418,20 +418,28 @@ def install(spec: str = "exact") -> list[str]:
     names = frozenset(selection(spec))
     if not torch.cuda.is_available():
         raise RuntimeError("MoE speedups require CUDA")
-    if "hc_fast" in names:
-        _patch_hc(exact=False)
-    elif "hc" in names:
-        _patch_hc(exact=True)
-    if "mhc_fast" in names:
-        _patch_mhc(exact=False)
-    elif "mhc" in names:
-        _patch_mhc(exact=True)
-    if "simplehc" in names:
-        _patch_simplehc()
-    if "ihc" in names:
-        _patch_ihc()
-    if "more" in names:
-        _patch_more()
+    if names == _installed:
+        return sorted(names)
+    # A new selection replaces the entire previous one, including fast-only plugins.
+    uninstall()
+    try:
+        if "hc_fast" in names:
+            _patch_hc(exact=False)
+        elif "hc" in names:
+            _patch_hc(exact=True)
+        if "mhc_fast" in names:
+            _patch_mhc(exact=False)
+        elif "mhc" in names:
+            _patch_mhc(exact=True)
+        if "simplehc" in names:
+            _patch_simplehc()
+        if "ihc" in names:
+            _patch_ihc()
+        if "more" in names:
+            _patch_more()
+    except Exception:
+        uninstall()
+        raise
     _installed = names
     return sorted(names)
 
@@ -466,4 +474,6 @@ def uninstall() -> None:
         mod.GroupMapping.forward = _originals["more.group.forward"]
         mod.write_scalar = _originals["more.write_scalar"]
         mod.write_groups = _originals["more.write_groups"]
+    _originals.clear()
+    _fallback_logged.clear()
     _installed = None

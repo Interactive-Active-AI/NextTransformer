@@ -253,8 +253,8 @@ def main(argv=None):
     if args.debug:
         config = config.debug()
     track = get_track(config.track)
+    from moe import speedups as moe_speedups
     if args.speedups:
-        from moe import speedups as moe_speedups
         try:
             moe_speedups.selection(args.speedups)
         except ValueError as exc:
@@ -271,8 +271,9 @@ def main(argv=None):
     flops_per_token = record["flops_per_token"] if record else compute.analytic(config)["total"]
 
     if args.speedups and device.type == "cuda":
-        from moe import speedups as moe_speedups
         moe_speedups.install(args.speedups)
+    else:
+        moe_speedups.uninstall()
     model = build_model(config, device)
     dynamic_cost = hasattr(model, "cumulative_flops")
     if dynamic_cost and not record:
@@ -297,7 +298,7 @@ def main(argv=None):
         protocol=PROTOCOL.version, protocol_hash=PROTOCOL.fingerprint, track=track.name, track_hash=track.fingerprint,
         method=config.method, model=config.serialized(), model_hash=config.fingerprint, calibration=calibration,
         formal=args.formal, data_manifest_sha256=manifest_digest, world_size=world, micro_batch=args.micro_batch,
-        accumulation=accumulation, offload_activations=args.offload_activations,
+        accumulation=accumulation, offload_activations=args.offload_activations, speedups=args.speedups,
         torch=torch.__version__, commit=git_commit(), resumed_from=start or None,
         flops_per_token=flops_per_token, parameters=build_model(config, "meta").parameter_counts()))
     if start == 0:

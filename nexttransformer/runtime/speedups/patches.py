@@ -9,7 +9,7 @@ from nanochat.flash_attention import flash_attn
 from nexttransformer.models import backbone, lm, residual, sparse
 from nexttransformer.models.config import HYBRID, LINEAR, LOOPED, MLA, SPARSE
 from nexttransformer.models.registry import PLUGIN_METHODS
-from nexttransformer.runtime.speedups import _count
+from nexttransformer.runtime.speedups import _count, active
 from nexttransformer.runtime.speedups.embed import Lookup
 from nexttransformer.runtime.speedups.hyper import (HcReadMix, HyperWrite, MhcGatingSinkhorn, MhcReadMix,
                                                     NormDualProj, NormProj, SinkhornKnopp)
@@ -471,8 +471,6 @@ def gpt_forward(self, idx, targets=None, kv_cache=None, loss_reduction="mean"):
     return CappedCrossEntropy.apply(logits.view(-1, logits.size(-1)), targets.view(-1), True)
 
 
-
-
 def _attention_branch_prenormed(self, h_normed, idx, physical):
     """Pre-normed attention branch (skips redundant norm(h) when Flash Residuals fused pre-RMSNorm)."""
     c = self.config
@@ -485,99 +483,84 @@ def _attention_branch_prenormed(self, h_normed, idx, physical):
     return out
 
 
+def _residual_input_layout(self, idx, *extra_dims):
+    """Check dispatch before embedding, so fallback records exactly one embedding."""
+    if not (self.training and torch.is_grad_enabled() and idx.is_cuda and COMPUTE_DTYPE == torch.bfloat16):
+        return None
+    # The predicates inspect shape, device and dtype only. No stream storage is needed.
+    return idx.new_empty((), dtype=COMPUTE_DTYPE).expand(*idx.shape, *extra_dims, self.config.width)
+
+
 def fast_simplehc_ordinary_hidden(self, idx):
-    """Fused Flash Residuals BF16 fast path for Dense SimpleHC (K=4 + tail K=2)."""
+    """Fused Flash Residuals BF16 fast path for Dense SimpleHC."""
     from flash_residuals.modules.simplehc import apply_simplehc_groups_linear
     from flash_residuals.ops.simplehc import can_use_simplehc_fast_triton
 
     c = self.config
-    x = self._embed_reference(idx)
-    if (
-        self.training
-        and torch.is_grad_enabled()
-        and bf16(x)
-        and all(
-            can_use_simplehc_fast_triton(x, g.projection, g.alpha, g.bias, g.size)
-            for g in self.residual_maps
-        )
+    layout = _residual_input_layout(self, idx)
+    if layout is None or not all(
+        can_use_simplehc_fast_triton(layout, g.projection, g.alpha, g.bias, g.size)
+        for g in self.residual_maps
     ):
-        _count("simplehc_fast")
-        streams_n = c.option("streams")
-        tokens_n = idx.numel()
-        fns = []
-        for k in range(2 * c.n_layer):
-            if k % 2 == 0:
-                def _attn_fn(nh, _k=k):
-                    self._record("residual_map", sublayer=_k, streams=streams_n, tokens=tokens_n)
-                    return _attention_branch_prenormed(self, nh, idx, _k // 2)
-                fns.append(_attn_fn)
-            else:
-                def _mlp_fn(nh, _k=k):
-                    self._record("residual_map", sublayer=_k, streams=streams_n, tokens=tokens_n)
-                    return self.transformer.h[_k // 2].mlp(nh)
-                fns.append(_mlp_fn)
-        return apply_simplehc_groups_linear(self.residual_maps, x, fns, fused=True), None
-    return ORIGINAL["simplehc_ordinary_hidden"](self, idx)
+        return ORIGINAL["simplehc_ordinary_hidden"](self, idx)
+
+    _count("simplehc_fast")
+    x = self._embed_reference(idx)
+
+    def sublayer(nh, k):
+        out = _attention_branch_prenormed(self, nh, idx, k // 2) if k % 2 == 0 else self.transformer.h[k // 2].mlp(nh)
+        self._record("residual_map", sublayer=k, streams=c.option("streams"), tokens=idx.numel())
+        return out
+
+    fns = [lambda nh, k=k: sublayer(nh, k) for k in range(2 * c.n_layer)]
+    return apply_simplehc_groups_linear(self.residual_maps, x, fns, fused=True), None
 
 
 def fast_residual_hidden(self, idx):
-    """Fused Flash Residuals BF16 fast path for Dense mHC (`mhc_fast`) and HC (`hc_fast`)."""
+    """Fused Flash Residuals BF16 fast path for Dense mHC and HC."""
     c = self.config
-    if c.method == "mhc" and "mhc_fast" in _ACTIVE_FAST_RESIDUALS:
+    if c.method not in ("hc", "mhc") or not active(c.method + "_fast"):
+        return ORIGINAL["residual_hidden"](self, idx)
+    layout = _residual_input_layout(self, idx, c.residual_streams)
+    if layout is None:
+        return ORIGINAL["residual_hidden"](self, idx)
+
+    if c.method == "mhc":
         from flash_residuals.ops.mhc import (
-            can_use_mhc_fast_triton,
-            mhc_mix_write,
-            mhc_mix_write_sum,
-            mhc_read_pre_norm,
+            can_use_mhc_fast_triton, mhc_mix_write, mhc_mix_write_sum, mhc_read_pre_norm,
         )
-        x = self._embed_reference(idx)
-        streams = x[:, :, None].expand(-1, -1, c.residual_streams, -1).contiguous()
-        first = self.residual_maps[0]
-        if (
-            self.training
-            and torch.is_grad_enabled()
-            and can_use_mhc_fast_triton(streams, first.projection, first.bias, first.gates, first.iterations)
-        ):
-            _count("mhc_fast")
-            last_k = len(self.residual_maps) - 1
-            for k, hyper in enumerate(self.residual_maps):
-                nh, state, weights = mhc_read_pre_norm(
-                    streams, hyper.projection, hyper.bias, hyper.gates, hyper.iterations, fused=True
-                )
-                out = _attention_branch_prenormed(self, nh, idx, k // 2) if k % 2 == 0 else self.transformer.h[k // 2].mlp(nh)
-                self._record("residual_map", sublayer=k, streams=c.residual_streams, tokens=idx.numel())
-                if k == last_k:
-                    return mhc_mix_write_sum(state, out, weights, fused=True)
-                streams = mhc_mix_write(state, out, weights, fused=True)
-            return streams.sum(2)
-    if c.method == "hc" and "hc_fast" in _ACTIVE_FAST_RESIDUALS:
-        from flash_residuals.ops import hc as hc_ops
-        if hasattr(hc_ops, "can_use_hc_fast_triton"):
-            x = self._embed_reference(idx)
-            streams = x[:, :, None].expand(-1, -1, c.residual_streams, -1).contiguous()
-            first = self.residual_maps[0]
-            if (
-                self.training
-                and torch.is_grad_enabled()
-                and hc_ops.can_use_hc_fast_triton(streams, first.dynamic_alpha, first.dynamic_beta)
-            ):
-                _count("hc_fast")
-                last_k = len(self.residual_maps) - 1
-                for k, hyper in enumerate(self.residual_maps):
-                    nh, state, weights = hc_ops.hc_read_pre_norm_fast(
-                        streams, hyper.dynamic_alpha, hyper.dynamic_beta,
-                        hyper.static_alpha, hyper.static_beta, hyper.alpha_scale, hyper.beta_scale,
-                    )
-                    out = _attention_branch_prenormed(self, nh, idx, k // 2) if k % 2 == 0 else self.transformer.h[k // 2].mlp(nh)
-                    self._record("residual_map", sublayer=k, streams=c.residual_streams, tokens=idx.numel())
-                    if k == last_k:
-                        return hc_ops.hc_mix_write_sum_fast(state, out, weights)
-                    streams = hc_ops.hc_mix_write_fast(state, out, weights)
-                return streams.sum(2)
-    return ORIGINAL["residual_hidden"](self, idx)
+        if not all(can_use_mhc_fast_triton(layout, h.projection, h.bias, h.gates, h.iterations)
+                   for h in self.residual_maps):
+            return ORIGINAL["residual_hidden"](self, idx)
 
+        def read(streams, h):
+            return mhc_read_pre_norm(streams, h.projection, h.bias, h.gates, h.iterations, fused=True)
 
-_ACTIVE_FAST_RESIDUALS = set()
+        write, write_sum = mhc_mix_write, mhc_mix_write_sum
+    else:
+        from flash_residuals.ops import hc
+        if not all(hc.can_use_hc_fast_triton(layout, h.dynamic_alpha, h.dynamic_beta) for h in self.residual_maps):
+            return ORIGINAL["residual_hidden"](self, idx)
+
+        def read(streams, h):
+            return hc.hc_read_pre_norm_fast(
+                streams, h.dynamic_alpha, h.dynamic_beta, h.static_alpha, h.static_beta, h.alpha_scale, h.beta_scale,
+            )
+
+        write, write_sum = hc.hc_mix_write_fast, hc.hc_mix_write_sum_fast
+
+    _count(c.method + "_fast")
+    x = self._embed_reference(idx)
+    streams = x[:, :, None].expand(-1, -1, c.residual_streams, -1).contiguous()
+    for k, hyper in enumerate(self.residual_maps):
+        nh, state, weights = read(streams, hyper)
+        out = _attention_branch_prenormed(self, nh, idx, k // 2) if k % 2 == 0 else self.transformer.h[k // 2].mlp(nh)
+        self._record("residual_map", sublayer=k, streams=c.residual_streams, tokens=idx.numel())
+        if k == len(self.residual_maps) - 1:
+            return write_sum(state, out, weights)
+        streams = write(state, out, weights)
+    return streams.sum(2)
+
 
 ORIGINAL = {}
 
@@ -659,7 +642,5 @@ def apply(names):
         ORIGINAL["simplehc_ordinary_hidden"] = shc_cls._ordinary_hidden
         shc_cls._ordinary_hidden = fast_simplehc_ordinary_hidden
     if "mhc_fast" in names or "hc_fast" in names:
-        _ACTIVE_FAST_RESIDUALS.clear()
-        _ACTIVE_FAST_RESIDUALS.update(names & {"mhc_fast", "hc_fast"})
         ORIGINAL["residual_hidden"] = lm.ReferenceLM._residual_hidden
         lm.ReferenceLM._residual_hidden = fast_residual_hidden

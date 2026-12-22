@@ -123,10 +123,17 @@ def main(argv=None):
     p.add_argument("--output", type=Path)
     args = p.parse_args(argv)
     methods = ["baseline", *[m for m in args.methods.split(",") if m and m != "baseline"]]
+    from moe import speedups as moe_speedups
+    if args.speedups:
+        try:
+            moe_speedups.selection(args.speedups)
+        except ValueError as exc:
+            p.error(str(exc))
     rank, world, device = initialize()
     if args.speedups and device.type == "cuda":
-        from moe import speedups as moe_speedups
         moe_speedups.install(args.speedups)
+    else:
+        moe_speedups.uninstall()
     results = [measure(m, args.track, args.resources, args.micro_batch, rank, world, device,
                        warmup=args.warmup, steps=args.steps, debug=args.debug,
                        offload_activations=args.offload_activations, speedups=args.speedups) for m in methods]
