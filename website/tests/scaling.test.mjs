@@ -177,3 +177,17 @@ test('Looped R4 primary T4 runs populate all three T4 Looped slots and l32 stays
   const open = openCells(published, t4);
   assert.ok(!open.some(cell => cell.family === 'looped'));
 });
+
+test('Hybrid KDA–DSA T4 runs populate all three T4 Hybrid slots', () => {
+  const runsDir = new URL('../../results/scaling/runs/', import.meta.url);
+  const runFiles = readdirSync(runsDir).filter(name => name.endsWith('.json'));
+  const allRuns = runFiles.map(name => JSON.parse(readFileSync(new URL(name, runsDir))));
+  const published = publishedRecords(allRuns, t4);
+  for (const depth of t4.depths) {
+    const slot = `kda-dsa-T4-L${depth}`;
+    assert.ok(published.has(slot), `missing published T4 slot ${slot}`);
+    assert.equal(published.get(slot).id, slot);
+  }
+  const open = openCells(published, t4);
+  assert.ok(!open.some(cell => cell.family === 'kda-dsa'));
+});

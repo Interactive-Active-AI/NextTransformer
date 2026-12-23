@@ -194,3 +194,25 @@ def test_expert_looped_export_distinguishes_executed_and_stored_layers(tmp_path,
     row = export.record(tmp_path / "run", config, "looped-experiment", "Looped", "looped")
     assert row["model"]["layers"] == len(arch.execution_order) == 20
     assert row["model"]["uniqueLayers"] == len(set(arch.execution_order)) == 13
+
+
+def test_expert_export_handles_recompute_policy_without_cache_expert_weights(tmp_path, monkeypatch):
+    from nexttransformer.scaling.expert_model import load_architecture
+
+    arch = load_architecture("kda-dsa-T4-L20")
+    config = tmp_path / "hybrid.json"
+    config.write_text(json.dumps({"model": asdict(arch), "train": json.loads(CONFIG.read_text())["train"],
+                                  "cost_proof": "unused-in-export"}))
+    run = tmp_path / "run"
+    write_run(run, config=config)
+    prov_path = run / "provenance.json"
+    prov = json.loads(prov_path.read_text())
+    prov["recompute_policy"] = "kda"
+    prov["recompute_layers"] = 15
+    prov.pop("cache_expert_weights", None)
+    prov_path.write_text(json.dumps(prov))
+    monkeypatch.setattr(export, "REPO", tmp_path)
+    row = export.record(run, config, "kda-dsa-T4-L20", "Hybrid (KDA\u2013DSA) \u00b7 T4-L20 \u00b7 2K", "kda-dsa")
+    assert row["training"]["recomputePolicy"] == "kda"
+    assert row["training"]["recomputedPhysicalLayers"] == 15
+    assert "cacheExpertWeights" not in row["training"]

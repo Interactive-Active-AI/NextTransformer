@@ -1,0 +1,261 @@
+{
+ "id": "kda-dsa-T4-L28",
+ "name": "Hybrid (KDA–DSA) · T4-L28 · 2K",
+ "family": "kda-dsa",
+ "protocol": "nextt-scale-2k-v1",
+ "config": "configs/scaling/t4_kda_dsa_l28.json",
+ "configSha256": "555953920726c0d7cee2b7fa6bd808a9077de381c7e0b0b615de3c64598dcb59",
+ "model": {
+  "layers": 28,
+  "uniqueLayers": 28,
+  "width": 1792,
+  "heads": 14,
+  "ffnWidth": 7168,
+  "expertWidth": 448,
+  "routedExperts": 256,
+  "topK": 8,
+  "sharedExperts": 1,
+  "sequenceLength": 2048,
+  "vocabSize": 32768,
+  "pattern": [
+   "KDA",
+   "KDA",
+   "KDA",
+   "DSA"
+  ],
+  "burninSteps": 512,
+  "sparseTopK": 256
+ },
+ "parameters": {
+  "total": 11734436306,
+  "blocks": 11616995712,
+  "activeExecutedBlocks": 865683840,
+  "blocksAndHead": 11675715968
+ },
+ "training": {
+  "steps": 37728,
+  "inputTokens": 39560675328,
+  "globalBatchTokens": 1048576,
+  "worldSize": 8,
+  "microBatch": 8,
+  "gradientAccumulation": 8,
+  "expertParallelSize": 2,
+  "recomputePolicy": "kda",
+  "recomputedPhysicalLayers": 21,
+  "theoreticalGflopsPerToken": 5.810208911929688,
+  "trainingFlopsEstimate": 2.300006072284302e+20,
+  "gpuHours": 641.1336825457523,
+  "medianMfu": 0.10984904692465723
+ },
+ "source": {
+  "sha256": "84a47720de09fbcd30f3eaba0c08fcfbdf86d03738fe16ee7c034ae98d74f518",
+  "nativeManifestSha256": "7f37aebc75cf8b451fd9c9a1b19d71a6012f7f94678bf5dfbcb23aa12f6c5474",
+  "dataSha256": "c694fefb96ebc78590c5b8d477ed8b8c64c5bbab56941e4eb4cc8ea24c24693a",
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "attention": "fa3"
+ },
+ "val": [
+  {
+   "step": 0,
+   "value": 3.168822977160064
+  },
+  {
+   "step": 1000,
+   "value": 0.8231915843459072
+  },
+  {
+   "step": 2000,
+   "value": 0.7765773955708836
+  },
+  {
+   "step": 3000,
+   "value": 0.7547714844211411
+  },
+  {
+   "step": 4000,
+   "value": 0.7410547962300869
+  },
+  {
+   "step": 5000,
+   "value": 0.7309085590180278
+  },
+  {
+   "step": 6000,
+   "value": 0.7233548804216512
+  },
+  {
+   "step": 7000,
+   "value": 0.7173718020904415
+  },
+  {
+   "step": 8000,
+   "value": 0.7125776322435639
+  },
+  {
+   "step": 9000,
+   "value": 0.7081075249472286
+  },
+  {
+   "step": 10000,
+   "value": 0.704748555780003
+  },
+  {
+   "step": 11000,
+   "value": 0.70218190121228
+  },
+  {
+   "step": 12000,
+   "value": 0.6989256750667369
+  },
+  {
+   "step": 13000,
+   "value": 0.6983263310716975
+  },
+  {
+   "step": 14000,
+   "value": 0.6932731207452235
+  },
+  {
+   "step": 15000,
+   "value": 0.6883426199313313
+  },
+  {
+   "step": 16000,
+   "value": 0.6841475030227745
+  },
+  {
+   "step": 17000,
+   "value": 0.6825283544969373
+  },
+  {
+   "step": 18000,
+   "value": 0.7065556687347428
+  },
+  {
+   "step": 19000,
+   "value": 0.7156341934801147
+  },
+  {
+   "step": 20000,
+   "value": 0.6923830110882551
+  },
+  {
+   "step": 21000,
+   "value": 0.6797331621937321
+  },
+  {
+   "step": 22000,
+   "value": 0.6764406121697017
+  },
+  {
+   "step": 23000,
+   "value": 0.6783475575789378
+  },
+  {
+   "step": 24000,
+   "value": 0.665477728016461
+  },
+  {
+   "step": 25000,
+   "value": 0.6648854275940128
+  },
+  {
+   "step": 26000,
+   "value": 0.6724015598736838
+  },
+  {
+   "step": 27000,
+   "value": 0.6601958635318173
+  },
+  {
+   "step": 28000,
+   "value": 0.6562875539138159
+  },
+  {
+   "step": 29000,
+   "value": 0.6533584755200328
+  },
+  {
+   "step": 30000,
+   "value": 0.6502360772537239
+  },
+  {
+   "step": 31000,
+   "value": 0.6479719470393633
+  },
+  {
+   "step": 32000,
+   "value": 0.6459818758312815
+  },
+  {
+   "step": 33000,
+   "value": 0.6440331928885914
+  },
+  {
+   "step": 34000,
+   "value": 0.6421834692302415
+  },
+  {
+   "step": 35000,
+   "value": 0.6408180639517214
+  },
+  {
+   "step": 36000,
+   "value": 0.6394319354348336
+  },
+  {
+   "step": 37000,
+   "value": 0.6383911166089493
+  },
+  {
+   "step": 37728,
+   "value": 0.6378829315781904
+  }
+ ],
+ "core": [
+  {
+   "step": 20000,
+   "value": 0.2749040515909453
+  },
+  {
+   "step": 37728,
+   "value": 0.3486570736179979
+  }
+ ],
+ "finalBpb": {
+  "val": 0.6353230017666969,
+  "train": 0.6377733768638933
+ },
+ "finalCore": {
+  "value": 0.3486570736179979,
+  "tasks": {
+   "hellaswag_zeroshot": 0.5651596387227377,
+   "jeopardy": 0.2706660330295563,
+   "bigbench_qa_wikidata": 0.5790069103240967,
+   "arc_easy": 0.7121211687723795,
+   "arc_challenge": 0.342434565226237,
+   "copa": 0.3799999952316284,
+   "commonsense_qa": 0.3212530761957168,
+   "piqa": 0.5778019428253174,
+   "openbook_qa": 0.22933336098988852,
+   "lambada_openai": 0.5142635107040405,
+   "hellaswag": 0.5845448970794678,
+   "winograd": 0.5091575384140015,
+   "winogrande": 0.20126283168792725,
+   "bigbench_dyck_languages": 0.055000003427267075,
+   "agi_eval_lsat_ar": 0.08695649355649947,
+   "bigbench_cs_algorithms": 0.38863635063171387,
+   "bigbench_operators": 0.18095238506793976,
+   "bigbench_repeat_copy_logic": 0.03125,
+   "squad": 0.5029328465461731,
+   "coqa": 0.3512463867664337,
+   "boolq": 0.10429747481095164,
+   "bigbench_language_identification": 0.18217820958598088
+  }
+ },
+ "links": {
+  "wandb": null,
+  "checkpoint": null
+ }
+}

@@ -162,7 +162,8 @@ def record(run, config, run_id, name, family, wandb=None, checkpoint=None):
                         if 'expert_parallel_size' in provenance else {}),
                      **({'recomputePolicy': provenance['recompute_policy'],
                          'recomputedPhysicalLayers': provenance['recompute_layers'],
-                         'cacheExpertWeights': provenance['cache_expert_weights']}
+                         **({'cacheExpertWeights': provenance['cache_expert_weights']}
+                            if 'cache_expert_weights' in provenance else {})}
                         if 'recompute_policy' in provenance else {}),
                      'theoreticalGflopsPerToken': theoretical_gflops,
                      'trainingFlopsEstimate': float(last['training_flops_estimate']), 'gpuHours': last['gpu_hours'],
