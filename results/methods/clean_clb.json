@@ -1,0 +1,33 @@
+{
+ "id": "clean_clb",
+ "name": "Clean-CLB",
+ "family": "residual",
+ "tagline": "Zero-x0, pure-rational closed-loop SO(8) butterfly residual working memory with exact analytical reversible inversion.",
+ "description": "Clean-CLB distills multi-stream residual working memory into four strictly Markovian, zero-x0, pure-rational equations with no sin/cos/exp/log/tanh transcendentals in state transitions or geometric features, no per-channel write tensor W_c, and no slot-key tables. At every sublayer, a posterior closed-loop controller f(X_l, Y_l) combines first-order semantic cues with unified bounded Inverse-Cayley invariants phi(X_l, Y_l) in [-1, 1] to drive a 3-stage 12-angle rational Cayley SO(8) rotation, a zero-curvature asymmetric rational carry gamma(u) in (1-eps_neg, 1+eps_pos) (with depth-capped positive amplification and unclamped erasure), and scalar write allocation. Exact analytical reversible inversion packed in group-scaled FP16 (anchor_every=2) eliminates the multi-stream activation memory tax while cutting maximum gradient norm after step 500 by 28x relative to butterfly_res v1.",
+ "paperTitle": "Clean-CLB: Pure-Rational Closed-Loop Butterfly Residual Working Memory",
+ "paperUrl": "https://github.com/yanghu819/butterflyres",
+ "mechanism": [
+  "Strictly Markovian 8-stream state (G=24 groups of Dh=64) with zero x0 skip connections across depth",
+  "Posterior closed-loop controller f(X_l, Y_l) uniting first-order semantic cues with bounded Inverse-Cayley geometric invariants (a-b)/(a+b) in [-1, 1]",
+  "Pure-rational 3-stage 12-angle Cayley SO(8) orthogonal transport plus zero-curvature asymmetric rational carry gamma(u) in (0.32, 1.12)",
+  "Exact analytical reversible backward inversion in group-scaled FP16 (anchor_every=2) inside single-warp Triton kernels with exact pure-PyTorch fallback"
+ ],
+ "limitations": "Single seed 42. Calibration narrowed FFN width to 5888 (+0.836% FLOPs vs SSSL anchor). Strictly token-wise Markovian state across depth (no temporal convolutions or n-gram memory). Uses 3-role Q/K/V attention readout in the formal run (1-role black-box variant is also supported).",
+ "diagram": "custom",
+ "architecture": {
+  "kind": "custom",
+  "nodes": ["Broadcast to 8 streams", "Channel readout (Q/K/V or 1-Role)", "23 attention/MLP layers", "Closed-loop Cayley SO(8) + rational carry", "Analytical reversible inversion"],
+  "loop": false
+ },
+ "blocks": 23,
+ "ffn": 5888,
+ "params": 1354114632,
+ "flops": 4.711436543742082,
+ "error": 0.8355070688561117,
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/clean_clb/__init__.py",
+ "cohort": "reference-v1",
+ "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#full-attention-dense-and-residual-family",
+ "costModel": "reference-aten-math-v2",
+ "owner": "yanghu819",
+ "order": 57
+}
