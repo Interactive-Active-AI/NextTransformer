@@ -23,6 +23,8 @@ Both share the Dense shell and were trained as independent single-segment runs: 
 (Standard Residual) and **+0.160%** (Block AttnRes). Read-only audits of both run directories found no problems. Read
 AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed in four segments and reached 35.3278 CORE ×100. Its run notes include the registered switch to log-space Sinkhorn and the paired comparison. [HC](./hc/) completed in four segments with unchanged source and reached 35.0943 CORE ×100, second on CORE; its run notes compare the whole Residual family.
 
+- [Clean-CLB](./clean_clb/) (`clean_clb`) completed one uninterrupted segment with a clean read-only audit: periodic validation BPB **0.654836** (**0.652031** independent final), CORE ×100 **36.6814**, cumulative compute **+0.8355%** versus the SSSL anchor.
+
 ## Linear attention
 
 - [GSA + QK-norm](./gsa_qknorm/) reached 28.1720 CORE ×100 with 64 slots and per-head QK normalization.
