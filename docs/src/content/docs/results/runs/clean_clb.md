@@ -18,7 +18,7 @@ CORE x100** (6-checkpoint mean CORE x100: **29.72**). The calibrated model has 2
 5,888, and **1,354,114,632 parameters** (`4.711437 GFLOPs/token`, `+0.8355%` vs the SSSL compute anchor).
 
 Relative to the Dense Baseline, Clean-CLB improves periodic validation BPB by **-0.01234**, independent final
-validation BPB by **-0.01243**, and final CORE x100 by **+3.58**. Relative to our earlier `butterfly_res` submission
+validation BPB by **-0.01243**, and final CORE x100 by **+3.59**. Relative to our earlier `butterfly_res` submission
 (PR #128), Clean-CLB improves both periodic (**-0.00060**) and final (**-0.00056**) validation BPB while cutting peak
 gradient norm after step 500 by **28x** (`0.4961` vs `13.7637`), running faster with lower activation memory via
 analytical reversibility, and eliminating all `x0` skip dependencies.
