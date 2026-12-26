@@ -15,6 +15,7 @@ ordered by CORE. Arena entries (auto-research) rank on CORE only; their validati
 | Model | Family | Val BPB ↓ | Δ BPB | CORE ↑ | Δ CORE | Training GFLOPs / token |
 |---|---|---:|---:|---:|---:|---:|
 | **[Dense Baseline](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/dense_full.json)** | baseline | 0.6672 | — | 33.10 | — | 4.675 |
+| [LoomFormer](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/loomformer.json) | residual | 0.6574 | -0.0098 | 36.88 | +3.78 | 4.655 |
 | [ButterflyRes](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) | residual | 0.6554 | -0.0117 | 36.76 | +3.66 | 4.713 |
 | [MSAR](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/msar.json) | residual | 0.6610 | -0.0061 | 36.75 | +3.65 | 4.716 |
 | [Clean-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/clean_clb.json) | residual | 0.6548 | -0.0123 | 36.68 | +3.59 | 4.711 |

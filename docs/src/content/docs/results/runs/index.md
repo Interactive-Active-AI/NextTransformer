@@ -24,6 +24,7 @@ Both share the Dense shell and were trained as independent single-segment runs: 
 AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed in four segments and reached 35.3278 CORE ×100. Its run notes include the registered switch to log-space Sinkhorn and the paired comparison. [HC](./hc/) completed in four segments with unchanged source and reached 35.0943 CORE ×100, second on CORE; its run notes compare the whole Residual family.
 
 - [Clean-CLB](./clean_clb/) (`clean_clb`) completed one uninterrupted segment with a clean read-only audit: periodic validation BPB **0.654836** (**0.652031** independent final), CORE ×100 **36.6814**, cumulative compute **+0.8355%** versus the SSSL anchor.
+- [LoomFormer](./loomformer/) (`loomformer`) completed one uninterrupted segment with a clean read-only audit: periodic validation BPB **0.657413** (**0.654567** independent final), CORE ×100 **36.8754**, cumulative compute **−0.3695%** versus the SSSL anchor.
 
 ## Linear attention
 
