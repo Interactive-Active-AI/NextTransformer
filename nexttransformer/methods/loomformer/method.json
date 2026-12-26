@@ -1,0 +1,43 @@
+{
+  "name": "loomformer",
+  "family": "residual",
+  "title": "LoomFormer (Rewirable Circuits via Loom Attention)",
+  "paper": {
+    "title": "Rewirable Circuits in Transformers with Loom Attention",
+    "url": "https://arxiv.org/abs/2611.30634"
+  },
+  "options": {
+    "d_k": 32,
+    "d_r": 256,
+    "rope_dim": 32,
+    "rope_overwrite": true,
+    "ffn_m_width": 2304,
+    "use_ve": true,
+    "read_key_eps": 0.0001,
+    "read_key_scale": 0.1,
+    "write_eps": 1e-06,
+    "read_gate_init": 0.05,
+    "static_read_gate_init": 0.99,
+    "write_gate_init": 0.1,
+    "m_shift_init": 0.5,
+    "init_std": 0.006,
+    "m_emb_norm": true,
+    "m_ffn_norm": true
+  },
+  "debug_options": {
+    "d_k": 8,
+    "d_r": 16,
+    "rope_dim": 8,
+    "rope_overwrite": true,
+    "ffn_m_width": 96,
+    "use_ve": true,
+    "m_emb_norm": true,
+    "m_ffn_norm": true
+  },
+  "shell": {
+    "layers": 22,
+    "mlp_width": 4608,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}
