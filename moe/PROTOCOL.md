@@ -80,8 +80,8 @@ validation runs at step zero, every 500 updates and the final step. The schedule
 and Adam epsilon from the new budget. Both tracks use the shared data order, seed, quantile-balancing groups
 and FLOPs admission windows of this protocol.
 
-For the d1024 baseline on eight 80 GiB A800s, `--offload-activations` stores large BF16 and FP32 tensors
-in pinned host memory during training. It preserves saved values, tensor layouts and the optimizer update.
+For d1024 on eight 80 GiB GPUs, a custom training loop can recompute attention and expert activations
+during backward. Keep the router outside recomputation so its statistics update once per micro-batch.
 Record this setting when comparing throughput.
 
 NextTransformer defines these budgets on the May backbones. Marin's MuonH learning-rate sweep lists
