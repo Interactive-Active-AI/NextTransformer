@@ -15,6 +15,7 @@ Usage (drop-in replacement for FA3):
 """
 import torch
 import torch.nn.functional as F
+from nanochat import ascend
 
 
 # =============================================================================
@@ -84,11 +85,12 @@ def _sdpa_attention(q, k, v, window_size, enable_gqa):
     Tq = q.size(2)
     Tk = k.size(2)
     window = window_size[0]
+    sdpa = ascend.attention if ascend.ENABLED and q.device.type == "npu" else F.scaled_dot_product_attention
 
     # Full context, same length. A left window of Tq-1 already reaches the first key
     # from the last query, so it is exactly causal attention without a mask.
     if (window < 0 or window >= Tq - 1) and Tq == Tk:
-        return F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=enable_gqa)
+        return sdpa(q, k, v, is_causal=True, enable_gqa=enable_gqa)
 
     # Single token generation
     if Tq == 1:
@@ -97,7 +99,7 @@ def _sdpa_attention(q, k, v, window_size, enable_gqa):
             start = max(0, Tk - (window + 1))
             k = k[:, :, start:, :]
             v = v[:, :, start:, :]
-        return F.scaled_dot_product_attention(q, k, v, is_causal=False, enable_gqa=enable_gqa)
+        return sdpa(q, k, v, is_causal=False, enable_gqa=enable_gqa)
 
     # Need explicit mask for sliding window/chunk inference
     device = q.device
@@ -110,7 +112,7 @@ def _sdpa_attention(q, k, v, window_size, enable_gqa):
     if window >= 0 and window < Tk:
         mask = mask & ((row_idx - col_idx) <= window)
 
-    return F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=enable_gqa)
+    return sdpa(q, k, v, attn_mask=mask, enable_gqa=enable_gqa)
 
 # =============================================================================
 # Public API: Same interface as FA3
