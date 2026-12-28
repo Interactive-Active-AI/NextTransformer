@@ -58,15 +58,20 @@ def main() -> None:
     def plot_panel(ax, data, xkey, xlabel, title):
         xs = [r[xkey] for r in data["rows"]]
         xi = np.arange(len(xs))
+        all_ys = [[overhead_pct(r["results"], m) for r in data["rows"]] for m in methods]
         for idx, m in enumerate(methods):
-            ys = [overhead_pct(r["results"], m) for r in data["rows"]]
+            ys = all_ys[idx]
             c = palette[idx % len(palette)]
             ax.plot(xi, ys, marker=markers[idx % len(markers)], linewidth=2.4, markersize=7,
                     color=c, label=labels.get(m, m))
             for i, v in enumerate(ys):
                 if not math.isfinite(v):
                     continue
-                ax.annotate(f"{v:+.1f}%", (xi[i], v), textcoords="offset points", xytext=(0, 8),
+                col_vals = [all_ys[j][i] for j in range(len(methods)) if math.isfinite(all_ys[j][i])]
+                # Place annotation below the point if another curve sits just above it within 2.5%.
+                has_close_above = any(0.0 < (other - v) < 2.5 for other in col_vals)
+                dy = -14 if has_close_above else 8
+                ax.annotate(f"{v:+.1f}%", (xi[i], v), textcoords="offset points", xytext=(0, dy),
                             ha="center", fontsize=9, fontweight="bold", color=c)
         ax.axhline(0, color="#64748B", linewidth=1.0, linestyle=":")
         ax.margins(x=0.085)
