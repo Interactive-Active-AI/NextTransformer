@@ -46,7 +46,7 @@ def main() -> None:
 
     palette = ["#C2410C", "#0F766E", "#1D4ED8", "#7E22CE", "#B45309"]
     markers = ["s", "o", "^", "D", "v"]
-    labels = {"mhc_fast": "mHC Fast (Triton)", "simplehc_fast": "SimpleHC Fast (Triton)", "hc": "HC"}
+    labels = {"mhc_fast": "mHC Fast (Triton)", "ihc_fast": "iHC Fast (Triton)", "simplehc_fast": "SimpleHC Fast (Triton)", "hc": "HC"}
 
     plt.rcParams.update({
         "font.size": 10.5, "axes.titlesize": 12, "axes.labelsize": 11,

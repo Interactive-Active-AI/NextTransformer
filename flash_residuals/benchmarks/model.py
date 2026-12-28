@@ -16,6 +16,7 @@ from flash_residuals.modules.attnres import AttentionResidualRead, MultiQueryAtt
 from flash_residuals.modules.butterfly_res import ButterflyReadout, ButterflySublayer
 from flash_residuals.modules.gated import GatedResidual
 from flash_residuals.modules.hc import HyperConnection
+from flash_residuals.modules.ihc import IdentityHyperConnection, apply_ihc_prenormed
 from flash_residuals.modules.mhc import ManifoldHyperConnection, SinglePassMHC
 from flash_residuals.modules.msar import DepthRead as MsarDepthRead
 from flash_residuals.modules.msar import TemporalAugmentation as MsarTemporalAugmentation
@@ -92,6 +93,8 @@ class BenchmarkTransformerLM(nn.Module):
         "mhc_fast",
         "simplehc_torch",
         "simplehc_fast",
+        "ihc_torch",
+        "ihc_fast",
         "attnres_torch",
         "attnres_fast",
         "msar_torch",
@@ -156,6 +159,11 @@ class BenchmarkTransformerLM(nn.Module):
             sizes = simplehc_group_sizes(n_sublayers, group_size)
             self.residual_maps = nn.ModuleList(
                 [SimpleHCGroupGates(width, streams=streams, size=s) for s in sizes]
+            )
+        elif method in ("ihc_torch", "ihc_fast"):
+            self.residual_maps = nn.ModuleList(
+                [IdentityHyperConnection(width, streams=streams, fused=method == "ihc_fast")
+                 for _ in range(n_sublayers)]
             )
         elif method in ("attnres_torch", "attnres_fast"):
             fused = method == "attnres_fast"
@@ -295,6 +303,21 @@ class BenchmarkTransformerLM(nn.Module):
                 for k in range(2 * self.layers)
             ]
             hidden = apply_simplehc_groups_linear(self.residual_maps, x, fns, fused=True)
+
+        elif self.method == "ihc_torch":
+            streams = x[:, :, None, :].expand(-1, -1, self.streams, -1)
+            for k, ihc in enumerate(self.residual_maps):
+                h, post = ihc.read(streams, fused=False)
+                out = self._run_sublayer(h, k, prenormed=False)
+                streams = ihc.write(streams, out, post, fused=False)
+            hidden = streams.sum(dim=2).to(x.dtype)
+
+        elif self.method == "ihc_fast":
+            fns = [
+                (lambda h, idx_k=k: self._run_sublayer(h, idx_k, prenormed=True))
+                for k in range(2 * self.layers)
+            ]
+            hidden = apply_ihc_prenormed(self.residual_maps, x, fns, fused=True)
 
         elif self.method in ("attnres_torch", "attnres_fast"):
             fused = self.method == "attnres_fast"

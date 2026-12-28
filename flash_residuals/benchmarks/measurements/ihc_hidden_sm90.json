@@ -1,0 +1,213 @@
+{
+  "meta": {
+    "torch": "2.8.0a0+5228986c39.nv25.06",
+    "cuda": "12.9",
+    "capability": "sm_90",
+    "device_memory_bytes": 84942979072,
+    "model": "BenchmarkTransformerLM",
+    "activation_checkpointing": false,
+    "cudagraph": false,
+    "torch_compile": false,
+    "dtype": "bfloat16_autocast",
+    "optimizer": "AdamW(fused=True)",
+    "lr": 0.0001,
+    "triton": "3.3.0",
+    "streams": 4,
+    "group_size": 4,
+    "warmup": 3,
+    "steps": 6
+  },
+  "sweep": "hidden",
+  "rows": [
+    {
+      "width": 1024,
+      "layers": 23,
+      "batch_size": 8,
+      "seq_len": 2048,
+      "results": {
+        "dense": {
+          "ms": 120.34,
+          "mem_gib": 27.07,
+          "params_b": 0.36,
+          "oom": false
+        },
+        "mhc_fast": {
+          "ms": 147.36,
+          "mem_gib": 33.02,
+          "params_b": 0.36,
+          "oom": false
+        },
+        "ihc_torch": {
+          "ms": 415.8,
+          "mem_gib": 52.93,
+          "params_b": 0.36,
+          "oom": false
+        },
+        "ihc_fast": {
+          "ms": 141.94,
+          "mem_gib": 32.79,
+          "params_b": 0.36,
+          "oom": false
+        },
+        "simplehc_fast": {
+          "ms": 128.14,
+          "mem_gib": 28.54,
+          "params_b": 0.36,
+          "oom": false
+        }
+      }
+    },
+    {
+      "width": 1536,
+      "layers": 23,
+      "batch_size": 8,
+      "seq_len": 2048,
+      "results": {
+        "dense": {
+          "ms": 207.78,
+          "mem_gib": 40.92,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "mhc_fast": {
+          "ms": 241.45,
+          "mem_gib": 49.77,
+          "params_b": 0.76,
+          "oom": false
+        },
+        "ihc_torch": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "ihc_fast": {
+          "ms": 234.3,
+          "mem_gib": 49.49,
+          "params_b": 0.75,
+          "oom": false
+        },
+        "simplehc_fast": {
+          "ms": 217.68,
+          "mem_gib": 43.11,
+          "params_b": 0.75,
+          "oom": false
+        }
+      }
+    },
+    {
+      "width": 2048,
+      "layers": 23,
+      "batch_size": 6,
+      "seq_len": 2048,
+      "results": {
+        "dense": {
+          "ms": 243.05,
+          "mem_gib": 46.66,
+          "params_b": 1.29,
+          "oom": false
+        },
+        "mhc_fast": {
+          "ms": 277.27,
+          "mem_gib": 55.49,
+          "params_b": 1.3,
+          "oom": false
+        },
+        "ihc_torch": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "ihc_fast": {
+          "ms": 270.58,
+          "mem_gib": 55.22,
+          "params_b": 1.29,
+          "oom": false
+        },
+        "simplehc_fast": {
+          "ms": 253.18,
+          "mem_gib": 48.84,
+          "params_b": 1.29,
+          "oom": false
+        }
+      }
+    },
+    {
+      "width": 3072,
+      "layers": 23,
+      "batch_size": 4,
+      "seq_len": 2048,
+      "results": {
+        "dense": {
+          "ms": 327.08,
+          "mem_gib": 65.09,
+          "params_b": 2.81,
+          "oom": false
+        },
+        "mhc_fast": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "ihc_torch": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "ihc_fast": {
+          "ms": null,
+          "mem_gib": null,
+          "params_b": null,
+          "oom": true
+        },
+        "simplehc_fast": {
+          "ms": 336.0,
+          "mem_gib": 67.27,
+          "params_b": 2.81,
+          "oom": false
+        }
+      }
+    },
+    {
+      "width": 4096,
+      "layers": 16,
+      "batch_size": 2,
+      "seq_len": 2048,
+      "results": {
+        "dense": {
+          "ms": 215.63,
+          "mem_gib": 58.73,
+          "params_b": 3.49,
+          "oom": false
+        },
+        "mhc_fast": {
+          "ms": 234.01,
+          "mem_gib": 62.89,
+          "params_b": 3.5,
+          "oom": false
+        },
+        "ihc_torch": {
+          "ms": 415.13,
+          "mem_gib": 76.7,
+          "params_b": 3.49,
+          "oom": false
+        },
+        "ihc_fast": {
+          "ms": 232.08,
+          "mem_gib": 62.7,
+          "params_b": 3.49,
+          "oom": false
+        },
+        "simplehc_fast": {
+          "ms": 221.03,
+          "mem_gib": 59.69,
+          "params_b": 3.49,
+          "oom": false
+        }
+      }
+    }
+  ]
+}

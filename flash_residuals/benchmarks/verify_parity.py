@@ -22,6 +22,7 @@ from .model import BenchmarkTransformerLM
 PARITY_PAIRS = {
     "mhc": ("mhc_torch", "mhc_fast"),
     "simplehc": ("simplehc_torch", "simplehc_fast"),
+    "ihc": ("ihc_torch", "ihc_fast"),
 }
 
 
