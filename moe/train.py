@@ -11,8 +11,8 @@ Every run writes to --output:
 
     run.json         provenance (protocol, track, model, cost record and data fingerprints; mode; layout)
     metrics.jsonl    one JSON event per line: train (every 10 updates), val (every 500 updates and the end),
-                     eval (scheduled 7-task MoE-CORE at the track's four evaluation steps),
-                     final (full validation BPB + 15-task final MoE-CORE and probes),
+                     eval (scheduled 6-task MoE-CORE at the track's four evaluation steps),
+                     final (full validation BPB + 11-task final MoE-CORE and probes),
                      throughput (steady-state tokens/s and MFU)
     ledger.json      updates, input tokens and charged training FLOPs
     checkpoint_<step>/  torch.distributed.checkpoint shards (model, optimizer) at evaluation steps and every 1,000 updates
@@ -33,6 +33,7 @@ import torch.distributed as dist
 
 from moe import compute
 from moe.data import Rows, directory, micro_batches, verify
+from moe.evaluation import CURVE_PROTOCOL
 from moe.model import build_model, eager_attention
 from moe.offload import activation_storage
 from moe.spec import PROTOCOL, REPO, learning_rate, load_config, schedule, track as get_track
@@ -297,6 +298,7 @@ def main(argv=None):
     run.write("run.json" if start == 0 else f"run.resume-{start:05d}.json", dict(
         protocol=PROTOCOL.version, protocol_hash=PROTOCOL.fingerprint, track=track.name, track_hash=track.fingerprint,
         method=config.method, model=config.serialized(), model_hash=config.fingerprint, calibration=calibration,
+        curve_protocol=CURVE_PROTOCOL,
         formal=args.formal, data_manifest_sha256=manifest_digest, world_size=world, micro_batch=args.micro_batch,
         accumulation=accumulation, offload_activations=args.offload_activations, speedups=args.speedups,
         torch=torch.__version__, commit=git_commit(), resumed_from=start or None,

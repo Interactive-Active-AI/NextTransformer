@@ -1,12 +1,28 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {buildMoeTracks, moeAddress} from '../app/lib/moe.ts';
+import {buildMoeTracks, hasLegacyCurves, moeAddress} from '../app/lib/moe.ts';
 import {leaderboardEntries, rankingCheckpoint} from '../app/lib/leaderboard.ts';
 
 const small='d768-240tpp', large='d1024-240tpp';
 const path=(area,track,key)=>'moe/'+area+'/'+track+'/'+key+'.json';
 const read=file=>JSON.parse(readFileSync(new URL('../../'+file,import.meta.url),'utf8'));
+test('the Results note follows the selected run and its budget, independently of the baseline', () => {
+  const record = (track, key) => read(path('results', track, key));
+  for (const track of [small, large]) {
+    for (const key of ['baseline', 'hc', 'mhc', 'simplehc', 'ihc']) {
+      assert.equal(hasLegacyCurves(record(track, key)), true);
+    }
+    assert.equal(hasLegacyCurves({track, method: 'new_method'}), false);
+  }
+  for (const key of ['looped_moe', 'loopmoe_full']) assert.equal(hasLegacyCurves(record(small, key)), true);
+  assert.equal(hasLegacyCurves(record(large, 'more')), true);
+  for (const key of ['more', 'mor', 'gated_deltanet', 'gdn2', 'kda_plus', 'mamba3_siso']) {
+    assert.equal(hasLegacyCurves(record(small, key)), false);
+  }
+  assert.equal(hasLegacyCurves({...record(small, 'ihc'), curve_protocol: 'uniform128-mid6-v2'}), false);
+});
+
 function sample() {
   const files={configs:{}, costs:{}, audits:{}, results:{}, plugins:{}};
   for(const [track,key] of [[small,'baseline'],[small,'hc'],[large,'baseline']]){

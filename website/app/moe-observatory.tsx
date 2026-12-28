@@ -3,7 +3,7 @@ import {ArrowRight, ArrowUpRight, X} from 'lucide-react';
 import Chart, {seriesColor} from './learning-chart';
 import Leaderboard from './leaderboard';
 import {docs, REPO_FILE} from './lib/links';
-import {defaultMoeTrack, type MoeModel, type MoeTrack} from './lib/moe';
+import {defaultMoeTrack, hasLegacyCurves, type MoeModel, type MoeTrack} from './lib/moe';
 import {moeTracks} from './lib/moe-data';
 import './moe-observatory.css';
 
@@ -118,7 +118,9 @@ function Results({track,focus,navigate,open}:{track:MoeTrack;focus:MoeModel;navi
       <Chart runs={pair.map(m=>m.run!)} methods={track.models} metric={metric} max={track.updates} cursor={track.updates}
         wide compact allRange ariaLabel={metric==='core'?'Scheduled MoE-CORE by training step':'Sampled validation BPB by training step'}/>
       <div className="plot-caption"><span>Training step</span><span>Measured checkpoints</span></div>
-      <p>Training curves show scheduled 6-task MoE-CORE evaluations. The headline scores come from the final pass over all 11 tasks across four capability clusters and the full six-source validation set.</p>
+      <p>Training curves show scheduled 6-task MoE-CORE evaluations. The headline scores come from the final pass over all 11 tasks across four capability clusters and the full six-source validation set.
+        {hasLegacyCurves(focus.record!) && <> <strong>These curves use the legacy protocol.</strong> Validation BPB sampled the first 128 rows per source, and Mid CORE reused older task scores with updated weights. Current runs sample 128 evenly spaced rows per source and use the updated evaluator for all six tasks.</>}
+      </p>
     </div>
     <details className="moe-detail" open><summary>Final scores by task · 11 tasks</summary>
       <div className="moe-table-wrap"><table><thead><tr><th>Task</th>{pair.map(m=><th key={m.id}>{m.name} · ×100</th>)}</tr></thead>
