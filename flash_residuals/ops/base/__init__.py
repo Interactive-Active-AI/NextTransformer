@@ -14,20 +14,28 @@ from .naive import (
 )
 
 if HAS_TRITON:
+    from flash_residuals.ops.common._primitives import _eager_ops
     from .fused import AddMixNorm, AddNorm, GradSum, MixNorm, ResidualMix, ValueResidual
 else:
     AddMixNorm = AddNorm = GradSum = MixNorm = ResidualMix = ValueResidual = None
 
 
-def _wide_row_ok(x: torch.Tensor) -> bool:
-    n = x.shape[-1] if x.ndim >= 1 else 0
-    return (
-        HAS_TRITON
-        and is_cuda_bf16(x)
-        and n % 4 == 0
-        and 128 < n <= MAX_ROW
-        and x.is_contiguous()
-        and x.data_ptr() % 16 == 0
+def _base_ready(x: torch.Tensor, *others: torch.Tensor, limit: int = MAX_ROW) -> bool:
+    """Check the activations together, leaving transformed tensors to Python."""
+    if not HAS_TRITON or not is_cuda_bf16(x):
+        return False
+    ops = _eager_ops(x)
+    if ops is not None:
+        return ops.base_ready((x, *others), limit)
+    if limit and (not x.ndim or not 128 < x.shape[-1] <= limit or x.shape[-1] % 4):
+        return False
+    return all(
+        is_cuda_bf16(t)
+        and t.device == x.device
+        and t.shape == x.shape
+        and t.is_contiguous()
+        and (not limit or t.data_ptr() % 16 == 0)
+        for t in (x, *others)
     )
 
 
@@ -40,15 +48,7 @@ def residual_mix(
     fused: bool | None = None,
 ) -> torch.Tensor:
     """Compute `a * x + b * x0`, using the bit-exact Triton kernel when eligible."""
-    ok = (
-        HAS_TRITON
-        and is_cuda_bf16(x)
-        and is_cuda_bf16(x0)
-        and x.is_contiguous()
-        and x0.is_contiguous()
-        and x.shape == x0.shape
-        and torch.is_grad_enabled()
-    )
+    ok = torch.is_grad_enabled() and _base_ready(x, x0, limit=0)
     if fused is True:
         if not ok:
             raise ValueError("fused residual_mix requires contiguous CUDA BF16 tensors with grad enabled")
@@ -65,7 +65,7 @@ def add_norm(
     fused: bool | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Compute `(x + d, rms_norm(x + d))`, using the bit-exact Triton kernel when eligible."""
-    ok = _wide_row_ok(x) and is_cuda_bf16(d) and d.shape == x.shape and d.is_contiguous() and d.data_ptr() % 16 == 0
+    ok = _base_ready(x, d)
     if fused is True:
         if not ok:
             raise ValueError("fused add_norm requires contiguous 16-byte-aligned CUDA BF16 tensors with 128 < N <= 8192")
@@ -85,14 +85,7 @@ def mix_norm(
     fused: bool | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Compute `(a * x + b * x0, rms_norm(a * x + b * x0))`, using the bit-exact Triton kernel when eligible."""
-    ok = (
-        _wide_row_ok(x)
-        and is_cuda_bf16(x0)
-        and x0.is_contiguous()
-        and x.shape == x0.shape
-        and x0.data_ptr() % 16 == 0
-        and torch.is_grad_enabled()
-    )
+    ok = torch.is_grad_enabled() and _base_ready(x, x0)
     if fused is True:
         if not ok:
             raise ValueError("fused mix_norm requires contiguous 16-byte-aligned CUDA BF16 tensors with grad enabled")
@@ -113,18 +106,7 @@ def add_mix_norm(
     fused: bool | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Compute `(a * (u + d) + b * x0, rms_norm(...))`, using the bit-exact Triton kernel when eligible."""
-    ok = (
-        _wide_row_ok(u)
-        and is_cuda_bf16(d)
-        and is_cuda_bf16(x0)
-        and d.shape == u.shape
-        and x0.shape == u.shape
-        and d.is_contiguous()
-        and d.data_ptr() % 16 == 0
-        and x0.is_contiguous()
-        and x0.data_ptr() % 16 == 0
-        and torch.is_grad_enabled()
-    )
+    ok = torch.is_grad_enabled() and _base_ready(u, d, x0)
     if fused is True:
         if not ok:
             raise ValueError("fused add_mix_norm requires contiguous 16-byte-aligned CUDA BF16 tensors with grad enabled")
@@ -143,14 +125,8 @@ def value_residual(
 ) -> torch.Tensor:
     """Compute `v + gate.unsqueeze(-1) * e`, using the bit-exact Triton kernel when eligible."""
     ok = (
-        HAS_TRITON
-        and is_cuda_bf16(v)
-        and is_cuda_bf16(e)
-        and gate.dtype == v.dtype
-        and gate.is_cuda
-        and v.is_contiguous()
-        and e.is_contiguous()
-        and gate.is_contiguous()
+        _base_ready(v, e, limit=0) and gate.dtype == v.dtype and gate.device == v.device
+        and gate.is_contiguous() and gate.shape == v.shape[:-1]
     )
     if fused is True:
         if not ok:
