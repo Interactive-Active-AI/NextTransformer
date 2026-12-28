@@ -146,20 +146,24 @@ def test_curve_audit_checks_sampled_rows_and_terminal_tasks(track_name):
     record = json.loads((audit.RESULTS / track_name / "ihc.json").read_text())
     final = record["final"]
     sources = final["val_sources"]
-    samples = {name: dict(rows=128, indices=[i * src["rows"] // 128 for i in range(128)])
+    samples = {name: dict(rows=128, bpb=0.75, indices=[i * src["rows"] // 128 for i in range(128)])
                for name, src in sources.items()}
-    ev = {("eval" if step in track.core_steps else "val", step): dict(val=dict(sources=samples))
+    ev = {("eval" if step in track.core_steps else "val", step): dict(val=dict(sources=samples, macro_bpb=0.75))
           for step in set(track.validation_steps) | set(track.core_steps)}
     last = ev["eval", track.updates]
     last["score"] = audit.mid_core_from_centered(final["centered"])
     terminal = dict(score=final, val=dict(sources=sources))
     assert audit.check_curve_events(track, ev, terminal) == []
+    ev["val", 0]["val"]["macro_bpb"] = 0.70
+    assert any("mean of all six sources" in p for p in audit.check_curve_events(track, ev, terminal))
+    ev["val", 0]["val"]["macro_bpb"] = 0.75
+    for key in [("val", 0), ("eval", track.core_steps[0])]:
+        prefix = dict(rows=128, bpb=0.75, indices=list(range(128)))
+        ev[key]["val"]["sources"] = {**samples, "common_crawl": prefix}
+        assert any(f"common_crawl at step {key[1]}:" in p for p in audit.check_curve_events(track, ev, terminal))
+        ev[key]["val"]["sources"] = samples
     last["score"] = record["evaluations"][-1]
     assert any("terminal Mid CORE" in p for p in audit.check_curve_events(track, ev, terminal))
-    for key in [("val", 0), ("eval", track.core_steps[0])]:
-        ev[key]["val"] = dict(sources={**samples, "common_crawl": dict(rows=128, indices=list(range(128)))})
-        assert any(f"common_crawl at step {key[1]}:" in p for p in audit.check_curve_events(track, ev, terminal))
-        ev[key]["val"] = dict(sources=samples)
 
 
 @pytest.mark.parametrize("track_name", ["d768-240tpp", "d1024-240tpp"])

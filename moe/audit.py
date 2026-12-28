@@ -115,6 +115,9 @@ def complete(e, *, final=False):
     else:
         if "swde" not in recall:
             problems.append("the long task swde is missing")
+        measured = {**short.get("centered", {}), "swde": recall.get("swde")}
+        if any(score.get("centered", {}).get(t) != measured.get(t) for t in MID_ENTRIES):
+            problems.append("scheduled MoE-CORE differs from the measured task scores")
         if not published_scores(score, final=False):
             problems.append("scheduled MoE-CORE was not computed on all 6 tasks")
     return problems
@@ -148,18 +151,26 @@ def check_curve_events(track, ev, final):
     problems = []
     steps = sorted(set(track.validation_steps) | set(track.core_steps))
     sources = final.get("val", {}).get("sources", {})
+    expected = {}
     for source in VALIDATION_SOURCES:
         rows = sources.get(source, {}).get("rows")
         if not isinstance(rows, int) or rows <= 128:
-            problems.append(f"{source}: expected a full validation source with more than 128 rows")
-            continue
-        expected = sample_indices(rows, 128)
-        for step in steps:
-            event = ev.get(("eval", step)) or ev.get(("val", step), {})
-            sample = event.get("val", {}).get("sources", {}).get(source, {})
-            if sample.get("rows") != 128 or sample.get("indices") != expected:
+            return [f"{source}: expected a full validation source with more than 128 rows"]
+        expected[source] = sample_indices(rows, 128)
+    for step in steps:
+        event = ev.get(("eval", step)) or ev.get(("val", step), {})
+        val = event.get("val", {})
+        samples = val.get("sources", {})
+        for source, indices in expected.items():
+            sample = samples.get(source, {})
+            if sample.get("rows") != 128 or sample.get("indices") != indices:
                 problems.append(f"{source} at step {step}: expected 128 evenly spaced validation rows")
-                break
+        if (set(samples) != set(VALIDATION_SOURCES) or not numeric(val.get("macro_bpb"))
+                or not all(numeric(s.get("bpb")) for s in samples.values())
+                or not math.isclose(val["macro_bpb"], sum(s["bpb"] for s in samples.values()) / len(samples))):
+            problems.append(f"step {step}: validation BPB must equal the mean of all six sources")
+        if problems:
+            break
     last = ev.get(("eval", track.updates), {})
     if not matching_mid(last.get("score", {}), final.get("score", {})):
         problems.append("terminal Mid CORE task scores differ from the final evaluation")
