@@ -36,6 +36,17 @@ def test_cpu_dispatch_does_not_depend_on_ascend(monkeypatch):
                                F.scaled_dot_product_attention(x, x, x, is_causal=True))
 
 
+def test_inference_then_training_with_the_same_causal_mask():
+    x = torch.randn(1, 2, 13, 8, requires_grad=True)
+    with torch.inference_mode():
+        ascend.attention(x, x, x, is_causal=True)
+    y = ascend.attention(x, x, x, is_causal=True)
+    # Evicting the mask must not invalidate the one saved for backward.
+    ascend.attention(x[:, :, :4], x[:, :, :4], x[:, :, :4], is_causal=True)
+    y.sum().backward()
+    assert torch.isfinite(x.grad).all()
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_muon_norms_cover_rectangular_matrices_and_zero_rows(dtype):
     x = torch.randn(3, 5, 11, generator=torch.Generator().manual_seed(4), dtype=dtype)
