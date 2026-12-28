@@ -51,6 +51,8 @@ def evaluate(model, val_dir, token_bytes, device, *, rows_per_source=PROTOCOL.va
             if world > 1:
                 dist.all_reduce(sums)
             per_source[source] = dict(rows=count, bpb=(sums[0] / (math.log(2) * sums[2])).item())
+            if indices is not None:
+                per_source[source]["indices"] = indices
     finally:
         model.train(was_training)
     result = dict(sources=per_source, macro_bpb=sum(v["bpb"] for v in per_source.values()) / len(per_source))

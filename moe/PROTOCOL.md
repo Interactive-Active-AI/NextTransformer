@@ -262,6 +262,13 @@ clusters — **STEM** (`arc_easy`), **Knowledge** (`triviaqa`), **General** (`he
   tokens drop earliest few-shot examples first while preserving the leading `<|endoftext|>` token; periodic validation
   BPB scores 128 uniformly strided rows per validation source, and final validation scores every complete row.
 
+New results on both `d768-240tpp` and `d1024-240tpp` must use `uniform128-mid6-v2` throughout training.
+Use the shared evaluator for all six tasks and derive the last Mid CORE from the corresponding final task scores.
+The trainer logs the sampled row indices. The audit verifies them against each full source, checks the six terminal
+scores and binds the exported curves to the passing audit. Only the exact pre-tag records in
+[`curve_history.json`](evaluation/curve_history.json) are exempt. The Results panel identifies the legacy subset,
+which used the first 128 rows per source and reweighted older task scores.
+
 ## Capacity conservation and pre-training gate
 
 To prevent MoE submissions from inflating off-FLOPs capacity with value embeddings, giant lookup tables, or

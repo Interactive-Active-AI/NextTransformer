@@ -12,6 +12,7 @@ the final full validation BPB and 11-task MoE-CORE (plus probes), the ledger (al
 FLOPs within 2% of the track anchor) and a throughput measurement. It never records host names, paths or devices.
 """
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -20,6 +21,8 @@ import sys
 
 from moe import compute
 from moe.budgets import run_protocol
+from moe.evaluation import CURVE_PROTOCOL
+from moe.evaluation.bpb import sample_indices
 from moe.evaluation.score import (
     CLUSTERS,
     final_core_from_centered,
@@ -40,6 +43,9 @@ from moe.spec import PROTOCOL, TRACKS, VALIDATION_SOURCES
 HERE = Path(__file__).resolve().parent
 AUDITS = HERE / "evidence" / "audits"
 RESULTS = HERE / "results"
+CURVE_TRACKS = {"d768-240tpp", "d1024-240tpp"}
+# Only these exact pre-tag exports can pass without curve provenance.
+CURVE_HISTORY = json.loads((HERE / "evaluation/curve_history.json").read_text())
 
 
 def events(run_dir):
@@ -105,12 +111,58 @@ def complete(e, *, final=False):
         if "ruler_mk_niah_4k" not in ruler or "8192" not in ruler or set(recall) != {"swde", "fda_doc_f1"}:
             problems.append("the long tasks or probes are not complete")
         if not published_scores(score, final=True):
-            problems.append("final MoE-CORE was not computed on all 15 entries and probes")
+            problems.append("final MoE-CORE was not computed on all 11 tasks and probes")
     else:
         if "swde" not in recall:
             problems.append("the long task swde is missing")
         if not published_scores(score, final=False):
-            problems.append("scheduled MoE-CORE was not computed on all 7 entries")
+            problems.append("scheduled MoE-CORE was not computed on all 6 tasks")
+    return problems
+
+
+def scheduled_curves(track, ev):
+    val = [[step, (ev.get(("eval", step)) or ev[("val", step)])["val"]["macro_bpb"]] for step in track.validation_steps]
+    evals = []
+    for step in track.core_steps:
+        sc = ev[("eval", step)]["score"]
+        entry = dict(step=step, moe_core=sc["moe_core"], clusters=sc["clusters"],
+                     centered=sc["centered"], probes=sc.get("probes", {}))
+        if "ruler_probe" in sc:
+            entry["ruler_probe"] = sc["ruler_probe"]
+        evals.append(entry)
+    return val, evals
+
+
+def curve_digest(validation, evaluations):
+    payload = json.dumps([validation, evaluations], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def matching_mid(mid, final):
+    """The trainer derives the last six task scores directly from the final pass."""
+    scores = mid.get("centered", {})
+    return all(numeric(scores.get(t)) and scores[t] == final.get("centered", {}).get(t) for t in MID_ENTRIES)
+
+
+def check_curve_events(track, ev, final):
+    problems = []
+    steps = sorted(set(track.validation_steps) | set(track.core_steps))
+    sources = final.get("val", {}).get("sources", {})
+    for source in VALIDATION_SOURCES:
+        rows = sources.get(source, {}).get("rows")
+        if not isinstance(rows, int) or rows <= 128:
+            problems.append(f"{source}: expected a full validation source with more than 128 rows")
+            continue
+        expected = sample_indices(rows, 128)
+        for step in steps:
+            event = ev.get(("eval", step)) or ev.get(("val", step), {})
+            sample = event.get("val", {}).get("sources", {}).get(source, {})
+            if sample.get("rows") != 128 or sample.get("indices") != expected:
+                problems.append(f"{source} at step {step}: expected 128 evenly spaced validation rows")
+                break
+    last = ev.get(("eval", track.updates), {})
+    if not matching_mid(last.get("score", {}), final.get("score", {})):
+        problems.append("terminal Mid CORE task scores differ from the final evaluation")
     return problems
 
 
@@ -126,6 +178,8 @@ def audit(run_dir):
         return [f"unknown track {run.get('track')}"], {}
     protocol = run_protocol(track.name, run.get("protocol_hash"))
     for s in segs:
+        if track.name in CURVE_TRACKS and s.get("curve_protocol") != CURVE_PROTOCOL:
+            problems.append(f"every segment must use {CURVE_PROTOCOL}")
         if not s.get("formal"):
             problems.append("a training segment ran in research mode")
         if s.get("protocol_hash") != protocol.fingerprint:
@@ -149,6 +203,8 @@ def audit(run_dir):
         problems.append("missing final evaluation (full validation BPB and MoE-CORE)")
     else:
         problems += [f"final: {p}" for p in complete(final, final=True)]
+        if track.name in CURVE_TRACKS:
+            problems.extend(check_curve_events(track, ev, final))
     ledger = json.loads((run_dir / "ledger.json").read_text()) if (run_dir / "ledger.json").exists() else {}
     if ledger.get("updates") != track.updates or ledger.get("input_tokens") != track.total_tokens:
         problems.append("ledger does not cover the full token budget")
@@ -175,6 +231,9 @@ def audit(run_dir):
                    world_sizes=sorted({s.get("world_size") for s in segs}), cumulative_gap=gap,
                    updates=ledger.get("updates"), input_tokens=ledger.get("input_tokens"),
                    problems=problems, passed=not problems)
+    if track.name in CURVE_TRACKS and not problems:
+        summary["curve_protocol"] = CURVE_PROTOCOL
+        summary["curve_sha256"] = curve_digest(*scheduled_curves(track, ev))
     return problems, summary
 
 
@@ -186,15 +245,7 @@ def export(run_dir, name, throughput_file=None, note=None):
     track = TRACKS[run["track"]]
     protocol = run_protocol(track.name, run["protocol_hash"])
     ev = events(run_dir)
-    val = [[step, (ev.get(("eval", step)) or ev[("val", step)])["val"]["macro_bpb"]] for step in track.validation_steps]
-    evals = []
-    for step in track.core_steps:
-        sc = ev[("eval", step)]["score"]
-        entry = dict(step=step, moe_core=sc["moe_core"], clusters=sc["clusters"],
-                     centered=sc["centered"], probes=sc.get("probes", {}))
-        if "ruler_probe" in sc:
-            entry["ruler_probe"] = sc["ruler_probe"]
-        evals.append(entry)
+    val, evals = scheduled_curves(track, ev)
     final = ev[("final", track.updates)]
     fsc = final["score"]
     own = [e for (kind, _), e in ev.items() if kind == "throughput"][-1]
@@ -210,6 +261,8 @@ def export(run_dir, name, throughput_file=None, note=None):
                                                 tokens_per_second_per_device=own["tokens_per_second_per_device"],
                                                 mfu=own.get("mfu"), offload_activations=run.get("offload_activations", False))),
                   audit=f"moe/evidence/audits/{track.name}/{run['method']}.json", note=note)
+    if track.name in CURVE_TRACKS:
+        record["curve_protocol"] = summary["curve_protocol"]
     if throughput_file:
         harness = json.loads(Path(throughput_file).read_text())
         mine = next(r for r in harness["results"] if r["method"] == run["method"])
@@ -274,7 +327,8 @@ def upgrade_record(record_path, final_eval_path):
 
 def check_record(path):
     """Validate published evidence without changing the serialized protocol of early formal runs."""
-    r = json.loads(path.read_text())
+    text = path.read_text()
+    r = json.loads(text)
     method, track_name = path.stem, path.parent.name
     track = TRACKS.get(track_name)
     if track is None or (r.get("track"), r.get("method")) != (track_name, method):
@@ -330,6 +384,17 @@ def check_record(path):
             or not math.isclose(final["val_macro_bpb"], sum(v["bpb"] for v in sources.values()) / len(VALIDATION_SOURCES),
                                 rel_tol=1e-6, abs_tol=1e-6)):
         problems.append("invalid final MoE-CORE or full macro BPB")
+    if track_name in CURVE_TRACKS:
+        key = f"{track_name}/{method}"
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        frozen = any(group.get(key) == digest for group in CURVE_HISTORY.values())
+        if not frozen:
+            if r.get("curve_protocol") != CURVE_PROTOCOL or audit_doc.get("curve_protocol") != CURVE_PROTOCOL:
+                problems.append(f"new results and audits must use {CURVE_PROTOCOL}")
+            if audit_doc.get("curve_sha256") != curve_digest(validation, evaluations):
+                problems.append("training curves differ from the audited run")
+            if not evaluations or not matching_mid(evaluations[-1], final):
+                problems.append("terminal Mid CORE task scores differ from the final evaluation")
     from moe.policy import review_moe_policy
     from moe.spec import load_config as load_moe_config
     cfg_obj, _ = load_moe_config(HERE / "configs" / suffix)

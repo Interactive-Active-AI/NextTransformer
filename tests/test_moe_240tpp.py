@@ -138,3 +138,58 @@ def test_activation_offload_preserves_values_strides_and_gradients():
         loss = (x * x).float().sum()
     loss.backward()
     assert torch.equal(x.grad, x.detach() * 2)
+
+
+@pytest.mark.parametrize("track_name", ["d768-240tpp", "d1024-240tpp"])
+def test_curve_audit_checks_sampled_rows_and_terminal_tasks(track_name):
+    track = spec.track(track_name)
+    record = json.loads((audit.RESULTS / track_name / "ihc.json").read_text())
+    final = record["final"]
+    sources = final["val_sources"]
+    samples = {name: dict(rows=128, indices=[i * src["rows"] // 128 for i in range(128)])
+               for name, src in sources.items()}
+    ev = {("eval" if step in track.core_steps else "val", step): dict(val=dict(sources=samples))
+          for step in set(track.validation_steps) | set(track.core_steps)}
+    last = ev["eval", track.updates]
+    last["score"] = audit.mid_core_from_centered(final["centered"])
+    terminal = dict(score=final, val=dict(sources=sources))
+    assert audit.check_curve_events(track, ev, terminal) == []
+    last["score"] = record["evaluations"][-1]
+    assert any("terminal Mid CORE" in p for p in audit.check_curve_events(track, ev, terminal))
+    for key in [("val", 0), ("eval", track.core_steps[0])]:
+        ev[key]["val"] = dict(sources={**samples, "common_crawl": dict(rows=128, indices=list(range(128)))})
+        assert any(f"common_crawl at step {key[1]}:" in p for p in audit.check_curve_events(track, ev, terminal))
+        ev[key]["val"] = dict(sources=samples)
+
+
+@pytest.mark.parametrize("track_name", ["d768-240tpp", "d1024-240tpp"])
+def test_only_unchanged_historical_records_are_exempt(track_name, tmp_path, monkeypatch):
+    suffix = Path(track_name) / "ihc.json"
+    result = tmp_path / suffix
+    result.parent.mkdir()
+    result.write_bytes((audit.RESULTS / suffix).read_bytes())
+    assert audit.check_record(result) == []
+
+    evidence = tmp_path / "audits" / suffix
+    evidence.parent.mkdir(parents=True)
+    summary = json.loads((audit.AUDITS / suffix).read_text())
+    monkeypatch.setattr(audit, "AUDITS", tmp_path / "audits")
+    record = json.loads(result.read_text())
+    record["validation"][0][1] += 0.01
+    result.write_text(json.dumps(record))
+    evidence.write_text(json.dumps(summary))
+    assert any("must use" in p for p in audit.check_record(result))
+
+    record["curve_protocol"] = summary["curve_protocol"] = audit.CURVE_PROTOCOL
+    result.write_text(json.dumps(record))
+    evidence.write_text(json.dumps(summary))
+    assert any("terminal Mid CORE" in p for p in audit.check_record(result))
+    record["evaluations"][-1].update(audit.mid_core_from_centered(record["final"]["centered"]))
+    summary["curve_sha256"] = audit.curve_digest(record["validation"], record["evaluations"])
+    result.write_text(json.dumps(record))
+    evidence.write_text(json.dumps(summary))
+    assert audit.check_record(result) == []
+
+    record["validation"][1][1] += 0.01
+    result.write_text(json.dumps(record))
+    assert "training curves differ from the audited run" in audit.check_record(result)

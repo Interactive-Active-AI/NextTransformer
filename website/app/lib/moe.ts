@@ -1,5 +1,6 @@
 import type {Run} from './types';
 import {computeFromSummary} from './training-compute.ts';
+import curveHistory from '../../../moe/evaluation/curve_history.json' with {type:'json'};
 import methodLabels from '../../data/method-labels.json' with {type:'json'};
 
 export type MoeConfig = {
@@ -24,6 +25,7 @@ export type MoeClusters = {stem: number; knowledge: number; general: number; lon
 type Scores = {moe_core: number; clusters: MoeClusters; centered: Record<string, number>; probes?: Record<string, number>};
 export type MoeRecord = {
   track: string; method: string; name: string; model_hash: string; protocol: string; protocol_hash: string; audit: string;
+  curve_protocol?: string;
   tokens: number; training_flops?: number; validation: [number, number][]; evaluations: (Scores & {step: number})[];
   final: Scores & {val_macro_bpb: number; val_sources: Record<string, {rows: number; bpb: number}>};
 };
@@ -40,6 +42,10 @@ export type MoeFiles = {
   configs: Record<string, MoeConfig>; costs: Record<string, MoeCost>; audits: Record<string, MoeAudit>;
   results: Record<string, MoeRecord>; plugins: Record<string, Plugin>;
 };
+
+export function hasLegacyCurves(record: MoeRecord): boolean {
+  return !record.curve_protocol && Object.hasOwn(curveHistory.legacy, record.track + '/' + record.method);
+}
 
 const names: Record<string, string> = {baseline: 'MoE Baseline', ...methodLabels};
 export const defaultMoeTrack = 'd768-240tpp';
