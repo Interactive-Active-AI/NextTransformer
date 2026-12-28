@@ -120,7 +120,7 @@ function Results({track,focus,navigate,open}:{track:MoeTrack;focus:MoeModel;navi
       <div className="plot-caption"><span>Training step</span><span>Measured checkpoints</span></div>
       <p>Training curves show scheduled 6-task MoE-CORE evaluations. The headline scores come from the final pass over all 11 tasks across four capability clusters and the full six-source validation set.
         {hasLegacyCurves(focus.record!) && <> <strong>These curves use the legacy protocol.</strong> Validation BPB sampled the first 128 rows per source, and Mid CORE reused older task scores with updated weights. Current runs sample 128 evenly spaced rows per source and use the updated evaluator for all six tasks.{' '}
-          <strong>The leaderboard uses the current protocol for Final MoE-CORE and Final BPB, so these differences do not affect final rankings.</strong></>}
+          The leaderboard uses the current protocol for Final MoE-CORE and Final BPB, so these differences do not affect final rankings.</>}
       </p>
     </div>
     <details className="moe-detail" open><summary>Final scores by task · 11 tasks</summary>
