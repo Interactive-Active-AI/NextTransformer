@@ -1,0 +1,39 @@
+{
+  "id": "hyperloop_clean_clb",
+  "name": "Clean-CLB S=4 on Looped Hyperloop (Closed-Loop Cayley SO(4) Residual across Recurrent Loops)",
+  "family": "looped",
+  "tagline": "Parameter-shared 16P->24V looped SSSL Transformer with untied per-virtual-step 4-stream Cayley SO(4) residual working memory.",
+  "description": "Clean-CLB S=4 on Looped Hyperloop (Closed-Loop Cayley SO(4) Residual across Recurrent Loops): scale-free S=4 closed-loop Cayley SO(4) orthogonal multi-stream residual working memory (full_stream_enc=1, rank_h=24) with isotropic 1/K_h sensing and scalar [R, G, 4] readout.",
+  "paperTitle": "ButterflyRes: Orthogonal Multi-Stream Residual Working Memory via Closed-Loop Cayley Rotations",
+  "paperUrl": "https://github.com/yanghu819/butterflyres",
+  "mechanism": [
+    "16 physical blocks unrolled to 24 virtual layers (6 prelude + 3x4 tied core loop + 6 coda) under SSSL sliding-window attention",
+    "Untied per-virtual-sublayer 4-stream Clean-CLB controllers (full_stream_enc=1, rank_h=24, attn_roles=3) disambiguating recurrent passes without untying heavy FFN/Attn weights",
+    "Closed-loop [h_x, h_y] Cayley SO(4) orthogonal transport maintaining full-rank S=4 stream diversity across recurrent loop iterations",
+    "Single-kernel BF16 Triton residual fusion (+0.572% FLOPs vs SSSL anchor)"
+  ],
+  "limitations": "Single seed 42. Calibration set FFN width to 6016 (+0.572% FLOPs vs SSSL anchor). Strictly token-wise S=4 Markovian residual state across depth (zero intra-layer token-mixer edits).",
+  "diagram": "custom",
+  "architecture": {
+    "kind": "custom",
+    "nodes": [
+      "Broadcast to 4 streams",
+      "6 prelude blocks",
+      "3x4 tied loop + untied SO(4) CLB",
+      "6 coda blocks",
+      "Learned 4-stream readout"
+    ],
+    "loop": true
+  },
+  "blocks": 16,
+  "ffn": 6016,
+  "params": 960357562,
+  "flops": 4.6991238047793304,
+  "error": 0.571986322012008,
+  "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/hyperloop_clean_clb/__init__.py",
+  "cohort": "reference-v1",
+  "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#looped-methods",
+  "costModel": "reference-aten-math-v2",
+  "order": 56,
+  "owner": "yanghu819"
+}
