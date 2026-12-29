@@ -4,8 +4,34 @@ Run these commands from a checkout or install the standalone package with
 `pip install './flash_residuals[triton,plots]'`. The benchmark model only imports PyTorch
 and Flash Residuals. Plotting uses Matplotlib. CUDA is required for timings and training parity.
 
+## Block AttnRes and Block MSAR
+
+Block AttnRes groups the queries that read the same completed sources.
+Block MSAR shares this history within a block. At each write it adds the
+new output to the single-stream prefix, then applies that writer's
+length-4, 8 and 12 causal filters to the entire sum. The raw sum and
+three filtered streams feed the next depth read. The [plugin parity
+test](../../tests/test_flash_msar_semantics.py) checks the output and
+gradients against the training plugin.
+
+The [reference](../ops/msar/naive.py) and [Triton operators](../ops/msar/fused.py)
+use the same four streams. The [block reader](../ops/msar/fast_read.py)
+selects [CUDA kernels](../ops/msar/kernels.cu) for supported SM90 shapes
+and software versions. `msar_recompute_fast` reconstructs intermediate values
+during backward to reduce peak memory. The following commands compare
+batches of 1, 2, 4, 6 and 8 and check training against each reference.
+
+```bash
+python -m flash_residuals.benchmarks.bench_e2e --sweep batch --methods dense,attnres_fast,msar_fast,msar_recompute_fast
+python -m flash_residuals.benchmarks.verify_parity --methods attnres,msar,msar_recompute --steps 50
+```
+
+Run `python -m flash_residuals.benchmarks.bench_depth_stack` to time
+the residual stack without the optimizer.
+
 ## Choose a hardware profile
 
+- The [current `sm_90` batch sweep](measurements/batch_sm90.json) covers batches 1, 2, 4, 6 and 8.
 - The [`sm_90` report](reports/sm90.md) preserves the contributor's original timings,
   training comparisons and [submitted leaderboard](reports/sm90.json).
 - The [`sm_80` report](reports/sm80.md) covers the revised kernels in a
@@ -103,6 +129,25 @@ for batch in 4 2 1; do
         --out-json "batch$batch.json"
 done
 ```
+
+## Reproduce the batch figures
+
+With the `plots` extra installed, run this command from the repository root
+to reproduce both `sm_90` figures on CPU.
+
+```bash
+python -m flash_residuals.benchmarks.plot_overhead \
+    --batch-json flash_residuals/benchmarks/measurements/batch_sm90.json \
+    --out-dir flash_residuals/assets
+```
+
+The [batch sweep](measurements/batch_sm90.json) supplies all step times.
+The Pareto chart pairs the largest batch with the official CORE-22 scores
+from [the leaderboard](leaderboard.json). Hollow markers show naive PyTorch
+times and filled markers show optimized overhead relative to Dense. The batch
+chart compares Dense with each family's naive and optimized step times
+on a shared millisecond scale. Both figures mark out-of-memory runs as OOM.
+To plot a new sweep, pass its JSON and choose a separate output directory.
 
 ## Reproduce the scaling figure
 

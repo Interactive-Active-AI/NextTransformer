@@ -3,6 +3,7 @@
 Examples:
     python -m flash_residuals.benchmarks.bench_e2e --sweep hidden --methods dense,simplehc_fast,mhc_fast
     python -m flash_residuals.benchmarks.bench_e2e --sweep depth --methods dense,simplehc_fast,mhc_fast
+    python -m flash_residuals.benchmarks.bench_e2e --sweep batch --methods dense,attnres_fast,msar_fast
     python -m flash_residuals.benchmarks.bench_e2e --width 1536 --layers 23 --batch-size 4 --methods dense,simplehc_torch,simplehc_fast
 """
 
@@ -110,7 +111,7 @@ def bench_one(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="End-to-end training step benchmark for flash_residuals.")
-    ap.add_argument("--sweep", choices=("none", "hidden", "depth"), default="none")
+    ap.add_argument("--sweep", choices=("none", "hidden", "depth", "batch"), default="none")
     ap.add_argument("--methods", default="dense,simplehc_fast,mhc_fast")
     ap.add_argument("--width", type=int, default=1536)
     ap.add_argument("--layers", type=int, default=23)
@@ -131,6 +132,8 @@ def main() -> None:
         ap.error("Steps, batch size and sequence length must be positive and warmup nonnegative")
     if args.sweep == "hidden":
         points = [(1024, 23, 8), (1536, 23, 8), (2048, 23, 6), (3072, 23, 4), (4096, 16, 2)]
+    elif args.sweep == "batch":
+        points = [(args.width, args.layers, b) for b in (1, 2, 4, 6, 8)]
     elif args.sweep == "depth":
         points = [(args.width, L, args.batch_size) for L in (8, 16, 24, 32, 40, 48)]
     else:

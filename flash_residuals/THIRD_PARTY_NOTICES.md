@@ -23,13 +23,13 @@ authorship, commit provenance, and upstream licenses.
 - **ButterflyRes (SO(8) residual working memory)** (`ops/butterfly_res/`): extracted
   from `nexttransformer/methods/butterfly_res/kernels.py` (commit `5dcdbe9` by `yanghu819`).
 
-## NVIDIA BSD-3-Clause notice (`ops/msar/_temporal_kernels.py`)
+## NVIDIA BSD-3-Clause notice (`ops/msar/fused.py`)
 
-`flash_residuals/ops/msar/_temporal_kernels.py` contains K4/8/12 causal depthwise
-temporal convolution kernels extracted unchanged from xHC `fused_xhc_v3.py` (source
+`flash_residuals/ops/msar/fused.py` contains K4/8/12 causal depthwise
+temporal convolution kernels adapted from xHC `fused_xhc_v3.py` (source
 SHA-256 `dcb2f90d9e90b64e760659206113098be8b81dcf4fe020f7f4fd2269b9bbf79d`). The
 full upstream BSD-3-Clause copyright notice and disclaimer are preserved verbatim
-inside `flash_residuals/ops/msar/_temporal_kernels.py`.
+inside `flash_residuals/ops/msar/fused.py`.
 
 ## Phase II+ residual operator additions
 
@@ -37,4 +37,4 @@ inside `flash_residuals/ops/msar/_temporal_kernels.py`.
   `ops/attnres/multi_query.py`, `ops/hc/fast.py`, `ops/ihc/fused.py`, `ops/more/fused.py`,
   `ops/msar/fast_read.py`, `ops/xhc/`, `ops/scaled/`, `ops/research/`): original PyTorch reference
   and Triton kernel implementations written for NextTransformer / `flash_residuals` under the MIT License,
-  reusing `ops/msar/_temporal_kernels.py` (NVIDIA BSD-3-Clause, preserved verbatim) where applicable for xHC.
+  reusing the temporal kernels in `ops/msar/fused.py` (NVIDIA BSD-3-Clause) where applicable for xHC.
