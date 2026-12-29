@@ -110,6 +110,7 @@ DSA、QSA 和 Seer 均从随机初始化开始，在总计 46,875 次更新中�
 |---|---|---|
 | `deltanet_hybrid` | [DeltaNet](https://arxiv.org/html/2406.06484v1) 的全局混合布局 | 按 1 起算，第 2 层和第 N/2 + 1 层为完整因果 MHA，其余为 DeltaNet。N = 24 时即第 2 和第 13 层。采用原生 MHA 而非论文的局部 MQA；训练使用 FLA `chunk_delta_rule`。 |
 | `gdn_hybrid` | Qwen3-Next 的 3:1 布局（`full_attention_interval: 4`） | 三个 GDN 接一个完整注意力，不复现 Qwen 的门控注意力、256 维 16Q/2KV、25% 部分 RoPE、零中心归一化或 MoE。 |
+| `gdn_clean_clb` | [GDN Clean-CLB](https://github.com/yanghu819/butterflyres) | 每 4 层由 3 层 Gated DeltaNet 和 1 层完整注意力组成。48 个四流控制器的秩为 24。完整注意力层分别读取 Q、K、V 输入，其余子层各读取一个输入。 |
 | `gdn_hybrid_swa` | [Gated DeltaNet](https://arxiv.org/html/2412.06464v1) H1，按官方 `lit_gpt` 的块顺序排列 | 奇数层为 GDN，偶数层为窗口注意力。窗口含当前位置，共 2,048 个键。**在本基准 2,048-token 上下文中，窗口覆盖所有因果位置，实际是 1:1 的 GDN 与完整注意力。** 注意力层保留 QK 归一化与 VE。 |
 | `kda_hybrid` | Kimi Linear 的 KDA，搭配注册的 MLA-NoPE | 三层 KDA 接一层完整因果 MLA-NoPE，N 可被 4 整除。查询潜变量 768，联合 KV 潜变量 256，12 个头，QK/V 维度 128，不用 RoPE、VE 表或 VE 门。Kimi 原配置不压缩查询，KV 潜维为 512，有 32 个头，KDA 门控亦不同。 |
 | `qsa_hybrid` | GDN/GDN/GDN/QSA | 每第四层为 QSA，预算 256 tokens，压缩比 4。最初 512 步的稠密预热只影响 QSA 层。 |
