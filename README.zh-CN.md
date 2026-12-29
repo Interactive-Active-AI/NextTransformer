@@ -79,9 +79,9 @@ AI agent 也可以在完全相同的规则下研究新架构。
 ### MoE（240 TPP）
 
 <!-- generated:moe-leaderboard -->
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp"><img src=".github/assets/readme/results-moe-d768-240tpp-zh.svg" alt="全部 13 个运行在 d768（240 TPP，53,686 步）时的 MoE-CORE，与 MoE Baseline 对比" width="100%"></a>
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp"><img src=".github/assets/readme/results-moe-d768-240tpp-zh.svg" alt="全部 14 个运行在 d768（240 TPP，53,686 步）时的 MoE-CORE，与 MoE Baseline 对比" width="100%"></a>
 
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp"><img src=".github/assets/readme/results-moe-d1024-240tpp-zh.svg" alt="全部 6 个运行在 d1024（240 TPP，64,973 步）时的 MoE-CORE，与 MoE Baseline 对比" width="100%"></a>
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp"><img src=".github/assets/readme/results-moe-d1024-240tpp-zh.svg" alt="全部 7 个运行在 d1024（240 TPP，64,973 步）时的 MoE-CORE，与 MoE Baseline 对比" width="100%"></a>
 
 [d768 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) · [d1024 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) · [MoE 结果](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/results/) · [MoE 协议](#moe-赛道)
 <!-- /generated:moe-leaderboard -->
