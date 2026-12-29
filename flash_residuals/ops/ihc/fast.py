@@ -213,7 +213,7 @@ def _ihc_write_and_norm_proj_gating_fwd_kernel(
         if IS_BCAST:
             s_base = tl.load(S_PREV + rm[:, None] * D + rd[None, :], mask=mask_md, other=0.0, eviction_policy="evict_first").to(tl.float32)
         for s in tl.static_range(N):
-            po = tl.load(POST_PREV + rm * N + s, mask=mask_m, other=0.0).to(tl.float32)[:, None]
+            po = tl.load(POST_PREV + rm * N + s, mask=mask_m, other=0.0).to(tl.bfloat16).to(tl.float32)[:, None]
             off = (rm[:, None] * N + s) * D + rd[None, :]
             if IS_BCAST:
                 sv = (s_base + po * u).to(tl.bfloat16)
@@ -293,11 +293,11 @@ def _ihc_write_sum_fwd_kernel(
     if IS_BCAST:
         x = tl.load(STREAMS + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
         for s in tl.static_range(N):
-            po = tl.load(POST + rows * N + s, mask=live, other=0.0).to(tl.float32)[:, None]
+            po = tl.load(POST + rows * N + s, mask=live, other=0.0).to(tl.bfloat16).to(tl.float32)[:, None]
             acc += (x + po * u).to(tl.bfloat16).to(tl.float32)
     else:
         for s in tl.static_range(N):
-            po = tl.load(POST + rows * N + s, mask=live, other=0.0).to(tl.float32)[:, None]
+            po = tl.load(POST + rows * N + s, mask=live, other=0.0).to(tl.bfloat16).to(tl.float32)[:, None]
             sv = tl.load(STREAMS + (rows[:, None] * N + s) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             acc += (sv + po * u).to(tl.bfloat16).to(tl.float32)
     tl.store(Y_OUT + rows[:, None] * D + cols[None, :], acc.to(tl.bfloat16), mask=mask)
@@ -497,7 +497,7 @@ def _ihc_write_bwd_kernel(
         u = tl.load(UPD + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
         du = tl.zeros((ROWS, BD), dtype=tl.float32)
         for s in tl.static_range(N):
-            ws = tl.load(POST + rows * N + s, mask=live, other=0.0).to(tl.float32)[:, None]
+            ws = tl.load(POST + rows * N + s, mask=live, other=0.0).to(tl.bfloat16).to(tl.float32)[:, None]
             gs = tl.load(G_OUT + (rows[:, None] * N + s) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             du += ws * gs
             dot_s = tl.sum(gs * u, axis=1)
@@ -518,7 +518,7 @@ def _ihc_write_sum_bwd_kernel(
 
     w_sum = tl.zeros((ROWS,), dtype=tl.float32)
     for s in tl.static_range(N):
-        w_sum += tl.load(POST + rows * N + s, mask=live, other=0.0).to(tl.float32)
+        w_sum += tl.load(POST + rows * N + s, mask=live, other=0.0).to(tl.bfloat16).to(tl.float32)
 
     dot = tl.zeros((ROWS,), dtype=tl.float32)
     for d0 in range(0, D, BD):
@@ -640,7 +640,9 @@ class FastIhcReadPreNorm(torch.autograd.Function):
         ctx.gate_eps = gate_eps
         ctx.proj_dtype = proj.dtype
         ctx.scales_dtype = scales.dtype
+        ctx.scales_shape = scales.shape
         ctx.bias_dtype = bias.dtype
+        ctx.bias_shape = bias.shape
         ctx.save_for_backward(s_c, p_bf, sc_c, raw, rstd, pre, post if maps == 2 else None, nh, rstd_h)
         return nh, (post if maps == 2 else None)
 
@@ -702,7 +704,7 @@ class FastIhcReadPreNorm(torch.autograd.Function):
                     K=d, C=c, BM=64, BK=128, BC=bc, CHUNK_M=24, PARTIALS=False, num_warps=4, num_stages=3,
                 )
             d_proj = d_proj_sub.to(ctx.proj_dtype).unsqueeze(0).expand(n, d, c).reshape(k_tot, c).contiguous()
-            return dx, d_proj, d_scales.to(ctx.scales_dtype), d_bias.to(ctx.bias_dtype), None, None, None, None
+            return dx, d_proj, d_scales.to(ctx.scales_dtype).view(ctx.scales_shape), d_bias.to(ctx.bias_dtype).view(ctx.bias_shape), None, None, None, None
 
         d_s = torch.empty_like(s_c)
         n_cm = triton.cdiv(m, 64 * 24)
@@ -726,7 +728,7 @@ class FastIhcReadPreNorm(torch.autograd.Function):
                 HAS_GS=False, GS_BCAST=False, HAS_GH=(gh is not None), PARTIALS=False, SCALAR_S=sc_s,
                 num_warps=4, num_stages=2,
             )
-        return d_s, d_proj.to(ctx.proj_dtype), d_scales.to(ctx.scales_dtype), d_bias.to(ctx.bias_dtype), None, None, None, None
+        return d_s, d_proj.to(ctx.proj_dtype), d_scales.to(ctx.scales_dtype).view(ctx.scales_shape), d_bias.to(ctx.bias_dtype).view(ctx.bias_shape), None, None, None, None
 
 
 class FastIhcWriteAndReadPreNorm(torch.autograd.Function):
@@ -786,7 +788,9 @@ class FastIhcWriteAndReadPreNorm(torch.autograd.Function):
         ctx.gate_eps = gate_eps
         ctx.proj_dtype = proj_next.dtype
         ctx.scales_dtype = scales_next.dtype
+        ctx.scales_shape = scales_next.shape
         ctx.bias_dtype = bias_next.dtype
+        ctx.bias_shape = bias_next.shape
         ctx.post_prev_dtype = post_prev.dtype
         ctx.save_for_backward(s_next, p_bf, sc_c, raw, rstd, pre, post if maps == 2 else None, nh, rstd_h, u_c, po_c)
         return s_next.view_as(s_next), nh, (post if maps == 2 else None)
@@ -871,8 +875,8 @@ class FastIhcWriteAndReadPreNorm(torch.autograd.Function):
             d_u_prev,
             d_post_prev.to(ctx.post_prev_dtype),
             d_proj.to(ctx.proj_dtype),
-            d_scales.to(ctx.scales_dtype),
-            d_bias.to(ctx.bias_dtype),
+            d_scales.to(ctx.scales_dtype).view(ctx.scales_shape),
+            d_bias.to(ctx.bias_dtype).view(ctx.bias_shape),
             None,
             None,
             None,

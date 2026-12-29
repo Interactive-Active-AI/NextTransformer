@@ -266,3 +266,69 @@ def test_ihc_cudagraph_capture_and_replay():
     torch.cuda.synchronize()
     assert torch.isfinite(y_cap).all()
     assert torch.isfinite(x_static.grad).all()
+
+
+@NEED_CUDA_TRITON
+@pytest.mark.parametrize("is_bcast", [False, True])
+def test_ihc_bias_shape_preserved_in_backward(is_bcast: bool):
+    from flash_residuals.modules.ihc import IdentityHyperConnection
+    from flash_residuals.ops.ihc import ihc_read_pre_norm, ihc_write_and_read_pre_norm
+
+    torch.manual_seed(123)
+    b, t, n, d = 2, 5, 4, 64
+    m = IdentityHyperConnection(d, streams=n).cuda()
+    x = torch.randn((b, t, d) if is_bcast else (b, t, n, d), device="cuda", dtype=torch.bfloat16)
+    u = torch.randn(b, t, d, device="cuda", dtype=torch.bfloat16)
+    po_prev = torch.rand(b, t, n, device="cuda", dtype=torch.float32)
+
+    # 1. ihc_read_pre_norm with [2, n] bias
+    b_ref = m.bias.detach().clone().view(2, n).requires_grad_(True)
+    b_fast = m.bias.detach().clone().view(2, n).requires_grad_(True)
+    h_r, post_r = ihc_read_pre_norm(x, m.projection, m.scales, b_ref, streams_n=n, fused=False)
+    h_f, post_f = ihc_read_pre_norm(x, m.projection, m.scales, b_fast, streams_n=n, fused=True)
+    (gb_r,) = torch.autograd.grad(h_r.float().sum() + post_r.sum(), b_ref)
+    (gb_f,) = torch.autograd.grad(h_f.float().sum() + post_f.sum(), b_fast)
+    assert gb_f.shape == (2, n)
+    assert _rel_err(gb_f, gb_r) < 1e-2
+
+    # 2. ihc_write_and_read_pre_norm with [2, n] bias
+    b_ref2 = m.bias.detach().clone().view(2, n).requires_grad_(True)
+    b_fast2 = m.bias.detach().clone().view(2, n).requires_grad_(True)
+    s_r, h_r2, post_r2 = ihc_write_and_read_pre_norm(
+        x, u, po_prev, m.projection, m.scales, b_ref2, streams_n=n, fused=False
+    )
+    s_f, h_f2, post_f2 = ihc_write_and_read_pre_norm(
+        x, u, po_prev, m.projection, m.scales, b_fast2, streams_n=n, fused=True
+    )
+    (gb_r2,) = torch.autograd.grad(s_r.float().sum() + h_r2.float().sum() + post_r2.sum(), b_ref2)
+    (gb_f2,) = torch.autograd.grad(s_f.float().sum() + h_f2.float().sum() + post_f2.sum(), b_fast2)
+    assert gb_f2.shape == (2, n)
+    assert _rel_err(gb_f2, gb_r2) < 1e-2
+
+
+@NEED_CUDA_TRITON
+@pytest.mark.parametrize("is_bcast", [False, True])
+def test_ihc_write_post_bf16_rounding_cancellation(is_bcast: bool):
+    from flash_residuals.ops.ihc import ihc_write_and_read_pre_norm, ihc_write_sum
+
+    b, t, n, d = 2, 5, 4, 64
+    streams = torch.full((b, t, d) if is_bcast else (b, t, n, d), -1.0, device="cuda", dtype=torch.bfloat16)
+    update = torch.ones((b, t, d), device="cuda", dtype=torch.bfloat16)
+    post = torch.full((b, t, n), 1.001, device="cuda", dtype=torch.float32)
+    proj = torch.zeros((n * d, 2 * n), device="cuda", dtype=torch.float32)
+    scales = torch.ones((2,), device="cuda", dtype=torch.float32)
+    bias = torch.zeros((2 * n,), device="cuda", dtype=torch.float32)
+
+    s_r, nh_r, po_r = ihc_write_and_read_pre_norm(
+        streams, update, post, proj, scales, bias, streams_n=n, fused=False
+    )
+    s_f, nh_f, po_f = ihc_write_and_read_pre_norm(
+        streams, update, post, proj, scales, bias, streams_n=n, fused=True
+    )
+    torch.testing.assert_close(s_f, s_r, atol=0, rtol=0)
+    torch.testing.assert_close(nh_f, nh_r, atol=0, rtol=0)
+    torch.testing.assert_close(po_f, po_r, atol=1e-5, rtol=1e-5)
+
+    y_r = ihc_write_sum(streams, update, post, streams_n=n, fused=False)
+    y_f = ihc_write_sum(streams, update, post, streams_n=n, fused=True)
+    torch.testing.assert_close(y_f, y_r, atol=0, rtol=0)
