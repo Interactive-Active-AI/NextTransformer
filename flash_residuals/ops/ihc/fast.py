@@ -258,13 +258,13 @@ def _ihc_read_prenorm_fwd_kernel(
     if IS_BCAST:
         wsum = tl.zeros((ROWS,), dtype=tl.float32)
         for s in tl.static_range(N):
-            wsum += tl.load(PRE + rows * N + s, mask=live, other=0.0).to(tl.float32)
+            wsum += tl.load(PRE + rows * N + s, mask=live, other=0.0).to(tl.bfloat16).to(tl.float32)
         x = tl.load(STREAMS + rows[:, None] * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
         h = (wsum[:, None] * x).to(tl.bfloat16).to(tl.float32)
     else:
         acc = tl.zeros((ROWS, BD), dtype=tl.float32)
         for s in tl.static_range(N):
-            w = tl.load(PRE + rows * N + s, mask=live, other=0.0).to(tl.float32)[:, None]
+            w = tl.load(PRE + rows * N + s, mask=live, other=0.0).to(tl.bfloat16).to(tl.float32)[:, None]
             v = tl.load(STREAMS + (rows[:, None] * N + s) * D + cols[None, :], mask=mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
             acc += w * v
         h = acc.to(tl.bfloat16).to(tl.float32)
@@ -452,9 +452,9 @@ def _ihc_bwd_k3_fused_readmix_kernel(
         out = dx - coeff * x_bf.to(tl.float32)
         if HAS_GH:
             if SCALAR_S:
-                pre_s = tl.load(PRE + rows * N + s_scalar, mask=live, other=0.0).to(tl.float32)[:, None]
+                pre_s = tl.load(PRE + rows * N + s_scalar, mask=live, other=0.0).to(tl.bfloat16).to(tl.float32)[:, None]
             else:
-                pre_s = tl.load(PRE + rows[:, None] * N + s_idx[None, :], mask=mask, other=0.0).to(tl.float32)
+                pre_s = tl.load(PRE + rows[:, None] * N + s_idx[None, :], mask=mask, other=0.0).to(tl.bfloat16).to(tl.float32)
             gh = tl.load(GH + rows[:, None] * D + cols_d[None, :], mask=mask, other=0.0).to(tl.float32)
             out += pre_s * gh
         if HAS_GS:
@@ -481,15 +481,8 @@ def _ihc_write_bwd_kernel(
     rows = pid_m * ROWS + tl.arange(0, ROWS)
     live = rows < M
 
-    for s in tl.static_range(N):
-        pass
-
-    # Store per-stream d_post in registers using static_range(N) via small accumulator?
-    # For N in (2, 4, 8), unroll explicitly per stream or accumulate via D_POST?
-    # Using a [ROWS, N] accumulator keeps everything in registers and works cleanly for N=2, 4, 8!
     rn = tl.arange(0, N)
     dg = tl.zeros((ROWS, N), dtype=tl.float32)
-    w_all = tl.load(POST + rows[:, None] * N + rn[None, :], mask=live[:, None], other=0.0).to(tl.float32)
 
     for d0 in range(0, D, BD):
         cols = d0 + tl.arange(0, BD)
@@ -621,7 +614,8 @@ class FastIhcReadPreNorm(torch.autograd.Function):
         bc = triton.next_power_of_2(max(c, 16))
         _ihc_norm_proj_gating_fwd_kernel[(triton.cdiv(m, 64),)](
             s_c, p_bf, sc_c, b_c, raw, rstd, pre, post, m, norm_eps, gate_eps,
-            N=n, D=d, MAPS=maps, BM=64, BK=128, BC=bc, IS_BCAST=is_bcast, num_warps=4, num_stages=3,
+            N=n, D=d, MAPS=maps, BM=64, BK=128, BC=bc, IS_BCAST=is_bcast,
+            num_warps=4, num_stages=(3 if is_bcast else 1),
         )
 
         nh = torch.empty((b, t, d), device=s_c.device, dtype=torch.bfloat16)
@@ -687,7 +681,7 @@ class FastIhcReadPreNorm(torch.autograd.Function):
 
         bc = triton.next_power_of_2(max(c, 16))
         if is_bcast:
-            dx = (pre.sum(dim=-1, keepdim=True).to(s_c.dtype) * gh) if gh is not None else torch.zeros_like(s_c)
+            dx = (pre.to(s_c.dtype).float().sum(dim=-1, keepdim=True).to(s_c.dtype) * gh) if gh is not None else torch.zeros_like(s_c)
             proj_sum = p_bf.view(n, d, c).float().sum(dim=0).to(torch.bfloat16).contiguous()
             n_cm = triton.cdiv(m, 64 * 24)
             if det:

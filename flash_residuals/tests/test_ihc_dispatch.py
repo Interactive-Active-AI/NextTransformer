@@ -332,3 +332,50 @@ def test_ihc_write_post_bf16_rounding_cancellation(is_bcast: bool):
     y_r = ihc_write_sum(streams, update, post, streams_n=n, fused=False)
     y_f = ihc_write_sum(streams, update, post, streams_n=n, fused=True)
     torch.testing.assert_close(y_f, y_r, atol=0, rtol=0)
+
+
+@NEED_CUDA_TRITON
+def test_ihc_read_pre_bf16_rounding_cancellation():
+    from flash_residuals.ops.ihc import ihc_read_pre_norm, ihc_write_and_read_pre_norm
+
+    b, t, n, d = 2, 5, 4, 64
+    x = torch.tensor([1.0, -1.0, 1.0, -1.0], device="cuda", dtype=torch.bfloat16)
+    x = x.view(1, 1, n, 1).expand(b, t, n, d).contiguous()
+    p = torch.zeros((n * d, 2 * n), device="cuda", dtype=torch.float32)
+    scales = torch.ones((2,), device="cuda", dtype=torch.float32)
+    bias = torch.zeros((2 * n,), device="cuda", dtype=torch.float32)
+    bias[0] = 0.004
+
+    h_r, po_r = ihc_read_pre_norm(x, p, scales, bias, fused=False)
+    h_f, po_f = ihc_read_pre_norm(x, p, scales, bias, fused=True)
+    torch.testing.assert_close(h_f, h_r, atol=0, rtol=0)
+    torch.testing.assert_close(po_f, po_r, atol=1e-5, rtol=1e-5)
+
+    zero_upd = torch.zeros((b, t, d), device="cuda", dtype=torch.bfloat16)
+    po_prev = torch.ones((b, t, n), device="cuda", dtype=torch.float32)
+    s_r, h_r2, po_r2 = ihc_write_and_read_pre_norm(x, zero_upd, po_prev, p, scales, bias, fused=False)
+    s_f, h_f2, po_f2 = ihc_write_and_read_pre_norm(x, zero_upd, po_prev, p, scales, bias, fused=True)
+    torch.testing.assert_close(s_f, s_r, atol=0, rtol=0)
+    torch.testing.assert_close(h_f2, h_r2, atol=0, rtol=0)
+    torch.testing.assert_close(po_f2, po_r2, atol=1e-5, rtol=1e-5)
+
+
+@NEED_CUDA_TRITON
+def test_ihc_read_4d_repeated_launch_determinism():
+    from flash_residuals.ops.ihc import ihc_read_pre_norm
+
+    torch.manual_seed(7)
+    b, t, n, d = 2, 17, 2, 256
+    x = torch.randn((b, t, n, d), device="cuda", dtype=torch.bfloat16)
+    p = torch.randn((n * d, 2 * n), device="cuda", dtype=torch.bfloat16)
+    scales = torch.ones((2,), device="cuda", dtype=torch.float32)
+    bias = torch.zeros((2 * n,), device="cuda", dtype=torch.float32)
+
+    h_ref, po_ref = ihc_read_pre_norm(x, p, scales, bias, fused=False)
+    h0, po0 = ihc_read_pre_norm(x, p, scales, bias, fused=True)
+    for _ in range(12):
+        hi, poi = ihc_read_pre_norm(x, p, scales, bias, fused=True)
+        torch.testing.assert_close(hi, h0, atol=0, rtol=0)
+        torch.testing.assert_close(poi, po0, atol=0, rtol=0)
+    assert _rel_err(h0, h_ref) < 2e-2
+    assert _rel_err(po0, po_ref) < 5e-3
