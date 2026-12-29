@@ -1,0 +1,39 @@
+{
+  "id": "clean_clb_s4",
+  "name": "Clean-CLB S=4 (Closed-Loop Cayley SO(4) Orthogonal Multi-Stream Residual)",
+  "family": "residual",
+  "tagline": "Scale-free 4-stream Cayley SO(4) orthogonal closed-loop residual working memory with fused 1-kernel BF16 Triton routing.",
+  "description": "Clean-CLB S=4 (Closed-Loop Cayley SO(4) Orthogonal Multi-Stream Residual): scale-free S=4 closed-loop Cayley SO(4) orthogonal multi-stream residual working memory (full_stream_enc=0, rank_h=56) with isotropic 1/K_h sensing and scalar [R, G, 4] readout.",
+  "paperTitle": "ButterflyRes: Orthogonal Multi-Stream Residual Working Memory via Closed-Loop Cayley Rotations",
+  "paperUrl": "https://github.com/yanghu819/butterflyres",
+  "mechanism": [
+    "4 parallel residual streams per token (G=24 groups of Dh=64), initialized by broadcasting the token embedding across S=4 streams",
+    "Isotropic 1/K_h sensing (full_stream_enc=0, rank_h=56) producing 3 role-specific reads (Q/K/V) for Attention and 1 read for MLP",
+    "Closed-loop [h_x, h_y] controller driving a 6-generator Cayley SO(4) orthogonal transport plus match-routed (1+g) write and scalar [R, G, 4] readout",
+    "Single-kernel BF16 Triton fusion for orthogonal transport, write, and chained next-sublayer read with exact PyTorch fallback"
+  ],
+  "limitations": "Single seed 42. Calibration set FFN width to 6016 (+0.900% FLOPs vs SSSL anchor). Strictly token-wise S=4 Markovian residual state across depth (zero intra-layer token-mixer edits).",
+  "diagram": "custom",
+  "architecture": {
+    "kind": "custom",
+    "nodes": [
+      "Broadcast to 4 streams",
+      "Dynamic Q/K/V & MLP read",
+      "23 attention/MLP layers",
+      "Cayley SO(4) + closed-loop write",
+      "Learned 4-stream readout"
+    ],
+    "loop": false
+  },
+  "blocks": 23,
+  "ffn": 6016,
+  "params": 1357764360,
+  "flops": 4.714431121771102,
+  "error": 0.8995978809067662,
+  "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/clean_clb_s4/__init__.py",
+  "cohort": "reference-v1",
+  "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#full-attention-dense-and-residual-family",
+  "costModel": "reference-aten-math-v2",
+  "owner": "yanghu819",
+  "order": 56
+}

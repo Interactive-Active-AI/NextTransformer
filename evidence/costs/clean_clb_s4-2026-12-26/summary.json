@@ -1,0 +1,19 @@
+{
+  "created_at": "2026-12-26T12:53:24.867125+00:00",
+  "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
+  "formula_version": "reference-aten-math-v2",
+  "torch": "2.9.1+cu128",
+  "rows": [
+    {
+      "method": "clean_clb_s4",
+      "status": "theoretical_preflight_passed",
+      "parameters": 1357764360,
+      "ffn": 6016,
+      "physical_layers": 23,
+      "core_layers": 9,
+      "flops_per_token": 4714431121.771102,
+      "relative_error": 0.008995978809067662,
+      "elapsed_seconds": 0.6587460041046143
+    }
+  ]
+}
