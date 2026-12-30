@@ -1,0 +1,138 @@
+{
+ "schema": "run-audit-v1",
+ "run": "hyperloop_clean_clb",
+ "method": "hyperloop_clean_clb",
+ "date": "2026-12-28",
+ "scope": "Read-only cumulative audit of the run directory against the reference protocol.",
+ "checks": [
+  "run_status.json: training_complete at the final update with final_status matched",
+  "ledger (run_status.json, budget.json): protocol updates and input tokens, protocol validation/CORE steps, charged == theory FLOPs",
+  "cumulative theory FLOPs within 2% of input tokens x SSSL anchor; budget_anomaly events counted",
+  "train events: strictly increasing steps, input_tokens == step x global batch, finite loss and gradient norm, final cumulative FLOPs equal the ledger",
+  "189 validation events at the protocol steps with the protocol token count, equal to the val_*.json files",
+  "6 CORE events, each the full 22-task evaluation with reproduced centering and aggregate, equal to the core_*.json files",
+  "one independent final BPB event equal to bpb_final.json; latest.json names the final checkpoint",
+  "every segment: identical fingerprints, parameter count, configuration, cost proof and source hashes; formal mode; non-smoke; registered batch layout"
+ ],
+ "ok": true,
+ "problems": [],
+ "final_status": "matched",
+ "optimizer_steps": 46875,
+ "input_tokens": 49152000000,
+ "theory_flops": 230971333252513640625,
+ "dense_flops_per_token": 4672398325.44785,
+ "flops_per_token": 4699123804.77933,
+ "proof_relative_error": 0.0057198632201200805,
+ "cumulative_relative_error": 0.0057198632201200805,
+ "train_event_relative_error": {
+  "min": 0.0057198632201200805,
+  "max": 0.0057198632201200805
+ },
+ "budget_anomalies": 0,
+ "train_events": 4689,
+ "validation_events": 189,
+ "core_events": 6,
+ "final_bpb": {
+  "train": 0.6647208712605801,
+  "val": 0.6627176830461418,
+  "tokens_per_split": 20971520
+ },
+ "periodic_final_val_bpb": 0.665412705945515,
+ "core": {
+  "8000": 0.22866013562230725,
+  "16000": 0.23396302785372092,
+  "24000": 0.2784710386887352,
+  "32000": 0.2970224133332278,
+  "40000": 0.3360533545388959,
+  "46875": 0.3524892799083763
+ },
+ "core_final": 0.3524892799083763,
+ "last_loss": 2.1865274161100388,
+ "grad_norm_max_after_500": 0.5481218099594116,
+ "evaluation_forward_flops": 12430290578706062000,
+ "segments": [
+  {
+   "file": "provenance.json",
+   "step": 0,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  },
+  {
+   "file": "resume_00001000.json",
+   "step": 1000,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  },
+  {
+   "file": "resume_00005000.json",
+   "step": 5000,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  },
+  {
+   "file": "resume_00008000.json",
+   "step": 8000,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  },
+  {
+   "file": "resume_00008500.json",
+   "step": 8500,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  },
+  {
+   "file": "resume_00016000.json",
+   "step": 16000,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  },
+  {
+   "file": "resume_00020000.json",
+   "step": 20000,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  },
+  {
+   "file": "resume_00044000.json",
+   "step": 44000,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  }
+ ],
+ "fingerprints": {
+  "model_hash": "91ac6e7645f84848fd9e744fe7444cb52401564c0b9a45c052f08b3ea7b9d659",
+  "protocol_hash": "f8cd1b56fe75a6cf1fcc76aaa9ddd15c0ed054268071b67739a677476fd291dc",
+  "data_manifest_sha256": "b29e475b7cb918e1bafd515bbcaaf855c0fe157418a3a0455c46c75ec381e10f",
+  "tokenizer_sha256": "06258dc0044b6198c6fa8ba75c5b3bbaeaeab44f4804b464d9ce5f5e3797ec54",
+  "reference_source_hash": "4da6a33797ba9a8d34ae5e686bc3f4e02a491221a04ad79fc76199b836df568f",
+  "science_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff"
+ },
+ "parameters": 960357562,
+ "software": {
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "nccl": "2.27.5"
+ },
+ "periodic_val_bpb": {
+  "0": 3.1687966656326982,
+  "8000": 0.7701858482407237,
+  "16000": 0.7556443053090218,
+  "24000": 0.732175994605051,
+  "32000": 0.7075046300602218,
+  "40000": 0.6831196653265419,
+  "46875": 0.665412705945515
+ },
+ "periodic_val_bpb_minimum": {
+  "val_bpb": 0.665412705945515,
+  "step": 46875
+ }
+}
