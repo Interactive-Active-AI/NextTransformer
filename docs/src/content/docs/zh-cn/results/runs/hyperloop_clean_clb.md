@@ -1,9 +1,9 @@
 ---
-title: Hyperloop Clean-CLB
-description: Hyperloop Clean-CLB 在 49.152B token 协议下的训练、恢复记录和评测结果。
+title: Hyperloop-CLB
+description: Hyperloop-CLB 在 49.152B token 协议下的训练、恢复记录和评测结果。
 ---
 
-[Hyperloop Clean-CLB](https://github.com/yanghu819/butterflyres)（`hyperloop_clean_clb`）共包含 960,357,562 个参数。16 个物理层中的中间 4 层运行 3 次，形成 24 个采用 SSSL 注意力布局的虚拟层。循环之间共享注意力和前馈权重，48 个子层各自使用独立的秩 24 控制器和四流 Cayley 更新。
+[Hyperloop-CLB](https://github.com/yanghu819/butterflyres)（`hyperloop_clean_clb`）共包含 960,357,562 个参数。16 个物理层中的中间 4 层运行 3 次，形成 24 个采用 SSSL 注意力布局的虚拟层。循环之间共享注意力和前馈权重，48 个子层各自使用独立的秩 24 控制器和四流 Cayley 更新。
 
 ## 训练和评测
 
@@ -18,3 +18,5 @@ CORE 提示词没有截断，未设置长度上限，最长实测输入为 5,835
 
 累计审计 `evidence/audits/hyperloop_clean_clb.json` 与完整运行记录 `results/runs/hyperloop_clean_clb.json` 匹配。
 结果来自单个随机种子，无法估计不同训练种子之间的波动。
+
+合入时新增了首尾层数检查，两者均须为非负整数。正式配置保持不变，重新审计后各算子计数与原始证明一致。

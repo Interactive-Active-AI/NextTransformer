@@ -1,9 +1,9 @@
 ---
-title: Hyperloop Clean-CLB
-description: Training, checkpoint resumes and evaluation for Hyperloop Clean-CLB on the 49.152B-token benchmark.
+title: Hyperloop-CLB
+description: Training, checkpoint resumes and evaluation for Hyperloop-CLB on the 49.152B-token benchmark.
 ---
 
-[Hyperloop Clean-CLB](https://github.com/yanghu819/butterflyres) (`hyperloop_clean_clb`) has 960,357,562 parameters.
+[Hyperloop-CLB](https://github.com/yanghu819/butterflyres) (`hyperloop_clean_clb`) has 960,357,562 parameters.
 The middle four of 16 blocks run three times. This gives 24 virtual layers with the SSSL attention pattern.
 Attention and FFN weights are shared across passes, while each of the 48 sublayers has its own rank-24
 controller and four-stream Cayley update.
@@ -23,3 +23,5 @@ The longest evaluated input contained 5,835 tokens.
 
 The cumulative audit in `evidence/audits/hyperloop_clean_clb.json` matches the complete run record in
 `results/runs/hyperloop_clean_clb.json`. A single seed does not measure variability across training runs.
+
+The plugin now requires non-negative integer counts for the initial and final layers. The formal configuration is unchanged. A new cost audit reproduced all operator counts in the original proof.

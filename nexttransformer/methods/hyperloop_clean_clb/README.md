@@ -1,4 +1,4 @@
-# Clean-CLB S=4 on Looped Hyperloop (`hyperloop_clean_clb`)
+# Hyperloop-CLB (`hyperloop_clean_clb`)
 
 Replaces Hyperloop's diagonal `LoopHyperConnection` on the official 16-physical $\to$ 24-virtual looped schedule (`6` begin + `4` core $\times$ `3` loops + `6` end, `window_pattern = "SSSL"`, `FFN 6016`, `+0.572%` FLOPs vs SSSL compute anchor) with 48 untied **Clean-CLB S=4** closed-loop Cayley $\mathrm{SO}(4)$ multi-stream residual transitions (`G = 24`, `S = 4`, `D_h = 64`, `rank_h = 24`, zero-copy 4-stream Walsh-Hadamard `xh` probe).
 

@@ -1,9 +1,9 @@
 ---
-title: GDN Clean-CLB
-description: GDN Clean-CLB 在 49.152B token 协议下的训练、恢复记录和评测结果。
+title: GDN-CLB
+description: GDN-CLB 在 49.152B token 协议下的训练、恢复记录和评测结果。
 ---
 
-[GDN Clean-CLB](https://github.com/yanghu819/butterflyres)（`gdn_clean_clb`）共包含 1,390,539,194 个参数。每 4 层由 3 层 Gated DeltaNet 和 1 层完整注意力组成。48 个四流控制器的秩为 24。完整注意力层分别读取 Q、K、V 输入，其余子层各读取一个输入。
+[GDN-CLB](https://github.com/yanghu819/butterflyres)（`gdn_clean_clb`）共包含 1,390,539,194 个参数。每 4 层由 3 层 Gated DeltaNet 和 1 层完整注意力组成。48 个四流控制器的秩为 24。完整注意力层分别读取 Q、K、V 输入，其余子层各读取一个输入。
 
 ## 训练和评测
 

@@ -6,7 +6,7 @@ Replaces the additive residual stream on the official 24-layer 3:1 GDN:MHA hybri
   - Zero-copy 4-stream Walsh-Hadamard `xh` probe (`full_stream_enc = 1`, `rank_h = 24`, `K_h = 48`) +
     isotropic `1 / K_h` disjoint-cat linear `h = cat([h_x, h_y])`.
   - Scale-free 15-D geometric posterior `phi(X, Y)` + rational ball caps (`C = 0.50`, `ALPHA_CTRL = 2.0`) +
-    2-stage Butterfly-Cayley `SO(4)` rotation + depth-bounded carry `eps_pos = min(eps_pos_opt, 1.8 / 24)` +
+    Three rounds of pairwise Cayley rotations in `SO(4)` + depth-bounded carry `eps_pos = min(eps_pos_opt, 1.8 / 24)` +
     static scalar `[R, G, 4]` readout basis (`R = 3` on the 6 softmax Attention layers, `R = 1` on the 18 GDN & 24 MLP sublayers).
 
 Zero temporal convolutions added to residual transitions, zero n-gram tables, zero cross-depth x0 skips,

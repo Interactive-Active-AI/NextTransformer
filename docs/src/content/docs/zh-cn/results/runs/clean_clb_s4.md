@@ -3,7 +3,7 @@ title: Clean-CLB S=4
 description: Clean-CLB S=4 在 49.152B token 协议下的训练、恢复记录和评测结果。
 ---
 
-[Clean-CLB S=4](https://github.com/yanghu819/butterflyres)（`clean_clb_s4`）共包含 1,357,764,360 个参数。23 层完整注意力模型为每个 token 维护 4 条残差流。秩为 56 的控制器读取流均值和子层输出，再进行 Cayley 旋转和门控写入。前馈层宽度为 6,016。
+[Clean-CLB S=4](https://github.com/yanghu819/butterflyres)（`clean_clb_s4`）共包含 1,357,764,360 个参数。23 层完整注意力模型为每个 token 维护 4 条残差流。秩为 56 的控制器读取归一化的子层输入和子层输出，控制 Cayley 旋转和门控写入。注意力层分别读取 Q、K、V 时，控制器使用 Q 分支的输入。前馈层宽度为 6,016。
 
 ## 训练和评测
 

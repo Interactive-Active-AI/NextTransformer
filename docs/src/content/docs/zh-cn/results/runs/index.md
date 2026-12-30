@@ -17,6 +17,7 @@ sidebar:
 两个模型使用相同的 Dense 骨干，各自独立训练一段。Standard Residual 的累计算力偏差为 **+0.041%**，AttnRes 为 **+0.160%**，原运行目录均已通过只读审计。分析 AttnRes 的作用时，应与 Standard Residual 配对比较。[mHC](./mhc/) 分四段完成训练，最终 CORE ×100 为 35.3278，续训记录保留了对数域 Sinkhorn 的切换。[HC](./hc/) 分四段完成训练，源码未变，最终 CORE ×100 为 35.0943，CORE 排名第二；它的运行说明比较了整个残差族。
 
 - [Clean-CLB](./clean_clb/)（`clean_clb`）单段无中断完成、只读审计无问题：周期验证 BPB **0.654836**（独立最终验证 BPB **0.652031**），CORE ×100 **36.6814**，累计算力相对 SSSL 锚点 **+0.8355%**。
+- [Clean-CLB S=4](./clean_clb_s4/) 采用四流 Clean-CLB，最终 CORE ×100 为 **37.4881**，独立终评 BPB 为 **0.653832**。
 
 ## 线性注意力
 
@@ -41,9 +42,13 @@ MQA、GQA、MLA-QK 和 MLA-NoPE-QK 均来自尚未移植到当前主线的冻结
 
 ## 混合结构（DeltaNet–MHA、GDN–MHA 3:1、GDN–MHA 1:1、KDA–MLA-NoPE、MoBA–MHA）
 
+[GDN-CLB](./gdn_clean_clb/) 采用四流 Clean-CLB，最终 CORE ×100 为 **35.4426**，独立终评 BPB 为 **0.654304**。
+
 五者使用冻结源码，[DeltaNet–MHA](./deltanet_hybrid/)、GDN–MHA 1:1、[KDA–MLA-NoPE](./kda_hybrid/) 和 [MoBA–MHA](./moba_hybrid/) 另有一项启动环境补丁未留存源码差异。只读审计通过，累计偏差分别为 **+0.063%**（DeltaNet–MHA，单段完成，最终 CORE ×100 为 29.9012）、**+0.672%**（GDN–MHA 3:1）、**−0.542%**（GDN–MHA 1:1）、**+0.426%**（KDA–MLA-NoPE，单段去除值嵌入训练，最终 CORE ×100 为 31.5418）和 **−0.266%**（MoBA–MHA，单段完成，最终 CORE ×100 为 32.7422）。DeltaNet–MHA、KDA–MLA-NoPE 与 MoBA–MHA 提供了 8 个 rank 下 12 步新进程续训一致性验收记录；因缺少独立的 512 步 pilot 记录，最终验收仍待完成。GDN–MHA 1:1 注册为 2048 窗口的 GDN + SWA；在本基准的 2,048-token 上下文中，该窗口覆盖所有因果位置，所以它实际是 1:1 的 GDN 与完整注意力混合。
 
 ## 循环与稀疏结构
+
+[Hyperloop-CLB](./hyperloop_clean_clb/) 采用四流 Clean-CLB，最终 CORE ×100 为 **35.2489**，独立终评 BPB 为 **0.662718**。
 
 [Hyperloop](./hyperloop/) 因磁盘配额耗尽在第 44,250 步中断，从第 44,000 步的检查点恢复，完成全部 46,875 步训练。周期验证 BPB 为 **0.676524**，CORE ×100 为 **32.1385**，累计算力相对 SSSL 锚点低 **0.138%**。
 

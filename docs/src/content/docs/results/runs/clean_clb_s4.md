@@ -4,8 +4,9 @@ description: Training, checkpoint resumes and evaluation for Clean-CLB S=4 on th
 ---
 
 [Clean-CLB S=4](https://github.com/yanghu819/butterflyres) (`clean_clb_s4`) has 1,357,764,360 parameters.
-Each token carries four streams through 23 full-attention blocks. The controller reads the mean stream and the
-sublayer output with rank 56, then applies a Cayley rotation and a gated write. The FFN width is 6,016.
+Each token carries four streams through 23 full-attention blocks. The rank-56 controller uses the normalized
+sublayer input and the sublayer output to control the Cayley rotation and gated write.
+When attention reads Q, K and V separately, the controller uses the Q input. The FFN width is 6,016.
 
 ## Training and evaluation
 

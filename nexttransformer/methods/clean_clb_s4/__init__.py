@@ -5,8 +5,8 @@ Pure-residual 4-stream closed-loop working memory (`G = width // 64` channel gro
      hidden representation `h = cat([h_x, h_y])` (`K_h = 2 * rank_h`, zero post-cat rescaling).
   2. Closed-loop 15-D scale-free geometric posterior `phi(X, Y) = [m(4), r_cay(4), gram(6), g_rel(1)]`
      fused with semantic control `W_2 h` under rational ball caps (`C = 0.50`, `ALPHA_CTRL = 2.0`).
-  3. Exact 2-stage hypercube Butterfly-Cayley `SO(4)` orthogonal stream rotation (`det = +1`, alternating
-     `(1, 2) <-> (2, 1)` strides across even/odd sublayers) + depth-bounded rational carry
+  3. Three rounds of pairwise Cayley rotations in `SO(4)` (`det = +1`, reversing the round order
+     on odd sublayers) + depth-bounded rational carry
      `gamma in (1 - eps_neg, 1 + min(eps_pos, 1.8 / L))` + static scalar readout basis `R_c_next` (`[R, G, 4]`),
      producing `R = 3` distinct `(Q, K, V)` stream mixes for softmax Attention and `R = 1` for MLP.
 

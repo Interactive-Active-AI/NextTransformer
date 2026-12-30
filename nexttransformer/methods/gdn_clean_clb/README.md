@@ -1,4 +1,4 @@
-# Clean-CLB S=4 on Hybrid GDN+MHA (`gdn_clean_clb`)
+# GDN-CLB (`gdn_clean_clb`)
 
 Replaces the additive residual stream on the official 24-layer 3:1 Gated DeltaNet + Softmax MHA hybrid schedule (`18` `fla_chunk64` GDN layers + `6` full softmax Attention layers, `FFN 5504`, `+0.546%` FLOPs vs SSSL compute anchor) with 48 untied **Clean-CLB S=4** closed-loop Cayley $\mathrm{SO}(4)$ multi-stream residual transitions (`G = 24`, `S = 4`, `D_h = 64`, `rank_h = 24`, zero-copy 4-stream Walsh-Hadamard `xh` probe).
 

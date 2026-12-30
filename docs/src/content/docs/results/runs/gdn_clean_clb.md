@@ -1,9 +1,9 @@
 ---
-title: GDN Clean-CLB
-description: Training, checkpoint resumes and evaluation for GDN Clean-CLB on the 49.152B-token benchmark.
+title: GDN-CLB
+description: Training, checkpoint resumes and evaluation for GDN-CLB on the 49.152B-token benchmark.
 ---
 
-[GDN Clean-CLB](https://github.com/yanghu819/butterflyres) (`gdn_clean_clb`) has 1,390,539,194 parameters.
+[GDN-CLB](https://github.com/yanghu819/butterflyres) (`gdn_clean_clb`) has 1,390,539,194 parameters.
 Each group of four blocks contains three Gated DeltaNet mixers and one full-attention layer. The 48 four-
 stream controllers use rank 24. Each softmax attention layer reads separate Q, K and V inputs. The other
 sublayers read one input each.

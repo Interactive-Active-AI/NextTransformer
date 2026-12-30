@@ -24,6 +24,7 @@ Both share the Dense shell and were trained as independent single-segment runs: 
 AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed in four segments and reached 35.3278 CORE ×100. Its run notes include the registered switch to log-space Sinkhorn and the paired comparison. [HC](./hc/) completed in four segments with unchanged source and reached 35.0943 CORE ×100, second on CORE; its run notes compare the whole Residual family.
 
 - [Clean-CLB](./clean_clb/) (`clean_clb`) completed one uninterrupted segment with a clean read-only audit: periodic validation BPB **0.654836** (**0.652031** independent final), CORE ×100 **36.6814**, cumulative compute **+0.8355%** versus the SSSL anchor.
+- [Clean-CLB S=4](./clean_clb_s4/) uses four Clean-CLB streams. Final CORE ×100 was **37.4881** and independent final BPB was **0.653832**.
 
 ## Linear attention
 
@@ -55,6 +56,8 @@ record deterministic mode. MQA resumed at updates 5,000 and 35,000, GQA at updat
 
 ## Hybrids (DeltaNet + MHA, GDN + MHA 3:1, GDN + MHA 1:1, KDA + MLA-NoPE, MoBA + MHA)
 
+[GDN-CLB](./gdn_clean_clb/) uses four Clean-CLB streams. Final CORE ×100 was **35.4426** and independent final BPB was **0.654304**.
+
 Trained from a frozen source revision; the [DeltaNet + MHA](./deltanet_hybrid/), GDN + MHA 1:1, [KDA + MLA-NoPE](./kda_hybrid/) and [MoBA + MHA](./moba_hybrid/) runs added a launch-environment
 patch whose source diff was not archived. Read-only audits pass: cumulative **+0.063%** (DeltaNet + MHA, 29.9012 CORE ×100 in one segment), **+0.672%** (GDN + MHA 3:1), **−0.542%**
 (GDN + MHA 1:1), **+0.426%** (KDA + MLA-NoPE, 31.5418 CORE ×100 in one segment without value embeddings) and **−0.266%** (MoBA + MHA, 32.7422 CORE ×100 in one segment). DeltaNet + MHA, KDA + MLA-NoPE and MoBA + MHA
@@ -63,6 +66,8 @@ not supplied, so final acceptance remains pending. GDN + MHA 1:1 is registered a
 the 2,048-token context that window covers every causal key, so it is a 1:1 GDN/full-attention hybrid.
 
 ## Looped and sparse
+
+[Hyperloop-CLB](./hyperloop_clean_clb/) uses four Clean-CLB streams. Final CORE ×100 was **35.2489** and independent final BPB was **0.662718**.
 
 [Hyperloop](./hyperloop/) resumed from the step 44,000 checkpoint after a disk quota interruption at step 44,250
 and completed all 46,875 updates. Periodic validation BPB was **0.676524** and CORE ×100 was **32.1385**.
