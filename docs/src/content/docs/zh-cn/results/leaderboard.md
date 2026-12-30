@@ -16,6 +16,7 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | [MSAR](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/msar.json) | 残差 | 0.6610 | -0.0061 | 36.75 | +3.65 | 4.716 |
 | [Clean-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/clean_clb.json) | 残差 | 0.6548 | -0.0123 | 36.68 | +3.59 | 4.711 |
 | [AttnRes-Canon](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/attnres_full_canon_abcd.json) | 残差 | 0.6605 | -0.0067 | 35.99 | +2.90 | 4.695 |
+| [Clean-CLB S=4 on Hybrid GDN+MHA (Closed-Loop Cayley SO(4) Orthogonal Multi-Stream Residual)](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gdn_clean_clb.json) | 混合 | 0.6571 | -0.0101 | 35.44 | +2.35 | 4.698 |
 | [Manifold-Constrained Hyper-Connections · mHC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mhc.json) | 残差 | 0.6617 | -0.0055 | 35.33 | +2.23 | 4.674 |
 | [Clean-CLB S=4 on Looped Hyperloop (Closed-Loop Cayley SO(4) Residual across Recurrent Loops)](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop_clean_clb.json) | 循环 | 0.6654 | -0.0018 | 35.25 | +2.15 | 4.699 |
 | [SimpleHC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/simplehc.json) | 残差 | 0.6628 | -0.0043 | 35.11 | +2.02 | 4.693 |
