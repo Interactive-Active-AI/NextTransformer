@@ -982,7 +982,7 @@ class _ScalarWrite(torch.autograd.Function):
         b, t, _, d = streams.shape
         out = torch.empty_like(streams)
         _gated_write_fwd_kernel[(b * t, 1)](
-            streams, update, post, out, b * t, 4, d, 1, triton.next_power_of_2(d), num_warps=4,
+            streams, update, post, out, None, b * t, 4, d, 1, triton.next_power_of_2(d), num_warps=4,
         )
         ctx.save_for_backward(update, post)
         return out

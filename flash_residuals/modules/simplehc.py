@@ -103,18 +103,43 @@ def apply_simplehc_groups_prenormed(
     if len(sublayers) != sum(group.size for group in groups):
         raise ValueError("expected one callable per SimpleHC sublayer")
     nh0, state = simplehc_group_prepare(
-        x, groups[0].projection, groups[0].alpha, groups[0].bias, groups[0].size, fused=fused, linear=linear
+        x, groups[0].projection, groups[0].alpha, groups[0].bias, groups[0].size,
+        fused=fused, linear=linear, _defer_bases=linear and x.ndim == 3,
     )
+    # Trace only the controlled, autocast linear path. An outer compiler
+    # handles its own sublayer fusion.
+    optimize_activations = (
+        linear and state[0] == "triton" and not torch.compiler.is_compiling()
+        and torch.is_autocast_enabled("cuda") and torch.get_autocast_dtype("cuda") == torch.bfloat16
+    )
+    if optimize_activations:
+        from flash_residuals.ops.simplehc.fast import run_corrected_sublayer, run_linear_sublayer
+
+        weight_cache = {}
+
     k = 0
     for gi, gates in enumerate(groups):
-        outputs: list[torch.Tensor] = [sublayers[k](nh0)]
+        if optimize_activations:
+            hub = state[1][-1] if state[0] == "triton" else None
+            first = run_linear_sublayer(sublayers[k], nh0, k, weight_cache, first_hub=hub)
+        else:
+            first = sublayers[k](nh0)
+        outputs: list[torch.Tensor] = [first]
         k += 1
         for a in range(1, gates.size):
-            nh = simplehc_corr_norm(state, a, outputs)
-            outputs.append(sublayers[k](nh))
+            if optimize_activations and state[0] == "triton":
+                out = run_corrected_sublayer(sublayers[k], state[1], a, outputs, k, weight_cache)
+            else:
+                nh = simplehc_corr_norm(state, a, outputs)
+                out = run_linear_sublayer(sublayers[k], nh, k, weight_cache) if optimize_activations else sublayers[k](nh)
+            outputs.append(out)
             k += 1
         if gi + 1 < n_groups:
             nxt = groups[gi + 1]
+            # Only this private chain guarantees that post has exactly
+            # one use and is never returned as a public intermediate.
+            if optimize_activations and state[0] == "triton" and state[1][-1] is not None:
+                state[1][-1].internal = True
             nh0, state = simplehc_group_write_and_prepare_next(
                 state, outputs, nxt.projection, nxt.alpha, nxt.bias, nxt.size, fused=fused, linear=linear
             )
