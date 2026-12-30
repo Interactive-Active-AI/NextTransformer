@@ -6,7 +6,7 @@ with 48 untied Clean-CLB S=4 closed-loop Cayley SO(4) residual transitions:
   - Zero-copy 4-stream Walsh-Hadamard `xh` probe (`full_stream_enc = 1`, `rank_h = 24`, `K_h = 48`) +
     isotropic `1 / K_h` disjoint-cat linear `h = cat([h_x, h_y])`.
   - Scale-free 15-D geometric posterior `phi(X, Y)` + rational ball caps (`C = 0.50`, `ALPHA_CTRL = 2.0`) +
-    2-stage Butterfly-Cayley `SO(4)` rotation + depth-bounded carry `eps_pos = min(0.08, 1.8 / 24) = 0.075` +
+    Three rounds of pairwise Cayley rotations in `SO(4)` + depth-bounded carry `eps_pos = min(0.08, 1.8 / 24) = 0.075` +
     static scalar `[R, G, 4]` readout basis (`R = 3` on virtual Attention steps, `R = 1` on virtual MLP steps).
 
 Zero temporal convolutions, zero n-gram tables, zero cross-depth x0 skips, zero edits to shared backbone code.
@@ -395,6 +395,9 @@ def check(config) -> None:
     b = _opt(config, "begin_layers", 6)
     e = _opt(config, "end_layers", 6)
     loops = _opt(config, "loops", 3)
+    for name, count in (("begin_layers", b), ("end_layers", e)):
+        if type(count) is not int or count < 0:
+            raise ValueError(f"{name} must be a non-negative integer")
     if type(loops) is not int or loops < 1:
         raise ValueError("loops must be a positive integer")
     if b + e >= config.n_layer:

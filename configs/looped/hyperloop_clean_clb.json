@@ -96,12 +96,12 @@
     "status": "theoretical_preflight_passed",
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
-    "method_source_hash": "604bf5c095df345c37b0af2ac3536c139dfddec0879647b0048a0f489e5b1c66",
+    "method_source_hash": "a2af65b9dc24ab845d4c9a1b80c9138dcc734147a893065740bee9744ddcb99b",
     "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
     "flops_per_token": 4699123804.77933,
     "relative_error": 0.0057198632201200805,
     "cumulative_run_audit": "not_run",
-    "cost_record": "../../evidence/costs/hyperloop_clean_clb-2026-12-26/hyperloop_clean_clb.json"
+    "cost_record": "../../evidence/costs/hyperloop_clean_clb-validation-2026-12-30/hyperloop_clean_clb.json"
   }
 }

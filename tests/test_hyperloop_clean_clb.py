@@ -68,9 +68,22 @@ def test_cayley_transport_is_orthogonal_and_reversible():
         ("full_stream_enc", 2),
         ("loops", 0),
         ("begin_layers", 3),
+        ("begin_layers", -1),
+        ("end_layers", -1),
+        ("begin_layers", 1.5),
+        ("end_layers", 1.5),
+        ("begin_layers", True),
+        ("end_layers", False),
     ],
 )
 def test_invalid_controller_options(key, value):
     cfg = debug_config("hyperloop_clean_clb")
     with pytest.raises(ValueError, match=key):
         replace(cfg, options={**dict(cfg.options), key: value})
+
+
+def test_zero_prefix_and_suffix_repeat_the_whole_model():
+    cfg = debug_config("hyperloop_clean_clb")
+    cfg = replace(cfg, options=dict(cfg.options, begin_layers=0, end_layers=0))
+    model = build_model(cfg, seed=5)
+    assert model.virtual_ids == list(range(cfg.n_layer)) * cfg.option("loops")

@@ -1,0 +1,19 @@
+{
+  "created_at": "2026-12-30T11:45:43.686008+00:00",
+  "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
+  "formula_version": "reference-aten-math-v2",
+  "torch": "2.9.1+cu128",
+  "rows": [
+    {
+      "method": "hyperloop_clean_clb",
+      "status": "theoretical_preflight_passed",
+      "parameters": 960357562,
+      "ffn": 6016,
+      "physical_layers": 16,
+      "core_layers": 9,
+      "flops_per_token": 4699123804.77933,
+      "relative_error": 0.0057198632201200805,
+      "elapsed_seconds": 29.994975317269564
+    }
+  ]
+}
