@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from nexttransformer.export_run import CARD_ALIASES, summary  # noqa: E402
+from nexttransformer.export_run import CARD_ALIASES, method_labels, summary  # noqa: E402
 from nexttransformer.arena import arena_only_runs  # noqa: E402
 
 DOCS = ROOT/"docs/src/content/docs"
@@ -54,7 +54,8 @@ def zoo(chinese=False):
         family = FAMILY_ZH[c["family"]] if chinese else TITLE[c["family"]]
         if chinese:
             status = {"published": "已发布", "arena only": "仅竞技场", "coming soon": "待发布", "registered": "已注册"}[status]
-        rows.append(f"| {family} | {c['name']} (`{c['id']}`) | {paper} | {status} |")
+        name = METHOD_LABELS.get(c["id"], c["name"])
+        rows.append(f"| {family} | {name} (`{c['id']}`) | {paper} | {status} |")
     if chinese:
         return f"""---
 title: 模型库
@@ -229,7 +230,7 @@ with the historical matrix-FLOPs accounting.
 COLOR = {"baseline": "#7A8288", "looped": "#8B5CF6", "sparse": "#E5607E", "linear": "#3F7FD9", "residual": "#33456E",
          "hybrid": "#F07856", "others": "#D99A2B"}
 FAMILY_ZH = {"baseline": "基线", "looped": "循环", "sparse": "稀疏", "linear": "线性", "residual": "残差", "hybrid": "混合", "others": "其他"}
-METHOD_LABELS = load(ROOT / "website/data/method-labels.json")
+METHOD_LABELS = method_labels()
 
 
 def finished():

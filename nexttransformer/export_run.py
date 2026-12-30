@@ -235,11 +235,18 @@ def ledger_mark(accounting):
     return ""
 
 
+def method_labels():
+    """Public chart and table labels. Standalone exports can use the full card names."""
+    path = REPO/"website/data/method-labels.json"
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
 def summary(root=RESULTS):
     """Markdown table of the finished runs, for the README, with differences from the accepted Dense baseline.
     Runs of arena-only entries stay off it (arena rules); the arena shows them."""
     from nexttransformer.arena import arena_only_runs
     hidden = arena_only_runs(root)
+    labels = method_labels()
     cards = {json.loads(p.read_text())["id"]: json.loads(p.read_text()) for p in (root/"methods").glob("*.json")}
     records = [(path, json.loads(path.read_text())) for path in sorted((root/"runs").glob("*.json"))]
     base = next((r for _, r in records if r.get("baselineAcceptance")), None)
@@ -249,7 +256,8 @@ def summary(root=RESULTS):
         card = cards[CARD_ALIASES.get(r["methodId"], r["methodId"])]
         bpb = r["val"][-1]["value"]  # periodic validation at the final update, as ranked on the site
         c = r.get("trainingCompute") or {}
-        rows.append((r is not base, -r["core"][-1]["value"], card["name"], card["family"], bpb, r["core"][-1]["value"],
+        name = labels.get(card["id"], card["name"])
+        rows.append((r is not base, -r["core"][-1]["value"], name, card["family"], bpb, r["core"][-1]["value"],
                      c.get("averageGflopsPerInputToken"), ledger_mark(c.get("accounting", "")),
                      path.relative_to(root.parent).as_posix()))
     head, rule = ["Model", "Family", "Val BPB ↓", "CORE ↑", "Training GFLOPs / token"], ["---", "---", "---:", "---:", "---:"]

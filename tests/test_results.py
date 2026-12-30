@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from nexttransformer.export_run import P, RESULTS, check, record
+from nexttransformer.export_run import P, RESULTS, check, record, summary
 from nexttransformer.evaluation.context import core_context
 
 
@@ -24,6 +24,13 @@ def raw_from_record(path):
 
 def test_results_records_are_valid():
     assert check() == []
+
+
+def test_summary_uses_public_labels_and_stable_record_links():
+    table = summary()
+    for method, label in (("gdn", "GDN"), ("gdn_clean_clb", "GDN-CLB"),
+                          ("clean_clb_s4", "Clean-CLB S=4"), ("hyperloop_clean_clb", "Hyperloop-CLB")):
+        assert f"[{label}](results/runs/{method}.json)" in table
 
 
 def test_export_records_a_provenance_note_only_when_given():

@@ -2,6 +2,7 @@
 import {useId} from 'react';
 import type {ReactNode} from 'react';
 import type {Method} from './lib/types';
+import {methodLabel} from './lib/labels';
 
 /** Compact conceptual previews. Detailed, implementation-specific figures open in model cards. */
 export default function ArchitecturePreview({method}:{method:Method}){
@@ -57,5 +58,5 @@ export default function ArchitecturePreview({method}:{method:Method}){
   case 'gdn_hybrid_swa':drawing=<>{box(70,58,110,'GDN',blue)}{path('M182 75H216',purple)}{box(220,58,110,'SWA',purple)}{text(125,44,'Gated delta state',blue,12)}{text(275,44,'Window = 2K context',purple,12)}{path('M275 94V126H125V96',tone,true)}{text(200,148,'× 11 · independent weights','#63707B',12)}</>;break;
   default:{const nodes=(method as any).architecture?.nodes?.slice(0,3)??['Input','Core','Output'];drawing=<>{nodes.map((node:string,i:number)=><g key={i}>{box(18+i*132,65,102,node.length>14?node.slice(0,12)+'…':node)}{i<nodes.length-1&&path(`M${122+i*132} 82H${146+i*132}`)}</g>)}{(method as any).architecture?.loop&&path('M330 102V137H68V103',tone,true)}</>;}
  }
- return <figure className="architecture-preview" aria-label={method.name+' architecture preview'}>{(method as any).figureUrl?<img src={(method as any).figureUrl} alt={method.name+' architecture figure'}/>:<svg viewBox="0 0 400 170" role="img" aria-label={caption[method.id]??method.tagline}><defs><marker id={uid} viewBox="0 0 7 7" refX="6" refY="3.5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L7 3.5L0 7" fill={tone}/></marker></defs>{drawing}</svg>}<figcaption>{caption[method.id]??method.tagline}</figcaption></figure>;
+ return <figure className="architecture-preview" aria-label={methodLabel(method)+' architecture preview'}>{(method as any).figureUrl?<img src={(method as any).figureUrl} alt={methodLabel(method)+' architecture figure'}/>:<svg viewBox="0 0 400 170" role="img" aria-label={caption[method.id]??method.tagline}><defs><marker id={uid} viewBox="0 0 7 7" refX="6" refY="3.5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L7 3.5L0 7" fill={tone}/></marker></defs>{drawing}</svg>}<figcaption>{caption[method.id]??method.tagline}</figcaption></figure>;
 }

@@ -74,7 +74,7 @@ def test_an_arena_only_entry_is_checked_like_a_complete_one_and_stays_off_the_le
     path.write_text(json.dumps(card))
     assert check(root) == []
     assert arena.arena_only_runs(root) - arena.arena_only_runs(RESULTS) == {"gdn"}
-    assert "[Gated DeltaNet" not in summary(root) and "[Gated DeltaNet" in summary(RESULTS)
+    assert "results/runs/gdn.json" not in summary(root) and "results/runs/gdn.json" in summary(RESULTS)
     card["arenaProtocol"] = "arena-v1"
     path.write_text(json.dumps(card))
     assert any("arena-only status needs arena-v2" in p for p in check(root))

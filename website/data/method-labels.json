@@ -1,11 +1,16 @@
 {
   "attnres": "AttnRes",
+  "canon_abcd": "Canon A–D",
+  "clean_clb_s4": "Clean-CLB S=4",
   "deltanet_hybrid": "DeltaNet–MHA",
   "dsa": "DSA",
   "elu_qknorm": "ELU-Norm",
+  "gated_attention": "Gated Attn (elem)",
+  "gated_attention_headwise": "Gated Attn (head)",
   "gated_deltanet": "GDN",
   "gdn": "GDN",
   "gdn2": "GDN-2",
+  "gdn_clean_clb": "GDN-CLB",
   "gdn_hybrid": "GDN–MHA 3:1",
   "gdn_hybrid_swa": "GDN–MHA 1:1",
   "gdn_hybrid_swa512": "GDN–SWA",
@@ -14,6 +19,7 @@
   "gsa_qknorm": "GSA + QK-norm",
   "hc": "HC",
   "huginn": "Huginn",
+  "hyperloop_clean_clb": "Hyperloop-CLB",
   "ihc": "iHC",
   "kda": "KDA",
   "kda_hybrid": "KDA–MLA-NoPE",
@@ -38,6 +44,10 @@
   "qsa_hybrid": "GDN–QSA",
   "retnet": "RetNet",
   "rwkv7_adamw": "RWKV-7",
+  "sconv_dynamic_out": "Dynamic-KV SConv",
+  "sconv_out": "Static SConv",
+  "seer": "SeerAttn-style",
   "simplehc": "SimpleHC",
-  "ut_act": "UT-ACT"
+  "ut_act": "UT-ACT",
+  "xsa": "XSA"
 }
