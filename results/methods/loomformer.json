@@ -1,0 +1,38 @@
+{
+ "id": "loomformer",
+ "name": "LoomFormer",
+ "family": "residual",
+ "tagline": "Dual-stream control/content architecture with per-token matrix memory and dynamically rewired head-to-head circuits.",
+ "description": "LoomFormer separates control (vector residual stream x_t in R^D) from content (per-token matrix memory M_t in R^{d_k x d}) so every attention head dynamically rewires its vertical composition over earlier heads at every token. Each layer applies MShift and MNorm to M, performs 4-arm MRead (q, k, v, o) via a shared low-rank bottleneck with dynamic and static read keys, overwrites rotary query/key tails (rope_overwrite=true, aligned to native FA3 HEADDIM=128), runs strictly causal horizontal attention plus local vertical bypass o_m, and updates M via per-head RMS-normalized MWrite from both attention and a memory FFN (ffn_m) with WriteVNorm (m_emb_norm=true, m_ffn_norm=true).",
+ "paperTitle": "Rewirable Circuits in Transformers with Loom Attention",
+ "paperUrl": "https://arxiv.org/abs/2611.30634",
+ "mechanism": [
+  "Dual-stream separation: vector control stream x_t in R^D and per-token matrix memory M_t in R^{32 x 128} initialized via LoomEmbedWrite with per-head WriteVNorm (m_emb_norm)",
+  "Per-layer MShift -> MNorm -> 4-arm MRead (q, k, v, o) with shared low-rank bottleneck (d_r = 256), unit-RMS dynamic keys, and all-4-arm static read keys",
+  "Strictly causal horizontal attention (s < t, t=0 -> 0) with rope_overwrite=true (96 content + 32 RoPE dims = native FA3 HEADDIM=128) plus local vertical bypass o_m",
+  "Dual FFN (ffn_x = 4,608, ffn_m = 2,304) with fused Triton MWrite + per-head WriteVNorm (m_ffn_norm) and exact pure-ATen reference fallback"
+ ],
+ "limitations": "Single seed 42. Uses 24 full-context layers (window_pattern L) with calibrated ffn_x = 4,608 and ffn_m = 2,304 (-0.370% FLOPs vs SSSL anchor). Keeps the shared shell's alternating value embeddings (use_ve=true) and native control-stream residual scalars (resid_lambdas, x0_lambdas, backout_lambda).",
+ "diagram": "custom",
+ "architecture": {
+  "kind": "custom",
+  "nodes": [
+   "Token embed + LoomEmbedWrite -> M_0 (32 x 128)",
+   "MShift + MNorm + 4-arm MRead (q, k, v, o)",
+   "Strictly causal FA3 (s < t) + vertical bypass o_m",
+   "Dual FFN (ffn_x=4608, ffn_m=2304) + MWrite (WriteVNorm)"
+  ],
+  "loop": false
+ },
+ "blocks": 24,
+ "ffn": 4608,
+ "params": 1342127918,
+ "flops": 4.655132304978327,
+ "error": -0.36953228870675314,
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/loomformer/__init__.py",
+ "cohort": "reference-v1",
+ "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#full-attention-dense-and-residual-family",
+ "costModel": "reference-aten-math-v2",
+ "owner": "Lisennlp",
+ "order": 58
+}

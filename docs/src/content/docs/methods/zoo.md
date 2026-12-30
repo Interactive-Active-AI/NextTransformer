@@ -3,7 +3,7 @@ title: Model zoo
 description: Every method in NextTransformer, by family.
 ---
 
-NextTransformer has 56 model cards in seven families. Every method runs in the same shell and is calibrated to
+NextTransformer has 57 model cards in seven families. Every method runs in the same shell and is calibrated to
 the same training compute. Open a method in the [observatory](https://interactive-active-ai.github.io/NextTransformer/#atlas) for its architecture diagram, curves and
 model card; "registered" methods have a card and a configuration but no published run, and "arena only" results are
 shown in the [arena](https://interactive-active-ai.github.io/NextTransformer/#arena), not on the leaderboard.
@@ -45,6 +45,7 @@ shown in the [arena](https://interactive-active-ai.github.io/NextTransformer/#ar
 | Residual | N-gram AttnRes-Canon (`ngram_canon_attnres`) | [Conditional Memory via Scalable Lookup: A New Axis of Sparsity for Large Language Models](https://arxiv.org/abs/2601.07372) | arena only |
 | Residual | ButterflyRes (`butterfly_res`) | [ButterflyRes: Orthogonal Multi-Stream Residual Working Memory](https://github.com/yanghu819/butterflyres) | published |
 | Residual | Clean-CLB (`clean_clb`) | [Clean-CLB: Pure-Rational Closed-Loop Butterfly Residual Working Memory](https://github.com/yanghu819/butterflyres) | published |
+| Residual | LoomFormer (`loomformer`) | [Rewirable Circuits in Transformers with Loom Attention](https://arxiv.org/abs/2611.30634) | published |
 | Hybrid | Hybrid GDN + MHA 3:1 (`gdn_hybrid`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | published |
 | Hybrid | Hybrid GDN + MHA 1:1 (`gdn_hybrid_swa`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | published |
 | Hybrid | Hybrid GDN + SWA (`gdn_hybrid_swa512`) | [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) | published |

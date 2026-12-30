@@ -11,6 +11,7 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | 模型 | 模型族 | 验证 BPB ↓ | Δ BPB | CORE ↑ | Δ CORE | 训练 GFLOPs/token |
 |---|---|---:|---:|---:|---:|---:|
 | **[Dense Baseline](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/dense_full.json)** | 基线 | 0.6672 | — | 33.10 | — | 4.675 |
+| [LoomFormer](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/loomformer.json) | 残差 | 0.6574 | -0.0098 | 36.88 | +3.78 | 4.655 |
 | [ButterflyRes](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) | 残差 | 0.6554 | -0.0117 | 36.76 | +3.66 | 4.713 |
 | [MSAR](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/msar.json) | 残差 | 0.6610 | -0.0061 | 36.75 | +3.65 | 4.716 |
 | [Clean-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/clean_clb.json) | 残差 | 0.6548 | -0.0123 | 36.68 | +3.59 | 4.711 |
