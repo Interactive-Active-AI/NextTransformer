@@ -14,6 +14,7 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | [Clean-CLB S=4](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/clean_clb_s4.json) | 残差 | 0.6566 | -0.0105 | 37.49 | +4.39 | 4.714 |
 | [ButterflyRes](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) | 残差 | 0.6554 | -0.0117 | 36.76 | +3.66 | 4.713 |
 | [MSAR](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/msar.json) | 残差 | 0.6610 | -0.0061 | 36.75 | +3.65 | 4.716 |
+| [Temporal-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/temporal_clb.json) | 残差 | 0.6538 | -0.0134 | 36.74 | +3.64 | 4.667 |
 | [Clean-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/clean_clb.json) | 残差 | 0.6548 | -0.0123 | 36.68 | +3.59 | 4.711 |
 | [AttnRes-Canon](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/attnres_full_canon_abcd.json) | 残差 | 0.6605 | -0.0067 | 35.99 | +2.90 | 4.695 |
 | [GDN-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gdn_clean_clb.json) | 混合 | 0.6571 | -0.0101 | 35.44 | +2.35 | 4.698 |

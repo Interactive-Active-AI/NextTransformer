@@ -18,6 +18,7 @@ ordered by CORE. Arena entries (auto-research) rank on CORE only; their validati
 | [Clean-CLB S=4](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/clean_clb_s4.json) | residual | 0.6566 | -0.0105 | 37.49 | +4.39 | 4.714 |
 | [ButterflyRes](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/butterfly_res.json) | residual | 0.6554 | -0.0117 | 36.76 | +3.66 | 4.713 |
 | [MSAR](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/msar.json) | residual | 0.6610 | -0.0061 | 36.75 | +3.65 | 4.716 |
+| [Temporal-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/temporal_clb.json) | residual | 0.6538 | -0.0134 | 36.74 | +3.64 | 4.667 |
 | [Clean-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/clean_clb.json) | residual | 0.6548 | -0.0123 | 36.68 | +3.59 | 4.711 |
 | [AttnRes-Canon](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/attnres_full_canon_abcd.json) | residual | 0.6605 | -0.0067 | 35.99 | +2.90 | 4.695 |
 | [GDN-CLB](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/gdn_clean_clb.json) | hybrid | 0.6571 | -0.0101 | 35.44 | +2.35 | 4.698 |
