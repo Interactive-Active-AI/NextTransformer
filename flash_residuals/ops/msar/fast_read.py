@@ -1475,14 +1475,14 @@ def _score(q, *keys, prefix=None):
 
 @triton.jit
 def _query_parts(
-    DS, K, R, Part, M, BT, D: tl.constexpr, Q: tl.constexpr, BD: tl.constexpr, UNROLL: tl.constexpr
+    DS, K, R, Part, M, BT, D: tl.constexpr, Q: tl.constexpr, BD: tl.constexpr, UNROLL: tl.constexpr,
+    CHAIN: tl.constexpr,
 ):
-    # Preserve the 256-token FMA chains of the FP32 batched GEMM.
     j = tl.program_id(2)
     n = tl.program_id(1)
     col = tl.program_id(0) * BD + tl.arange(0, BD)
-    # A 256-token tile belongs to exactly one completed source.
-    c = j * 256 // BT
+    # Each FMA chain belongs to exactly one completed source.
+    c = j * CHAIN // BT
     source = K[0]
     inv = R[0]
     for i in tl.static_range(1, len(K)):
@@ -1492,9 +1492,9 @@ def _query_parts(
     acc = ()
     for k in tl.static_range(Q):
         acc += (tl.full((BD,), 0.0, tl.float32),)
-    for i in range(256 // UNROLL):
+    for i in range(CHAIN // UNROLL):
         for u in tl.static_range(UNROLL):
-            row = j * 256 + i * UNROLL + u
+            row = j * CHAIN + i * UNROLL + u
             pos = (row - c * BT) * 4 + n
             key = tl.load(source + pos * D + col).to(tl.float32) * tl.load(inv + pos)
             nxt = ()
@@ -1507,10 +1507,10 @@ def _query_parts(
 
 
 @triton.jit
-def _query_finish(Part, DQ, M: tl.constexpr, D: tl.constexpr, BD: tl.constexpr):
+def _query_finish(Part, DQ, M: tl.constexpr, D: tl.constexpr, BD: tl.constexpr, GROUPS: tl.constexpr):
     col = tl.program_id(0) * BD + tl.arange(0, BD)
     y = tl.full((BD,), 0.0, tl.float32)
-    for i in tl.static_range(2):
+    for i in tl.static_range(GROUPS):
         p = tl.full((BD,), 0.0, tl.float32)
         for j in range(M // 512):
             p += tl.load(Part + (i * (M // 512) + j) * D + col)
@@ -1529,9 +1529,12 @@ def _query_grad(ds, sources, scales):
     n, q, m = ds.shape
     d = sources[0].shape[-1]
     ds = ds.contiguous()
-    part = ds.new_empty((m // 256, n, q, d))
+    # Match the reference FP32 batched GEMM. SM80 reduces four groups of
+    # 128-token FMA chains, while SM90 uses two groups of 256-token chains.
+    chain = 128 if torch.cuda.get_device_capability(ds.device) == (8, 0) else 256
+    part = ds.new_empty((m // chain, n, q, d))
     dq = ds.new_empty((n, q, d))
-    _query_parts[(d // 64, 4, m // 256)](
+    _query_parts[(d // 64, 4, m // chain)](
         ds,
         tuple(sources),
         tuple(scales),
@@ -1542,10 +1545,13 @@ def _query_grad(ds, sources, scales):
         q,
         64,
         8,
+        chain,
         num_warps=1,
         enable_fp_fusion=False,
     )
-    _query_finish[(n * q * d // 32,)](part, dq, m, n * q * d, 32, num_warps=1, enable_fp_fusion=False)
+    _query_finish[(n * q * d // 32,)](
+        part, dq, m, n * q * d, 32, 512 // chain, num_warps=1, enable_fp_fusion=False
+    )
     return dq.transpose(0, 1)
 
 
@@ -1876,6 +1882,10 @@ def ordered_read(q, sources, keys, *, recompute=False, split=False, first_reader
             keys = [edges[index - i] for i, edges in enumerate(bank.keys)]
         else:
             keys = bank.keys
+    # The value kernels and replay recipes both address flattened streams.
+    # Match the FP32 keys in the backward GEMMs even with BF16 parameters.
+    sources = tuple(v.contiguous() for v in sources)
+    q = q.float().contiguous()
     w, lse = _read_weights(q, sources, keys, bank, recompute)
     qn, cn = w.shape[:2]
     recipes = None

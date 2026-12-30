@@ -698,3 +698,37 @@ def test_long_query_group_uses_full_key_chain(count):
     assert values.size(0) == count
     grad = torch.autograd.grad(lse[-1].sum(), q)[0]
     assert torch.count_nonzero(grad[-1]) > 0
+
+
+@cuda
+@pytest.mark.parametrize("recompute", [False, True])
+def test_sm80_msar_query_gradients(recompute):
+    """Catch reduction-order drift before it accumulates across AdamW steps."""
+    from flash_residuals.ops.msar.fast_read import KeyBank, ordered_read
+    from flash_residuals.ops.msar.fused import live
+
+    if torch.cuda.get_device_capability() != (8, 0):
+        pytest.skip("checks the SM80 cuBLAS reduction order")
+    torch.manual_seed(42)
+    sources = [torch.randn(2, 1024, 4, 1536, device="cuda", dtype=torch.bfloat16) for _ in range(3)]
+    query = torch.zeros(4, 4, 1536, device="cuda", requires_grad=True)
+    bank = KeyBank(len(sources))
+    for source in sources:
+        bank.append(source)
+    _, lse, _ = ordered_read(query, sources, bank, recompute=recompute, split=True)
+    _, ref_lse = completed_read_ref(query, sources, [source_key(s) for s in sources])
+    upstream = torch.randn_like(ref_lse)
+    actual = torch.autograd.grad(lse, query, upstream)[0]
+    expected = torch.autograd.grad(ref_lse, query, upstream)[0]
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+    reader = DepthRead(1536).cuda()
+    v, partial = sources[:2]
+    normalizer = lse[0].detach()
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        h = live(reader, v, normalizer, partial)
+        ref = reader(merge_partial(v, normalizer, partial, source_key(partial), reader.query))
+    grad = torch.randn_like(ref)
+    actual = torch.autograd.grad(h, reader.query, grad)[0]
+    expected = torch.autograd.grad(ref, reader.query, grad)[0]
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)

@@ -1335,12 +1335,14 @@ def test_group_history_ring(batch, monkeypatch):
 @pytest.mark.parametrize("b,time", [(1, 2048), (2, 2048), (4, 1024), (4, 2048), (6, 2048), (8, 2048)])
 def test_embedding_writer_excludes_direct_stream(b, time):
     """A nonzero direct path goes to the embedding on its own edge."""
-    from flash_residuals.ops.msar.fast_read import _expand_grad, _writer_backward
+    from flash_residuals.ops.msar.fast_read import _expand_grad, _supported_shape, _writer_backward
     from flash_residuals.ops.msar.fused import _tap_weights
 
     device = "cuda"
     torch.manual_seed(1234 + b)
     x = torch.randn((b, time, 4, 1536), device=device, dtype=torch.bfloat16)[:, :, 0]
+    if not _supported_shape(x):
+        pytest.skip("the online SM90 reduction schedule is disabled on this stack")
     grad = torch.randn((b, time, 4, 1536), device=device, dtype=x.dtype)
     taps = tuple(torch.randn(1536, 1, k, device=device) * 0.08 for k in (4, 8, 12))
     tr = x.new_empty(24, 1536)

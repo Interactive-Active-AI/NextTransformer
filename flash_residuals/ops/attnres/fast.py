@@ -71,10 +71,22 @@ class _History(torch.autograd.Function):
         keys = history[c:]
         ctx.save_for_backward(queries, *keys)
         ctx.set_materialize_grads(False)
-        # Pad the small GEMM dimension to use the aligned BF16 path.
-        q = torch.nn.functional.pad(queries.T.contiguous(), (0, 8 - n))
-        scores = torch.stack([k.view(m, d) @ q for k in keys])
-        scores = scores.permute(2, 0, 1)[:n].contiguous()
+        # On SM80 cuBLAS reduces a single column in a different order from
+        # the padded GEMM. Match the single-read BF16 scores and dQ while
+        # retaining grouped history gradients and fused sublayer reads.
+        ctx.single_column = torch.cuda.get_device_capability(x.device) == (8, 0)
+        if ctx.single_column:
+            scores = x.new_empty((n, c, m))
+            columns = queries.unsqueeze(-1).unbind()
+            for k, result in zip(keys, scores.transpose(0, 1).unsqueeze(-1).unbind()):
+                matrix = k.view(m, d)
+                for q, out in zip(columns, result.unbind()):
+                    torch.mm(matrix, q, out=out)
+        else:
+            # Pad the small GEMM dimension to use the aligned BF16 path.
+            q = torch.nn.functional.pad(queries.T.contiguous(), (0, 8 - n))
+            scores = torch.stack([k.view(m, d) @ q for k in keys])
+            scores = scores.permute(2, 0, 1)[:n].contiguous()
         buf = x.new_empty(())
         return (*history, *(v for j in range(n) for v in
                             (queries[j], scores[j], buf.expand_as(x), buf.expand(c, m))))
@@ -92,9 +104,19 @@ class _History(torch.autograd.Function):
             gs = tuple(g if g is not None else torch.zeros_like(keys[0]) for g in gs)
             ws = tuple(w if w is not None else queries.new_zeros((c, m)) for w in ws)
             dl = tuple(t if t is not None else queries.new_zeros((c, m)) for t in dl)
-        ds = torch.nn.functional.pad(torch.stack(dl, dim=-1), (0, 8 - n))
-        for i in reversed(range(c)):
-            dq = dq + (keys[i].view(m, d).T @ ds[i]).T[:n]
+        if ctx.single_column:
+            partial = torch.empty_like(dq)
+            columns = partial.unsqueeze(-1).unbind()
+            ds = [grad.unsqueeze(-1).unbind() for grad in dl]
+            for i in reversed(range(c)):
+                matrix = keys[i].view(m, d).T
+                for grad, out in zip(ds, columns):
+                    torch.mm(matrix, grad[i], out=out)
+                dq.add_(partial)
+        else:
+            ds = torch.nn.functional.pad(torch.stack(dl, dim=-1), (0, 8 - n))
+            for i in reversed(range(c)):
+                dq = dq + (keys[i].view(m, d).T @ ds[i]).T[:n]
         out = tuple(torch.empty_like(keys[0]) for _ in range(2*c))
         _reduce_history[(triton.cdiv(m, 4) * c, triton.cdiv(d, 512))](
             gs, ws, dl, queries.unbind(0), grads[:c], grads[c:2*c], out[:c], out[c:], m, d, c,

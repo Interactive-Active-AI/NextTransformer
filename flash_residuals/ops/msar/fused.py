@@ -1588,16 +1588,17 @@ def _partial_attention(p, q, r, lse):
 
 
 @triton.jit
-def _live_dq_parts(P, R, DS, Tmp, M: tl.constexpr, D: tl.constexpr, BD: tl.constexpr, U: tl.constexpr):
+def _live_dq_parts(
+    P, R, DS, Tmp, M: tl.constexpr, D: tl.constexpr, BD: tl.constexpr, U: tl.constexpr,
+    STRIDE_EIGHT: tl.constexpr,
+):
     n = tl.program_id(1)
     j = tl.program_id(2)
     col = tl.program_id(0) * BD + tl.arange(0, BD)
     a = tl.full((BD,), 0.0, tl.float32)
     for i in range(M // (8 * U)):
         for u in tl.static_range(U):
-            # At 4096 tokens the reference assigns consecutive tokens
-            # to eight lanes. Other tested lengths interleave 64-token runs.
-            if M == 4096:
+            if STRIDE_EIGHT:
                 row = (i * U + u) * 8 + j
             else:
                 row = (i // (64 // U)) * 512 + j * 64 + (i % (64 // U)) * U + u
@@ -1623,9 +1624,14 @@ def _live_dq(p, r, ds):
     m = b * t
     if d != 1536 or m not in (2048, 4096, 8192, 12288, 16384) or not ds.is_contiguous():
         return torch.einsum("btn,btnk->nk", ds, _key(p, r))
+    # SM80 assigns consecutive rows to eight lanes at every supported length.
+    # SM90 only does so at 4096 tokens, otherwise it interleaves 64-row runs.
+    stride_eight = m == 4096 or torch.cuda.get_device_capability(p.device) == (8, 0)
     part = ds.new_empty((8, n, d))
     dq = ds.new_empty((n, d))
-    _live_dq_parts[(d // bd, n, 8)](p, r, ds, part, m, d, bd, u, num_warps=1, enable_fp_fusion=False)
+    _live_dq_parts[(d // bd, n, 8)](
+        p, r, ds, part, m, d, bd, u, stride_eight, num_warps=1, enable_fp_fusion=False
+    )
     _live_dq_finish[(n * d // 64,)](part, dq, d, 64, num_warps=2, enable_fp_fusion=False)
     return dq
 
@@ -1815,7 +1821,8 @@ def _wide_blend_rms(V, P, A, Z, MS, M, D: tl.constexpr):
     for i in tl.static_range(5):
         left, right = tl.split(tl.reshape(y, (16 >> i, 2)))
         y = left + right
-    tl.store(MS + row, tl.reshape(y, ()) * (1.0 / (4 * D)))
+    # Keep the one-element block intact on Triton versions without rank-zero blocks.
+    tl.store(MS + row + tl.arange(0, 1), y * (1.0 / (4 * D)))
 
 
 def _merge_and_rms(v, p, attn):
@@ -2330,14 +2337,16 @@ def live(layer, cv, cl, partial, *, history=None, raw=None, taps=None, prenorm=F
     if prenorm and cv.size(-1) != 1536:
         raise ValueError("fused HPre normalization requires width 1536")
     recipe = None if history is None else (history, () if taps is None else (raw, *taps))
+    # The kernels address each stream and gate by flat offsets. Keep coefficients
+    # in FP32 for the score GEMM and the explicit BF16 rounding instructions.
     return _Live.apply(
         cv.contiguous(),
         cl,
-        partial,
-        layer.query,
+        None if partial is None else partial.contiguous(),
+        layer.query.float().contiguous(),
         layer.proj_pre,
-        layer.alpha_pre,
-        layer.bias_pre,
+        layer.alpha_pre.float(),
+        layer.bias_pre.float().contiguous(),
         recipe,
         prenorm,
     )
