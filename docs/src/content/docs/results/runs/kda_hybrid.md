@@ -1,5 +1,5 @@
 ---
-title: Hybrid KDA + MLA-NoPE
+title: KDA–MLA-NoPE
 description: Single-segment hybrid training without value embeddings, and the comparison with KDA and MLA-NoPE.
 ---
 

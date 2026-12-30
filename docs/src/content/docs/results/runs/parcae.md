@@ -1,5 +1,5 @@
 ---
-title: Parcae (spectral-constrained diagonal injection)
+title: Parcae
 description: A single-segment formal run, its stability audit, and an honest comparison placing Parcae below the Dense Baseline and the strongest published looped controls, and above six published looped methods.
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: XSA · Exclusive Self Attention
+title: XSA
 description: Full 49.152B-token run with original protocol scores and post-run BOS diagnostics.
 ---
 

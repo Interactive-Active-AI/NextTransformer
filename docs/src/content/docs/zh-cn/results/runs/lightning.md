@@ -1,5 +1,5 @@
 ---
-title: Lightning Attention
+title: Lightning
 description: micro-batch 8 的单段正式运行、中止的启动尝试与结果背景。
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: Dynamic-KV ShortConv · MLP output
+title: Dynamic-KV SConv
 description: Formal dynamic-KV ShortConv run under the fixed protocol.
 ---
 

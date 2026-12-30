@@ -1,5 +1,5 @@
 ---
-title: Lightning Attention
+title: Lightning
 description: Single-segment formal run with micro-batch 8, stopped startup attempts and result context.
 ---
 

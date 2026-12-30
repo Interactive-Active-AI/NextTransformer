@@ -1,5 +1,5 @@
 ---
-title: Hybrid GDN + QSA
+title: GDN–QSA
 description: H05 正式结果、配置、恢复经过与执行证据。
 ---
 

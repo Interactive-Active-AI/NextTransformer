@@ -1,5 +1,5 @@
 ---
-title: Hybrid DeltaNet + MHA
+title: DeltaNet–MHA
 description: Single-segment training of the 22-DeltaNet + 2-MHA global hybrid, and the comparison with standalone DeltaNet and Dense.
 ---
 

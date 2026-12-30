@@ -1,5 +1,5 @@
 ---
-title: Gated Attention · elementwise
+title: Gated Attn (elem)
 description: 等算力下的论文最佳门控：21 层、单段训练，以及早期优势如何消失。
 ---
 

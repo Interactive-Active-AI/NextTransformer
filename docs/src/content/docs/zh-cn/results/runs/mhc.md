@@ -1,5 +1,5 @@
 ---
-title: 流形约束超连接（mHC）
+title: mHC
 description: 四段训练、登记过的 Sinkhorn 数值实现变更，以及与 Standard Residual 的配对比较。
 ---
 

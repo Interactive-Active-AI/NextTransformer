@@ -1,5 +1,5 @@
 ---
-title: 独立 Canon A–D 层
+title: Canon A–D
 description: 在 Dense 49B 协议下训练加入 Canon A–D 层的模型，并使用完整提示词评估 CORE-22。
 ---
 

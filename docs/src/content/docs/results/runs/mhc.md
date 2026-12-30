@@ -1,5 +1,5 @@
 ---
-title: Manifold-Constrained Hyper-Connections (mHC)
+title: mHC
 description: Four training segments, the registered Sinkhorn change, and the final comparison with Standard Residual.
 ---
 

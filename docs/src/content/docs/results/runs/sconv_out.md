@@ -1,5 +1,5 @@
 ---
-title: Static ShortConv · MLP output
+title: Static SConv
 description: Formal static ShortConv run under the fixed protocol.
 ---
 

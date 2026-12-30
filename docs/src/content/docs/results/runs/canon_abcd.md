@@ -1,5 +1,5 @@
 ---
-title: Standalone Canon layers A–D
+title: Canon A–D
 description: A compute-matched Dense 49B run with Canon layers A–D and full-prompt CORE-22.
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: Gated Attention · headwise
+title: Gated Attn (head)
 description: One gate per head on Dense's own shell, a paired comparison at matched compute.
 ---
 

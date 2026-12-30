@@ -1,5 +1,5 @@
 ---
-title: 超连接（HC）
+title: HC
 description: 源码不变的四段训练，以及残差族的整体比较。
 ---
 

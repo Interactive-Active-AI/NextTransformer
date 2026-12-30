@@ -1,5 +1,5 @@
 ---
-title: Gated Attention · headwise
+title: Gated Attn (head)
 description: 在 Dense 原有骨干上为每个头加一个门：等算力下的配对比较。
 ---
 

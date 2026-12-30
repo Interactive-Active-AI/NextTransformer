@@ -1,5 +1,5 @@
 ---
-title: Hybrid KDA + MLA-NoPE
+title: KDA–MLA-NoPE
 description: 去除值嵌入的单段混合架构训练，以及与 KDA 和 MLA-NoPE 的对比。
 ---
 

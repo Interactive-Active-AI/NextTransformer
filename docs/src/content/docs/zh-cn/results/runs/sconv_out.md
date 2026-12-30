@@ -1,5 +1,5 @@
 ---
-title: Static ShortConv · MLP output
+title: Static SConv
 description: 完整 49.152B-token 训练记录及评测设置。
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: Hybrid MoBA + MHA
+title: MoBA–MHA
 description: 22 层 MoBA + 3 层 MHA 混合架构的单段训练，以及与独立 MoBA 和 Dense 的对比。
 ---
 

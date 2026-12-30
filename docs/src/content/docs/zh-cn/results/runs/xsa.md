@@ -1,5 +1,5 @@
 ---
-title: XSA · Exclusive Self Attention
+title: XSA
 description: 完整 49.152B token 运行、原协议分数及训练后的 BOS 诊断。
 ---
 

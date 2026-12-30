@@ -1,5 +1,5 @@
 ---
-title: Hybrid MoBA + MHA
+title: MoBA–MHA
 description: Single-segment training of the 22-MoBA + 3-MHA hybrid, and the comparison with standalone MoBA and Dense.
 ---
 

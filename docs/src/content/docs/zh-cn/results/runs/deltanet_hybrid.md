@@ -1,5 +1,5 @@
 ---
-title: Hybrid DeltaNet + MHA
+title: DeltaNet–MHA
 description: 22 层 DeltaNet + 2 层 MHA 全局混合架构的单段训练，以及与独立 DeltaNet 和 Dense 的对比。
 ---
 

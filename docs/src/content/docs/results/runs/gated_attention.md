@@ -1,5 +1,5 @@
 ---
-title: Gated Attention · elementwise
+title: Gated Attn (elem)
 description: The paper's best gate at matched compute. 21 layers, one segment, and where its early lead went.
 ---
 

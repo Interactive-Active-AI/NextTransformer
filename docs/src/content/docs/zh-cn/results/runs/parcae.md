@@ -1,5 +1,5 @@
 ---
-title: Parcae（谱约束对角注入）
+title: Parcae
 description: 单段正式运行、稳定性审计，以及诚实的对比：Parcae 的终点成绩低于 Dense 基线与最强的已发布循环对照，高于六个已发布的循环方法。
 ---
 

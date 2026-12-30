@@ -1,5 +1,5 @@
 ---
-title: Hyper-Connections (HC)
+title: HC
 description: Four training segments with unchanged source, and the comparison across the Residual family.
 ---
 

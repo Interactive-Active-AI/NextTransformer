@@ -1,5 +1,5 @@
 ---
-title: Dynamic-KV ShortConv · MLP output
+title: Dynamic-KV SConv
 description: 完整 49.152B-token 训练记录及评测设置。
 ---
 
