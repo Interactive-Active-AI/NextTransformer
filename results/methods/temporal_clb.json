@@ -18,8 +18,8 @@
   "kind": "custom",
   "nodes": [
    "Broadcast to 8 streams",
-   "3-role readout + Canon A -> Attention with Canon B",
-   "Readout + Canon C -> FFN with Canon D",
+   "3-role + Canon A -> Attn + Canon B",
+   "Readout + Canon C -> FFN + Canon D",
    "Closed-loop Cayley SO(8) + rational carry",
    "Analytical reversible inversion"
   ],
@@ -34,5 +34,6 @@
  "cohort": "reference-v1",
  "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#full-attention-dense-and-residual-family",
  "costModel": "reference-aten-math-v2",
+ "owner": "limezc",
  "order": 58
 }
