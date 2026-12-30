@@ -25,7 +25,13 @@ from .butterfly_res import (
 from .common import rms_norm, rms_norm_ref
 from .gated import gated_read, gated_read_ref, gated_write, gated_write_ref
 from .hc import hc_read, hc_read_ref, hc_write, hc_write_ref
-from .ihc import ihc_read, ihc_write
+from .ihc import (
+    ihc_read,
+    ihc_read_pre_norm,
+    ihc_write,
+    ihc_write_and_read_pre_norm,
+    ihc_write_sum,
+)
 from .mhc import (
     mhc_maps,
     mhc_maps_ref,
@@ -97,7 +103,10 @@ __all__ = [
     "hc_write",
     "hc_write_ref",
     "ihc_read",
+    "ihc_read_pre_norm",
     "ihc_write",
+    "ihc_write_and_read_pre_norm",
+    "ihc_write_sum",
     "merge_partial",
     "mhc_maps",
     "mhc_maps_ref",

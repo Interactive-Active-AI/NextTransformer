@@ -4,7 +4,7 @@ from .attnres import AttentionResidualRead, MultiQueryAttentionResidualRead
 from .butterfly_res import ButterflyReadout, ButterflySublayer
 from .gated import GatedResidual
 from .hc import HyperConnection
-from .ihc import IdentityHyperConnection
+from .ihc import IdentityHyperConnection, apply_ihc_prenormed
 from .mhc import ManifoldHyperConnection, SinglePassMHC
 from .more import MultiChannelResidualMapping
 from .msar import DepthRead, TemporalAugmentation
@@ -31,6 +31,7 @@ __all__ = [
     "DepthRead",
     "HyperConnection",
     "IdentityHyperConnection",
+    "apply_ihc_prenormed",
     "ManifoldHyperConnection",
     "MultiChannelResidualMapping",
     "SimpleHCGroupGates",

@@ -115,7 +115,7 @@ on the reference path gives **1.382×** across different microbatch sizes.
 | Attention Residuals | `flash_residuals.ops.attnres` | Deepened Triton | `DepthWeights`, `DepthMix` (cached keys) + `multi_query_depth_attention` (recompute keys) | `depth_attention_ref`, `multi_query_depth_attention_ref` | Bit-exact (`exact`) & Recompute BF16 |
 | MSAR | `flash_residuals.ops.msar` | Deepened Triton | Causal K4/8/12 `temporal`, `completed_read_fused` (zero stacked keys), zero-FP32-copy `merge_partial_fused` | `temporal_ref`, `completed_read_ref`, `source_key`, `merge_partial` | CUDA parity |
 | ButterflyRes | `flash_residuals.ops.butterfly_res` | Deepened Triton | `triton_butterfly_{read_stats,read_reduce,write_stats,bf_write_nextstats,readout}` | `butterfly_so8`, `butterfly_*_ref` | CUDA parity |
-| iHC (Hy4) | `flash_residuals.ops.ihc` | Fused BF16 | `ihc_read` (1-pass RMSNorm+proj+gate), `ihc_write` | `ihc_read_ref`, `ihc_write_ref` | Fused BF16 & Reference |
+| iHC (Hy4) | `flash_residuals.ops.ihc` | Fused BF16 | `ihc_read`, `ihc_write`, fast BF16 `ihc_read_pre_norm`, `ihc_write_and_read_pre_norm`, `ihc_write_sum` | `ihc_read_ref`, `ihc_write_ref` | Fused BF16 & Reference |
 | MoRE | `flash_residuals.ops.more` | Fused BF16 | `more_group_read` (no `[B,T,N,D]` expansion), `more_group_write` | `more_group_offsets_ref`, `more_group_read_ref`, `more_group_write_ref` | Fused BF16 & Reference |
 | Gated Residual (Qwen4 GR) | `flash_residuals.ops.gated` | Fused BF16 | `gated_read` (save/recompute gate), `gated_write` (4-stream RMSNorm + low-rank read + scalar write) | `gated_read_ref`, `gated_write_ref` | Fused BF16 (save/recomp) |
 | Single-Pass mHC (DS V4.1) | `flash_residuals.ops.mhc.single_pass` | Fused BF16 | `single_pass_mhc_{init,step,final}` (explicit cross-layer weights) | `mode="ref"` | Fused BF16 (3-tier ablation) |
@@ -216,6 +216,22 @@ for gi, gates in enumerate(groups):
 ```
 
 </details>
+
+### Fast iHC (BF16, cross-sublayer write+read fusion & pre-RMSNorm)
+
+The fast iHC path fuses sublayer pre-RMSNorm into `ihc_read_pre_norm`, fuses
+cross-sublayer write-back with the next sublayer's RMSNorm + gate projection in
+`ihc_write_and_read_pre_norm`, and fuses the final stream reduction in `ihc_write_sum`.
+All autograd functions are stateless and support `torch.use_deterministic_algorithms(True)`.
+
+```python
+from flash_residuals.modules.ihc import IdentityHyperConnection, apply_ihc_prenormed
+
+# Build one IdentityHyperConnection per sublayer (Attention / MLP)
+ihc_layers = [IdentityHyperConnection(width=1536, streams=4).cuda() for _ in range(len(sublayers))]
+# `sublayers` is a flat list of callables `fn(rms_norm(h)) -> out` (without internal pre-RMSNorm)
+hidden = apply_ihc_prenormed(ihc_layers, x, sublayers)  # x: [B, T, D] -> hidden: [B, T, D]
+```
 
 ## Scaling with width and depth
 
