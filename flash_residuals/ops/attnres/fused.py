@@ -45,15 +45,24 @@ def _depth_wsum_fwd(V_PTRS, W, OUT, M, S, D: tl.constexpr, ROWS: tl.constexpr, B
     mask = live[:, None] & (cols < D)[None, :]
     off = rows[:, None]*D+cols[None, :]
 
-    p0 = tl.load(V_PTRS).to(tl.pointer_type(tl.bfloat16))
+    if isinstance(V_PTRS, tl.tuple):
+        p0 = V_PTRS[0]
+    else:
+        p0 = tl.load(V_PTRS).to(tl.pointer_type(tl.bfloat16))
     w0 = tl.load(W+rows, mask=live, other=0.).to(tl.float32)
     v0 = tl.load(p0+off, mask=mask, other=0., eviction_policy="evict_first").to(tl.float32)
     acc = _bf(w0[:, None]*v0)
-    for s in range(1, S):
-        ps = tl.load(V_PTRS+s).to(tl.pointer_type(tl.bfloat16))
-        ws = tl.load(W+s*M+rows, mask=live, other=0.).to(tl.float32)
-        vs = tl.load(ps+off, mask=mask, other=0., eviction_policy="evict_first").to(tl.float32)
-        acc = _bf(acc+_bf(ws[:, None]*vs))
+    if isinstance(V_PTRS, tl.tuple):
+        for i in tl.static_range(1, len(V_PTRS)):
+            w = tl.load(W+i*M+rows, mask=live, other=0.).to(tl.float32)
+            v = tl.load(V_PTRS[i]+off, mask=mask, other=0., eviction_policy="evict_first").to(tl.float32)
+            acc = _bf(acc + _bf(w[:, None]*v))
+    else:
+        for s in range(1, S):
+            ps = tl.load(V_PTRS+s).to(tl.pointer_type(tl.bfloat16))
+            ws = tl.load(W+s*M+rows, mask=live, other=0.).to(tl.float32)
+            vs = tl.load(ps+off, mask=mask, other=0., eviction_policy="evict_first").to(tl.float32)
+            acc = _bf(acc+_bf(ws[:, None]*vs))
     tl.store(OUT+off, acc.to(tl.bfloat16), mask=mask)
 
 
@@ -72,21 +81,30 @@ def _depth_wsum_bwd(G, V_PTRS, W, DV_PTRS, DW, M, S, D: tl.constexpr, ROWS: tl.c
     live = rows < M
     ROUNDS: tl.constexpr = (D+127)//128
 
-    vs_ptr = tl.load(V_PTRS+s).to(tl.pointer_type(tl.bfloat16))
-    dvs_ptr = tl.load(DV_PTRS+s).to(tl.pointer_type(tl.bfloat16))
-    ws = tl.load(W+s*M+rows, mask=live, other=0.).to(tl.float32)
+    # A grouped read needs only dw. Its value adjoints are reduced together.
+    if isinstance(V_PTRS, tl.tuple):
+        vs_ptr = V_PTRS[0]
+        for i in tl.static_range(1, len(V_PTRS)):
+            vs_ptr = tl.where(s == i, V_PTRS[i], vs_ptr)
+        vs_ptr = tl.multiple_of(vs_ptr, 8)
+    else:
+        vs_ptr = tl.load(V_PTRS+s).to(tl.pointer_type(tl.bfloat16))
+    if DV_PTRS is not None:
+        dvs_ptr = tl.load(DV_PTRS+s).to(tl.pointer_type(tl.bfloat16))
+        ws = tl.load(W+s*M+rows, mask=live, other=0.).to(tl.float32)
 
     acc0 = tl.zeros((ROWS, 32), tl.float32)
     acc1 = tl.zeros((ROWS, 32), tl.float32)
     acc2 = tl.zeros((ROWS, 32), tl.float32)
     acc3 = tl.zeros((ROWS, 32), tl.float32)
-    for c in range(ROUNDS):
+    for c in tl.static_range(ROUNDS):
         cols = c*128+tl.arange(0, 128)
         mask = live[:, None] & (cols < D)[None, :]
         off = rows[:, None]*D+cols[None, :]
         g = tl.load(G+off, mask=mask, other=0., eviction_policy="evict_last").to(tl.float32)
         v = tl.load(vs_ptr+off, mask=mask, other=0., eviction_policy="evict_first").to(tl.float32)
-        tl.store(dvs_ptr+off, (g*ws[:, None]).to(tl.bfloat16), mask=mask)
+        if DV_PTRS is not None:
+            tl.store(dvs_ptr+off, (g*ws[:, None]).to(tl.bfloat16), mask=mask)
         k0, k1, k2, k3 = _quad(_bf(g*v), 32)
         acc0 += k0; acc1 += k1; acc2 += k2; acc3 += k3
     t = ((acc0+acc1)+acc2)+acc3

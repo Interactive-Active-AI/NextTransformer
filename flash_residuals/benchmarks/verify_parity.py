@@ -20,6 +20,9 @@ import torch
 from .model import BenchmarkTransformerLM
 
 PARITY_PAIRS = {
+    "attnres": ("attnres_torch", "attnres_fast"),
+    "msar": ("msar_torch", "msar_fast"),
+    "msar_recompute": ("msar_torch", "msar_recompute_fast"),
     "mhc": ("mhc_torch", "mhc_fast"),
     "simplehc": ("simplehc_torch", "simplehc_fast"),
     "ihc": ("ihc_torch", "ihc_fast"),

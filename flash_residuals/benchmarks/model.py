@@ -25,8 +25,6 @@ from flash_residuals.ops.common import rms_norm
 from flash_residuals.ops.hc import hc_mix_write_fast, hc_mix_write_sum_fast, hc_read_pre_norm_fast
 from flash_residuals.ops.mhc import can_use_single_pass_mhc_triton
 from flash_residuals.ops.msar import completed_read as msar_completed_read
-from flash_residuals.ops.msar import completed_read_fused as msar_completed_read_fused
-from flash_residuals.ops.msar import merge_partial_fused as msar_merge_partial_fused
 from flash_residuals.ops.msar import merge_partial as msar_merge_partial
 from flash_residuals.ops.msar import source_key as msar_source_key
 from flash_residuals.ops.simplehc import simplehc_group_sizes
@@ -99,6 +97,7 @@ class BenchmarkTransformerLM(nn.Module):
         "attnres_fast",
         "msar_torch",
         "msar_fast",
+        "msar_recompute_fast",
         "butterfly_res_torch",
         "butterfly_res_fast",
         "gated_torch",
@@ -141,7 +140,6 @@ class BenchmarkTransformerLM(nn.Module):
 
         n_sublayers = 2 * layers
         self.residual_maps = nn.ModuleList()
-        self.msar_temporals = nn.ModuleList()
         self.butterfly_readout: ButterflyReadout | None = None
 
         if method in ("hc", "hc_torch", "hc_fast"):
@@ -171,18 +169,15 @@ class BenchmarkTransformerLM(nn.Module):
             self.residual_maps = nn.ModuleList(
                 [AttentionResidualRead(width, fused=fused) for _ in range(n_sublayers + 1)]
             )
-        elif method in ("msar_torch", "msar_fast"):
-            fused = method == "msar_fast"
-            self._msar_bounds = _depth_group_boundaries(layers, block_size=3)
-            # One temporal augmentation per completed source (embedding + each depth group except final)
-            n_groups = len(self._msar_bounds)
-            self.msar_temporals = nn.ModuleList(
-                [MsarTemporalAugmentation(width, fused=fused) for _ in range(n_groups)]
+        elif method in ("msar_torch", "msar_fast", "msar_recompute_fast"):
+            fused = method != "msar_torch"
+            self.msar_block_layers = 3
+            self.msar_initial = MsarTemporalAugmentation(width, fused=fused, ordered_backward=fused)
+            # The first attention reads the embedding. The final MLP has no writer.
+            self.msar_writes = nn.ModuleList(
+                MsarTemporalAugmentation(width, fused=fused, ordered_backward=fused) for _ in range(n_sublayers - 1)
             )
-            # Depth reads for every sublayer except first attention (k=0 reads embedding directly)
-            self.residual_maps = nn.ModuleList(
-                [MsarDepthRead(width) for _ in range(n_sublayers)]
-            )
+            self.residual_maps = nn.ModuleList(MsarDepthRead(width) for _ in range(n_sublayers - 1))
         elif method in ("butterfly_res_torch", "butterfly_res_fast"):
             fused = method == "butterfly_res_fast"
             bf_groups = max(1, width // 64)
@@ -229,6 +224,129 @@ class BenchmarkTransformerLM(nn.Module):
     def _run_sublayer(self, h: torch.Tensor, k: int, *, prenormed: bool) -> torch.Tensor:
         x = h if prenormed else (rms_norm(h) if self.method == "dense" else F.rms_norm(h, (self.width,)))
         return self.attns[k // 2](x) if k % 2 == 0 else self.mlps[k // 2](x)
+
+    def _msar_hidden(self, x: torch.Tensor) -> torch.Tensor:
+        """Block MSAR with a writer-specific expansion of the running raw sum."""
+        fast = self.method != "msar_torch"
+        recompute = self.method == "msar_recompute_fast"
+        fuse_norm = (
+            fast and x.size(-1) == 1536 and torch.is_autocast_enabled("cuda")
+            and torch.get_autocast_dtype("cuda") == torch.bfloat16
+        )
+        if fast:
+            from flash_residuals.ops.msar.fast_read import (
+                KeyBank,
+                history_read,
+                online_read,
+                ordered_read,
+                supported,
+            )
+            from flash_residuals.ops.msar.fused import live
+
+            online = fuse_norm and bool(self.residual_maps) and supported(x, self.residual_maps[0])
+
+        total = 2 * self.layers
+        block = 2 * self.msar_block_layers
+
+        groups = range(0, total, block)
+
+        def group_queries(start):
+            first = max(1, start)
+            stop = min(start + block, total)
+            return torch.stack([self.residual_maps[k - 1].query for k in range(first, stop)])
+
+        # Only the query vectors are prepared early. Keys and values become
+        # visible at the same completed-block boundaries as in the reference.
+        defer = (
+            fuse_norm and x.shape[0] * x.shape[1] % 64 == 0 and len(groups) <= 8
+            and self.residual_maps[0].query.dtype == torch.float32
+        )
+        queries = [group_queries(i) for i in groups] if defer else []
+        keys = (
+            KeyBank(len(groups), queries, online=online, pair_tail=online, group_queries=online)
+            if fast else []
+        )
+        if fast and keys.online:
+            completed = [keys.complete(x, self.msar_initial.taps)]
+        else:
+            completed = [self.msar_initial(x, keep_output=fast)]
+            if fast:
+                keys.append(completed[0])
+            else:
+                keys.append(msar_source_key(completed[0]))
+        for start in range(0, total, block):
+            stop = min(start + block, total)
+            first = max(1, start)
+            qs = queries[start // block] if queries else group_queries(start)
+            if fast:
+                first_reader = self.residual_maps[start - 1] if start and keys.online else None
+                values, lse, recipes = ordered_read(
+                    qs, completed, keys, recompute=recompute, split=True, first_reader=first_reader,
+                )
+            else:
+                values, lse = msar_completed_read(qs, completed, keys, fused=False)
+                values = values.unbind(0)
+            lse = lse.unbind(0)
+            raw = partial = previous = residual = None
+            for k in range(start, stop):
+                prenorm = fuse_norm and 0 < k < total - 1
+                if k == 0:
+                    h = x
+                else:
+                    reader = self.residual_maps[k - 1]
+                    i = k - first
+                    cv, cl = values[i], lse[i]
+                    if fast and online and raw is not None:
+                        terminal = k == total - 1
+                        outputs = online_read(
+                            reader, cv, cl, raw, tuple(self.msar_writes[k - 1].taps),
+                            recipes[i] if recompute else None, previous, terminal=terminal,
+                            cooperative=not recompute,
+                        )
+                        h, raw = outputs[:2]
+                        if terminal:
+                            # The final skip keeps the pre-normalization FP32 aggregate.
+                            residual = outputs[2]
+                            prenorm = True
+                    elif fast and online and prenorm:
+                        if first_reader is not None:
+                            h = cv
+                        else:
+                            h = history_read(reader, cv, recipes[i] if recompute else None)
+                    elif fast:
+                        taps = self.msar_writes[k - 1].taps if recompute and raw is not None else None
+                        h = live(reader, cv, cl, partial, history=recipes[i] if recompute else None,
+                                 raw=raw, taps=taps, prenorm=prenorm)
+                    else:
+                        if partial is not None:
+                            cv = msar_merge_partial(cv, cl, partial, msar_source_key(partial), reader.query)
+                        h = reader(cv)
+                delta = self._run_sublayer(h, k, prenormed=prenorm)
+                if k == total - 1:
+                    return (h if residual is None else residual) + delta
+                # Eq. (17). The next reader consumes E_k of the entire prefix.
+                # At the boundary this same expansion becomes a completed source.
+                # The next interior reader folds the prefix addition into
+                # its causal window. The last writer in a block also publishes
+                # the completed source and its inverse RMS.
+                if fast and keys.online and k + 1 == stop:
+                    partial = keys.complete(delta, self.msar_writes[k].taps, raw)
+                    continue
+                if fast and online and k + 1 < stop:
+                    previous, raw, partial = raw, delta, None
+                    continue
+                raw = delta if raw is None else raw + delta
+                previous = None
+                if fast:
+                    partial, raw = self.msar_writes[k](
+                        raw, keep_output=not recompute or k + 1 == stop, return_carry=True
+                    )
+                else:
+                    partial = self.msar_writes[k](raw)
+            completed.append(partial)
+            if not fast or not keys.online:
+                keys.append(partial if fast else msar_source_key(partial))
+        raise RuntimeError("MSAR did not reach its terminal MLP")
 
     def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None) -> torch.Tensor:
         x = F.rms_norm(self.embed(idx), (self.width,))
@@ -319,10 +437,13 @@ class BenchmarkTransformerLM(nn.Module):
             ]
             hidden = apply_ihc_prenormed(self.residual_maps, x, fns, fused=True)
 
-        elif self.method in ("attnres_torch", "attnres_fast"):
-            fused = self.method == "attnres_fast"
+        elif self.method == "attnres_fast":
+            from flash_residuals.ops.attnres.fast import apply_groups
+            hidden = apply_groups(x, self.layers, self.residual_maps, self._run_sublayer)
+
+        elif self.method == "attnres_torch":
             completed = [x]
-            completed_keys = [rms_norm(x, fused=fused)]
+            completed_keys = [rms_norm(x, fused=False)]
             partial: torch.Tensor | None = None
             k = 0
             for layer_idx in range(self.layers):
@@ -331,75 +452,19 @@ class BenchmarkTransformerLM(nn.Module):
                         sources, keys = completed, completed_keys
                     else:
                         sources = completed + [partial]
-                        keys = completed_keys + [rms_norm(partial, fused=fused)]
-                    h = self.residual_maps[k](sources, keys, fused=fused)
+                        keys = completed_keys + [rms_norm(partial, fused=False)]
+                    h = self.residual_maps[k](sources, keys, fused=False)
                     out = self._run_sublayer(h, k, prenormed=False)
                     partial = out if partial is None else (partial + out)
                     k += 1
                 if layer_idx in self._attnres_bounds:
                     completed.append(partial)
-                    completed_keys.append(rms_norm(partial, fused=fused))
+                    completed_keys.append(rms_norm(partial, fused=False))
                     partial = None
-            hidden = self.residual_maps[k](completed, completed_keys, fused=fused)
+            hidden = self.residual_maps[k](completed, completed_keys, fused=False)
 
-        elif self.method in ("msar_torch", "msar_fast"):
-            fused = self.method == "msar_fast"
-            # Initial embedding source augmented into 4 streams
-            src0 = self.msar_temporals[0](x, fused=fused)
-            completed = [src0]
-            completed_keys = None if fused else [msar_source_key(src0)]
-            partial_raw: torch.Tensor | None = None
-            group_idx = 0
-            # Partition layers into depth groups for batched completed_read per group
-            layer_idx = 0
-            while layer_idx < self.layers:
-                group_layers = []
-                while layer_idx < self.layers:
-                    group_layers.append(layer_idx)
-                    is_bound = layer_idx in self._msar_bounds
-                    layer_idx += 1
-                    if is_bound:
-                        break
-                # Sublayer indices in this depth group that use depth attention
-                sub_ks = [2 * li + s for li in group_layers for s in (0, 1)]
-                read_ks = [sk for sk in sub_ks if sk > 0]
-                if read_ks:
-                    qs = torch.stack([self.residual_maps[sk].query for sk in read_ks], dim=0)
-                    if fused:
-                        comp_vals, comp_lse = msar_completed_read_fused(qs, completed)
-                    else:
-                        comp_vals, comp_lse = msar_completed_read(qs, completed, completed_keys, fused=False)
-                else:
-                    comp_vals = comp_lse = None
-                q_pos = 0
-                for sk in sub_ks:
-                    if sk == 0:
-                        h = x
-                    else:
-                        cv = comp_vals[q_pos]
-                        cl = comp_lse[q_pos]
-                        if partial_raw is not None:
-                            if fused:
-                                streams_h = msar_merge_partial_fused(cv, cl, self.residual_maps[sk].query, partial_raw)
-                            else:
-                                p_streams = partial_raw[:, :, None, :].expand(-1, -1, 4, -1)
-                                streams_h = msar_merge_partial(cv, cl, p_streams, msar_source_key(p_streams), self.residual_maps[sk].query)
-                        else:
-                            streams_h = cv
-                        h = self.residual_maps[sk](streams_h)
-                        q_pos += 1
-                    out = self._run_sublayer(h, sk, prenormed=False)
-                    if sk == 2 * self.layers - 1:
-                        hidden = h + out
-                    else:
-                        partial_raw = out if partial_raw is None else (partial_raw + out)
-                group_idx += 1
-                if group_idx < len(self.msar_temporals) and partial_raw is not None:
-                    src_g = self.msar_temporals[group_idx](partial_raw, fused=fused)
-                    completed.append(src_g)
-                    if not fused:
-                        completed_keys.append(msar_source_key(src_g))
-                    partial_raw = None
+        elif self.method in ("msar_torch", "msar_fast", "msar_recompute_fast"):
+            hidden = self._msar_hidden(x)
 
         elif self.method in ("butterfly_res_torch", "butterfly_res_fast"):
             fused = self.method == "butterfly_res_fast"
