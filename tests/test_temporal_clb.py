@@ -325,6 +325,29 @@ def test_option_validation():
         dataclasses.replace(base, window_pattern="SSSL")
 
 
+@pytest.mark.parametrize("key,value", [
+    ("eps_gamma", 0.0),  # The default eps_neg is positive.
+    ("eps_gamma", float("nan")),
+    ("eps_neg", float("nan")),
+])
+def test_invalid_carry_scales(key, value):
+    cfg = debug_config("temporal_clb")
+    with pytest.raises(ValueError, match=key):
+        dataclasses.replace(cfg, options={**dict(cfg.options), key: value})
+
+
+@pytest.mark.parametrize("eps_gamma", [0.0, 0.12])
+def test_disabled_and_symmetric_carry_are_finite(eps_gamma):
+    cfg = debug_config("temporal_clb")
+    opts = dict(cfg.options, eps_gamma=eps_gamma, eps_neg=0.0)
+    model = build_model(dataclasses.replace(cfg, options=opts), "cpu", seed=42)
+    tokens = torch.arange(cfg.sequence_len).unsqueeze(0) % cfg.vocab_size
+    logits = model(tokens)
+    assert torch.isfinite(logits).all()
+    logits.sum().backward()
+    assert all(torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None)
+
+
 def test_control_flow_parity_and_policy_and_admission():
     """Verifies control-flow parity on CPU, conservation policy, and formal admission on target PyTorch."""
     pytest.importorskip("pyarrow")

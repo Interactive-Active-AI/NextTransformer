@@ -674,10 +674,15 @@ def check(config):
         raise ValueError("use_wphi is supported on streams=8")
     if config.width % int(config.option("groups")) != 0:
         raise ValueError("groups must divide width")
-    if float(config.option("eps_gamma")) < 0.0 or float(config.option("eps_gamma")) >= 0.50:
+    eps_gamma = float(config.option("eps_gamma"))
+    eps_neg = float(config.option("eps_neg"))
+    if not 0.0 <= eps_gamma < 0.50:
         raise ValueError("eps_gamma must be in [0.0, 0.50)")
-    if float(config.option("eps_neg")) < 0.0 or float(config.option("eps_neg")) >= 0.90:
+    if not 0.0 <= eps_neg < 0.90:
         raise ValueError("eps_neg must be in [0.0, 0.90)")
+    # With asymmetric carry, a zero positive scale makes the denominator zero at u=0.
+    if eps_gamma == 0.0 and eps_neg > 0.0:
+        raise ValueError("eps_gamma must be positive when eps_neg is positive")
     canon_size = config.option("canon_size")
     if not (isinstance(canon_size, int) and not isinstance(canon_size, bool) and canon_size >= 2):
         raise ValueError("temporal_clb requires integer canon_size >= 2")
