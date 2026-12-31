@@ -18,6 +18,7 @@ sidebar:
 
 - [Clean-CLB](./clean_clb/)（`clean_clb`）单段无中断完成、只读审计无问题：周期验证 BPB **0.654836**（独立最终验证 BPB **0.652031**），CORE ×100 **36.6814**，累计算力相对 SSSL 锚点 **+0.8355%**。
 - [Clean-CLB S=4](./clean_clb_s4/) 采用四流 Clean-CLB，最终 CORE ×100 为 **37.4881**，独立终评 BPB 为 **0.653832**。
+- [Temporal-CLB](./temporal_clb/) 在 Clean-CLB 的基础上加入四抽头因果卷积。周期验证 BPB 为 **0.653781**，独立终评 BPB 为 **0.650941**，最终 CORE ×100 为 **36.7368**。
 
 ## 线性注意力
 
