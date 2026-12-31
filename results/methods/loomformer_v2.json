@@ -1,0 +1,39 @@
+{
+ "id": "loomformer_v2",
+ "name": "Loomformer",
+ "family": "residual",
+ "tagline": "24-layer dual-stream Loom Attention with 48-slot per-slot normalized matrix memory, zero-mean router LN, and unified QK RMSNorm.",
+ "description": "Loomformer_v2 builds on the dual-stream Loom Attention architecture (arXiv:2611.30634), maintaining a vector control stream x_t in R^D alongside a per-token matrix memory M_t in R^{d_k x d} updated via strictly causal horizontal attention and memory FFN writes. Relative to the base 32-slot formulation, Loomformer_v2 expands the matrix memory to d_k=48 slots with parameter-free per-slot RMSNorm (preventing high-frequency write slots from suppressing cold long-range reasoning slots), applies zero-mean LayerNorm after every low-rank GELU read/write router, and unifies RMSNorm across full [content, RoPE] query/key heads in a 24-layer full-attention shell (FFN 4608, memory FFN 1856, terminal FFN 6464).",
+ "paperTitle": "Rewirable Circuits in Transformers with Loom Attention",
+ "paperUrl": "https://arxiv.org/abs/2611.30634",
+ "mechanism": [
+  "Dual-stream state per token: vector control stream x_t in R^1536 and expanded 48-slot matrix memory M_t in R^{48 x 128} initialized by LoomEmbedWrite",
+  "Parameter-free per-slot RMSNorm along the content dimension before MShift/MRead so all 48 memory slots retain independent unit-RMS scale",
+  "Zero-mean LayerNorm after low-rank GELU read/write routers (d_r=384) driving 4-arm MRead (Q, K, V, vertical bypass o_m) and dual MWrite (attention + memory FFN)",
+  "Unified parameter-free QK RMSNorm (scale 1.2) across concatenated [content, 32-dim RoPE] heads with strictly causal horizontal attention (s < t) plus vertical bypass o_m"
+ ],
+ "limitations": "Single seed 42 under the 49.152B reference protocol. 24-layer shell calibrated with FFN width 4608, memory FFN width 1856, and terminal FFN width 6464 (+0.9740% FLOPs vs SSSL anchor). CORE-22 evaluated with uncropped full prompts (maxEvaluatedTokens: 5835).",
+ "diagram": "custom",
+ "architecture": {
+  "kind": "custom",
+  "nodes": [
+   "Embed -> x_0 & M_0 (48x128)",
+   "Per-slot MNorm -> MShift -> 4-arm MRead",
+   "Unified QK Norm -> Causal Attn + o_m",
+   "Token FFN (4608) & Memory FFN (1856)",
+   "Dual MWrite -> 24 Layers"
+  ],
+  "loop": false
+ },
+ "blocks": 24,
+ "ffn": 4608,
+ "params": 1348342766,
+ "flops": 4.717907328672403,
+ "error": 0.9739966512848808,
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/loomformer_v2/__init__.py",
+ "cohort": "reference-v1",
+ "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#full-attention-dense-and-residual-family",
+ "costModel": "reference-aten-math-v2",
+ "owner": "Lisennlp",
+ "order": 59
+}

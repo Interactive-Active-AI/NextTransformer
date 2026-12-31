@@ -38,6 +38,7 @@ GFLOPs per input token and the deviation from the SSSL anchor (4.67239832544785)
 | residual | `clean_clb` | 23 | 5,888 | 1,354,114,632 | 4.711437 | +0.836% | joint |
 | residual | `clean_clb_s4` | 23 | 6,016 | 1,357,764,360 | 4.714431 | +0.900% | joint |
 | residual | `hc` | 23 | 6,144 | 1,356,235,700 | 4.698483 | +0.558% | joint |
+| residual | `loomformer_v2` | 24 | 4,608 | 1,348,342,766 | 4.717907 | +0.974% | joint |
 | residual | `mhc` | 23 | 6,016 | 1,353,550,818 | 4.674363 | +0.042% | joint |
 | residual | `msar` | 23 | 6,144 | 1,358,888,937 | 4.716253 | +0.939% | joint |
 | residual | `ngram_canon_attnres` | 23 | 6,144 | 1,850,401,032 | 4.705561 | +0.710% | joint |
