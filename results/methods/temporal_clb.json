@@ -1,0 +1,39 @@
+{
+ "id": "temporal_clb",
+ "name": "Temporal-CLB",
+ "family": "residual",
+ "tagline": "Zero-x0, pure-rational closed-loop SO(8) butterfly residual working memory with fused causal Canon A-D local temporal mixing.",
+ "description": "Temporal-CLB unites orthogonal depth-wise multi-stream working memory (Clean-CLB) with sequence-local temporal mixing (Canon A-D). Across depth, a strictly Markovian, zero-x0, pure-rational closed-loop controller f(X_l, Y_l) drives a 3-stage 12-angle rational Cayley SO(8) rotation and zero-curvature asymmetric rational carry gamma(u) in (0.32, 1.12) with exact analytical reversible inversion (anchor_every=2). Inside each sublayer, zero-initialized 4-tap strictly causal depthwise convolutions (Canon-A on per-role Q/K/V attention readouts, Canon-B on projected Q/K/V before value embeddings and RoPE, Canon-C on MLP readouts, and Canon-D on MLP hidden activations) inject local n-gram temporal context while keeping the outer SO(8) reversible transition 100% mathematically intact.",
+ "paperTitle": "Temporal-CLB: Pure-Rational Closed-Loop Butterfly Residual Working Memory with Causal Canon A-D Mixing",
+ "paperUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/temporal_clb/__init__.py",
+ "mechanism": [
+  "Strictly Markovian 8-stream state (G=24 groups of Dh=64) with zero x0 skips, 3-role Q/K/V readout, and pure-rational 3-stage Cayley SO(8) + asymmetric rational carry gamma(u) in (0.32, 1.12)",
+  "Exact analytical reversible backward inversion packed in group-scaled FP16 (anchor_every=2) with single-warp Triton kernels and exact pure-PyTorch reference fallback",
+  "Zero-initialized 4-tap causal depthwise convolution residuals at all four Canon sites (A on Q/K/V readouts, B on projected Q/K/V, C on MLP readout, D on MLP hidden pre-activation) placed strictly inside sublayers",
+  "Fused row-major Triton Canon kernel on CUDA with exact F.conv1d reference fallback on CPU and cost-audit graphs"
+ ],
+ "limitations": "Single seed 42. Calibration stepped FFN width down from 5888 to 5760 (-0.116% FLOPs vs SSSL anchor) to offset Canon FLOPs. CORE-22 evaluated with uncropped full prompts (maxEvaluatedTokens: 5835).",
+ "diagram": "custom",
+ "architecture": {
+  "kind": "custom",
+  "nodes": [
+   "Broadcast to 8 streams",
+   "3-role + Canon A -> Attn + Canon B",
+   "Readout + Canon C -> FFN + Canon D",
+   "Closed-loop Cayley SO(8) + rational carry",
+   "Analytical reversible inversion"
+  ],
+  "loop": false
+ },
+ "blocks": 23,
+ "ffn": 5760,
+ "params": 1346589768,
+ "flops": 4.666975965455873,
+ "error": -0.11605089323067919,
+ "codeUrl": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/temporal_clb/__init__.py",
+ "cohort": "reference-v1",
+ "sourceUrl": "https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/#full-attention-dense-and-residual-family",
+ "costModel": "reference-aten-math-v2",
+ "owner": "limezc",
+ "order": 58
+}
