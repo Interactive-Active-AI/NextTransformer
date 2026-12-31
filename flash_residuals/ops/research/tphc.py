@@ -220,7 +220,7 @@ if HAS_TRITON:
     def _tp_write(X, RES, Y, OUT, M, D: tl.constexpr, ROWS: tl.constexpr, BD: tl.constexpr):
         rank = tl.program_id(2)
         _mhc_mix_write_fwd_kernel(_tp_ptr(X, rank), RES, _tp_ptr(Y, rank), RES + M * 44,
-                                  _tp_ptr(OUT, rank), M, 4, D, ROWS, BD)
+                                  _tp_ptr(OUT, rank), None, None, M, 4, D, ROWS, BD)
 
     @triton.jit
     def _tp_write_group(X, RES, Y, OUT, D: tl.constexpr, BD: tl.constexpr):

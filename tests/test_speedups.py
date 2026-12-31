@@ -884,14 +884,15 @@ def test_hyper_connection_install_covers_mhc_and_hc(tmp_path):
         assert run.returncode == 0, run.stderr[-3000:]
 
 
-def test_hyper_connection_probes_prewarm_and_oom_fallback(monkeypatch):
+@pytest.mark.parametrize("t", [16, 512])
+def test_hyper_connection_probes_prewarm_and_oom_fallback(monkeypatch, t):
     """Forward pre-warms backward probes before activation peaks, and probe OOM falls back bitwise."""
     from nexttransformer.runtime.speedups import hyper as H
 
     caches = (H._PRE_FWD_SEQ, H._K1_CANON0, H._RES_TRANS_OK,
               H._HC_FWD_SIMT, H._HC_BWD_SIMT, H._HC_BWD_TRANS_OK)
     saved = [dict(c) for c in caches]
-    b, t, n, d = 2, 16, 4, 256
+    b, n, d = 2, 4, 256
     m = b * t
     dev = torch.device("cuda", torch.cuda.current_device())
     key = (m, n, d, dev)
@@ -919,8 +920,12 @@ def test_hyper_connection_probes_prewarm_and_oom_fallback(monkeypatch):
         H.MhcReadMix.apply(streams, pre, res)
         assert key in H._PRE_FWD_SEQ and key in H._RES_TRANS_OK and key in H._K1_CANON0
         H.HcReadMix.apply(streams, alpha)
-        assert key in H._HC_FWD_SIMT and key in H._HC_BWD_SIMT
-        if not H._HC_BWD_SIMT[key]:
+        # Small batches intentionally stay on native BMM without SIMT probes.
+        if m < 1024:
+            assert key not in H._HC_FWD_SIMT and key not in H._HC_BWD_SIMT
+        else:
+            assert key in H._HC_FWD_SIMT and key in H._HC_BWD_SIMT
+        if not H._HC_BWD_SIMT.get(key, False):
             assert key in H._HC_BWD_TRANS_OK
 
         # 2. OOM fallback check: probe OOM caches safe fallback values without crashing and stays bit-exact.
@@ -944,8 +949,11 @@ def test_hyper_connection_probes_prewarm_and_oom_fallback(monkeypatch):
 
         assert H._PRE_FWD_SEQ[key] is False
         assert H._K1_CANON0[key] is None
-        assert H._HC_FWD_SIMT[key] is False
-        assert H._HC_BWD_SIMT[key] is False
+        if m < 1024:
+            assert key not in H._HC_FWD_SIMT and key not in H._HC_BWD_SIMT
+        else:
+            assert H._HC_FWD_SIMT[key] is False
+            assert H._HC_BWD_SIMT[key] is False
 
         g_mhc_fused = torch.autograd.grad((h_mhc, mix_mhc), (streams, pre, res), (gh, gm))
         e_h, e_mix = mhc_eager(streams, pre, res)
