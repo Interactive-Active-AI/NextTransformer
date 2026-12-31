@@ -148,7 +148,7 @@ def test_merge_hpre_prenorm(live, final, zero):
     torch.manual_seed(51)
     d = 1536
     cv = _leaf(2, 33, 4, d)
-    layer = DepthRead(d).cuda()
+    layer = DepthRead(d, fused=False).cuda()
     partial = _leaf(2, 33, d) if live else None
     lse = _leaf(2, 33, 4, fp32=True) if live else None
     with torch.no_grad():
@@ -336,7 +336,8 @@ def test_msar_writer_read_and_all_gradients(count, queries, width, recompute):
     sources = [_leaf(2, 19, 4, width) for _ in range(count)]
     raw = _leaf(*shape)
     taps = [_leaf(width, 1, k, fp32=True) for k in (4, 8, 12)]
-    reads = [DepthRead(width).cuda() for _ in range(queries)]
+    # Only the reference branch calls these modules. The optimized path calls live directly.
+    reads = [DepthRead(width, fused=False).cuda() for _ in range(queries)]
     with torch.no_grad():
         for tap in taps:
             tap.mul_(0.1)
@@ -385,7 +386,7 @@ def test_msar_zero_partial_and_empty_prefix_are_distinct(recompute):
 
     torch.manual_seed(48)
     d = 256
-    query = DepthRead(d).cuda()
+    query = DepthRead(d, fused=False).cuda()
     x = torch.ones(1, 3, 4, d, device="cuda", dtype=torch.bfloat16, requires_grad=True)
     raw = torch.zeros_like(x[:, :, 0], requires_grad=True)
     taps = [_leaf(d, 1, k, fp32=True) for k in (4, 8, 12)]
@@ -498,7 +499,7 @@ def test_msar_fused_live_stream_gradients(batch):
 
     torch.manual_seed(815)
     t, d = 2048, 1536
-    read = DepthRead(d).cuda()
+    read = DepthRead(d, fused=False).cuda()
     with torch.no_grad():
         read.query.normal_(std=0.02)
         read.alpha_pre.fill_(0.1)
@@ -722,7 +723,7 @@ def test_sm80_msar_query_gradients(recompute):
     expected = torch.autograd.grad(ref_lse, query, upstream)[0]
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
-    reader = DepthRead(1536).cuda()
+    reader = DepthRead(1536, fused=False).cuda()
     v, partial = sources[:2]
     normalizer = lse[0].detach()
     with torch.autocast("cuda", dtype=torch.bfloat16):

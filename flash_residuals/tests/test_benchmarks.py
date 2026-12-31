@@ -14,6 +14,11 @@ from flash_residuals.benchmarks.plot_overhead import batch_families, batch_point
 from flash_residuals.benchmarks.verify_parity import max_relative_error
 
 
+def test_msar_torch_uses_reference_depth_read():
+    model = BenchmarkTransformerLM(method="msar_torch", width=128, layers=2, vocab_size=16)
+    assert model.residual_maps and all(reader.fused is False for reader in model.residual_maps)
+
+
 @pytest.mark.parametrize("method", [m for m in BenchmarkTransformerLM.SUPPORTED_METHODS if m.endswith("_fast")])
 def test_fast_benchmark_disallows_reference_fallback(method):
     model = BenchmarkTransformerLM(method=method, width=128, layers=1, vocab_size=16)

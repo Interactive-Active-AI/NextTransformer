@@ -177,7 +177,7 @@ class BenchmarkTransformerLM(nn.Module):
             self.msar_writes = nn.ModuleList(
                 MsarTemporalAugmentation(width, fused=fused, ordered_backward=fused) for _ in range(n_sublayers - 1)
             )
-            self.residual_maps = nn.ModuleList(MsarDepthRead(width) for _ in range(n_sublayers - 1))
+            self.residual_maps = nn.ModuleList(MsarDepthRead(width, fused=fused) for _ in range(n_sublayers - 1))
         elif method in ("butterfly_res_torch", "butterfly_res_fast"):
             fused = method == "butterfly_res_fast"
             bf_groups = max(1, width // 64)

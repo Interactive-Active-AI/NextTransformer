@@ -658,7 +658,10 @@ if HAS_TRITON:
                 # A singleton softmax has unit weight. All query values can
                 # share the history storage and the raw scores are the LSE.
                 weights = torch.ones_like(logits).view(q_cnt, 1, b, t, 4)
-                values = srcs[0].expand(q_cnt, b, t, 4, d)
+                # This Function owns the backward. Detach the output view so
+                # graph replay may refill the source after a completed backward.
+                # Saving srcs below still checks mutations before backward.
+                values = srcs[0].expand(q_cnt, b, t, 4, d).detach()
                 lse = logits.view(q_cnt, b, t, 4)
             else:
                 from ._standalone_fused import _values_forward
