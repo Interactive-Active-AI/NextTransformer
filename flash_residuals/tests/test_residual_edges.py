@@ -4,8 +4,9 @@ import pytest
 import torch
 
 from flash_residuals.modules.gated import GatedResidual
-from flash_residuals.ops.ihc import ihc_read
+from flash_residuals.ops.ihc import ihc_read, ihc_write
 from flash_residuals.ops.mhc import single_pass_mhc_init, single_pass_mhc_step
+from flash_residuals.ops.more import more_group_read, more_group_write
 from flash_residuals.ops.msar import completed_read_fused
 from flash_residuals.ops.research import dual_attnres_read, dual_attnres_read_ref, mhc_lite_maps_ref, tphc_sharded_step
 from flash_residuals.ops.scaled import scaled_residual_add
@@ -94,6 +95,62 @@ def test_zero_gate_scales_have_zero_gradients(save):
     (h.sum() + gw.sum()).backward()
     for p in (s, *m.parameters()):
         assert torch.equal(p.grad, torch.zeros_like(p))
+
+
+@cuda
+@pytest.mark.parametrize("read", [ihc_read, more_group_read])
+@pytest.mark.parametrize("read_only", [False, True])
+def test_stream_read_negative_bias(read, read_only):
+    # contiguous() alone leaves the lazy sign bit on this view.
+    maps = 1 if read_only else 2
+    x = torch.ones(1, 4, 4, 128, device="cuda", dtype=torch.bfloat16)
+    w = x.new_zeros((512, 4 * maps))
+    scales = torch.ones(maps, device="cuda")
+    bias = torch._neg_view(torch.full((4 * maps,), 8., device="cuda")).requires_grad_()
+    assert bias.is_contiguous() and bias.is_neg()
+    kwargs = {}
+    if read is more_group_read:
+        kwargs = dict(u=x.new_zeros((512, 8 * maps)), v_read=x.new_zeros((8, 64)),
+                      v_write=None if read_only else x.new_zeros((8, 64)), alpha=scales,
+                      bias_g=x.new_zeros((maps, 4, 16)), groups=16, rank=8)
+
+    def run(b, fused):
+        out, post = read(x, w, scales, b, read_only=read_only, fused=fused, **kwargs)
+        return (out,) if read_only else (out, post)
+
+    actual = run(bias, None)
+    dense = run(bias.resolve_neg(), True)
+    torch.testing.assert_close(actual, dense, rtol=0, atol=0)
+    torch.testing.assert_close(actual, run(bias, False))
+    grad = tuple(torch._neg_view(torch.ones_like(y)) for y in actual)
+    plain_grad = tuple(g.resolve_neg() for g in grad)
+    torch.testing.assert_close(torch.autograd.grad(actual, bias, grad), torch.autograd.grad(dense, bias, plain_grad),
+                               rtol=0, atol=0)
+
+
+@cuda
+@pytest.mark.parametrize("write", [ihc_write, more_group_write])
+def test_stream_write_negative_views(write):
+    x = torch.ones(1, 4, 4, 128, device="cuda", dtype=torch.bfloat16)
+    update = x.new_ones((1, 4, 128), requires_grad=True)
+    shape = (1, 4, 4) if write is ihc_write else (1, 4, 4, 16)
+    post = torch._neg_view(torch.ones(shape, device="cuda")).requires_grad_()
+    out = write(x, update, post, fused=True)
+    assert (out == 0).all()
+    grad = torch._neg_view(torch.ones_like(x))
+    du, dp = torch.autograd.grad(out, (update, post), grad)
+    assert (du == 4).all()
+    assert (dp == (-128 if write is ihc_write else -8)).all()
+
+
+@cuda
+def test_ihc_large_token_grid():
+    # Four rows per block would require 65,536 blocks along grid.y.
+    x = torch.ones(64, 4096, 2, 64, device="cuda", dtype=torch.bfloat16)
+    w = x.new_zeros((128, 4))
+    out, _ = ihc_read(x, w, torch.ones(2, device="cuda"), torch.zeros(4, device="cuda"),
+                      gate_eps=0., fused=True)
+    assert (out == 1).all()
 
 
 @cuda

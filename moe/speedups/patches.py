@@ -80,7 +80,7 @@ def _patch_learned_norms() -> None:
         if self.training and torch.is_grad_enabled():
             w = self.weight
             if (learned_rms is not None and eligible(x) and w.shape == (x.size(-1),) and w.is_contiguous()
-                    and w.device == x.device and w.dtype in (torch.bfloat16, torch.float32)):
+                    and not w.is_neg() and w.device == x.device and w.dtype in (torch.bfloat16, torch.float32)):
                 _count("learned_rms")
                 return learned_rms.apply(x, w, self.eps)
             _log_fallback_once("learned_rms", f"dtype={x.dtype} device={x.device} shape={tuple(x.shape)}")
@@ -505,6 +505,11 @@ def _patch_simplehc() -> None:
     blk_cls.forward = fast_block_forward
 
 
+def _has_negative_view(*tensors):
+    # The specialized gate kernels directly consume storage, including the optional RMS gain.
+    return any(t is not None and t.is_neg() for t in tensors)
+
+
 def _stream_read(read):
     # Outside a patched block retain the public (hidden, post) interface.
     # Fallback reads have no identity output, so use the input as usual.
@@ -586,7 +591,8 @@ def _patch_ihc() -> None:
                 if (streams_in.size(-2) == 4 and streams_in.is_contiguous()
                         and streams_in.size(0) * streams_in.size(1) >= 64
                         and streams_in.numel() < 2**31 and self.projection.is_contiguous()
-                        and self.scales.is_contiguous() and self.bias.is_contiguous()):
+                        and self.scales.is_contiguous() and self.bias.is_contiguous()
+                        and not _has_negative_view(streams_in, self.projection, self.scales, self.bias, gain)):
                     _count("ihc.scalar_gates")
                     return scalar_read.apply(
                         streams_in, self.projection, self.scales, self.bias, self.gate_eps, self.norm_eps,
@@ -616,7 +622,8 @@ def _patch_ihc() -> None:
                 _count("ihc")
                 if (streams_in.shape[-2] == 4 and 512 <= streams_in.size(-1) <= 1024
                         and streams_in.size(-1) % 256 == 0 and post.dtype == torch.float32
-                        and streams_in.is_contiguous() and update.is_contiguous() and post.is_contiguous()):
+                        and streams_in.is_contiguous() and update.is_contiguous() and post.is_contiguous()
+                        and not _has_negative_view(streams_in, update, post)):
                     _count("ihc.scalar_write")
                     return scalar_write.apply(streams_in, update, post)
                 return ihc_ops.ihc_write(streams_in, update, post, fused=True)
@@ -681,7 +688,9 @@ def _patch_more() -> None:
                         and streams_in.size(0) * streams_in.size(1) >= 64
                         and c.groups in (16, 32, 64) and streams_in.numel() < 2**30
                         and all(p.is_contiguous() for p in (self.scales, self.bias, c.v_read, c.alpha, c.bias_g))
-                        and (read_only or (v_write.is_contiguous() and v_write.dtype == c.v_read.dtype))):
+                        and (read_only or (v_write.is_contiguous() and v_write.dtype == c.v_read.dtype))
+                        and not _has_negative_view(streams_in, self.projection, c.u, self.scales, self.bias,
+                                                   c.v_read, v_write, c.alpha, c.bias_g, gain)):
                     from flash_residuals.ops.more.fused import _FastMoreGroupMix
                     _count("more.group_gates")
                     # Whole 64-channel tiles intersect at most two gates.
@@ -727,7 +736,8 @@ def _patch_more() -> None:
             streams_in = _materialize_broadcast_streams(streams)
             if has_triton and more_ops.can_use_more_write_triton(streams_in, update, post):
                 _count("more")
-                if use_group_tile(streams_in, post) and update.is_contiguous():
+                if (use_group_tile(streams_in, post) and update.is_contiguous()
+                        and not _has_negative_view(streams_in, update, post)):
                     return group_mix.apply(streams_in, post, update, False)[0]
                 return more_ops.more_group_write(streams_in, update, post, fused=True)
             _log_fallback_once("more.write", f"dtype={streams.dtype} device={streams.device} shape={tuple(streams.shape)}")

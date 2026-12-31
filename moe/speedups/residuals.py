@@ -33,7 +33,7 @@ class _MhcReadRMS(torch.autograd.Function):
     def backward(ctx, dy, dm, dr, dp):
         # The paired write routes its residual gradient through the alias.
         *state, read, gain, r = ctx.saved_tensors
-        dh, dgain = _learned_rms_grad(read, gain, r, dy)
+        dh, dgain = _learned_rms_grad(read, gain, r, dy.resolve_neg())
         grads = _FourStreamRead.deferred_backward(ctx, dh, dm, dp, state)
         return *grads, dgain, None
 
@@ -577,13 +577,14 @@ class _GroupMix(torch.autograd.Function):
         b, t, _, g = gates.shape
         dg = src.size(-1) // g
         dx, dw = torch.empty_like(src), torch.empty_like(gates)
-        x, u = (dy.contiguous(), src) if ctx.write else (src, dy.contiguous())
+        dy = dy.contiguous().resolve_neg()
+        x, u = (dy, src) if ctx.write else (src, dy)
         if ctx.write and _can_vectorize_groups(x, u, g, dg):
             _count("more.write_48")
             _group_48_bwd[(b * t,)](x, u, gates, dx, dw, num_warps=1)
             return dy, dw, dx, None
         _group_mix_bwd[(b * t,)](
-            x, u, gates, dx, dw, residual.contiguous() if residual is not None else None,
+            x, u, gates, dx, dw, residual.contiguous().resolve_neg() if residual is not None else None,
             g, dg, triton.next_power_of_2(dg), ctx.write,
         )
         return (dy, dw, dx, None) if ctx.write else (dx, dw, None, None)
@@ -774,9 +775,9 @@ def _read_rms(X, PRE, W, OUT, Y, R, eps, D: tl.constexpr, G: tl.constexpr, BD: t
 
 
 def _mixed_read(x, pre, gain, eps, *, mhc=False):
-    from flash_residuals.ops.ihc.fused import _ihc_read_mix_fwd_kernel
+    from flash_residuals.ops.ihc.fused import _ihc_read_mix_fwd
 
-    b, t, n, d = x.shape
+    b, t, _, d = x.shape
     m = b * t
     groups = pre.size(-1) if pre.ndim == 4 else 1
     out = x.new_empty((b, t, d))
@@ -789,9 +790,7 @@ def _mixed_read(x, pre, gain, eps, *, mhc=False):
                          num_warps=max(1, bd // 256), enable_fp_fusion=False)
         return out, read, r
     if groups == 1:
-        _ihc_read_mix_fwd_kernel[(triton.cdiv(d, 256), triton.cdiv(m, 4))](
-            x, pre, out, m, n, d, 4, 256,
-        )
+        _ihc_read_mix_fwd(x, pre, out, 256)
     else:
         dg = d // groups
         _group_mix_fwd[(m,)](x, None, pre, out, groups, dg, triton.next_power_of_2(dg))
@@ -835,11 +834,11 @@ class _GroupGates(torch.autograd.Function):
         x, weight, projected, rstd, scales, bias, vr, vw, alpha, bg, sig, pre, read, gain, r = ctx.saved_tensors
         dgain = None
         if gain is not None:
-            dpre, dgain = _learned_rms_grad(read, gain, r, dpre)
+            dpre, dgain = _learned_rms_grad(read, gain, r, dpre.resolve_neg())
         maps, b, t, n, groups = sig.shape
         if pre is not None:
             # Only the per-group dot products are needed before the projection VJP.
-            dy = dpre.contiguous()
+            dy = dpre.contiguous().resolve_neg()
             dpre = torch.empty_like(pre)
             dg = x.size(-1) // groups
             if _can_vectorize_groups(x, dy, groups, dg):
@@ -859,7 +858,7 @@ class _GroupGates(torch.autograd.Function):
         part = projected.new_empty((tiles, maps * n, (rank + 1) * groups + 4))
         _group_gate_bwd[(tiles, maps * n)](
             projected, scales, vr, vw, alpha, sig,
-            dpre.contiguous(), dpost.contiguous() if maps == 2 else None,
+            dpre.contiguous().resolve_neg(), dpost.contiguous().resolve_neg() if maps == 2 else None,
             dc, dz_part, part, b * t, maps, groups, rank, bm, num_warps=1 if groups == 16 else 4,
         )
         ds, db, dvr, da, dbg = map(torch.empty_like, (scales, bias, vr, alpha, bg))
@@ -881,9 +880,9 @@ class _GroupGates(torch.autograd.Function):
             projected, rstd, dc, dz_part, gs, coeff, b * t, weight.size(0), maps, rank, 32, pad,
         )
         if pre is not None:
-            dx, dp = _stream_projection_bwd(x, weight, gs, coeff, dy, pre, mix.contiguous(), groups)
+            dx, dp = _stream_projection_bwd(x, weight, gs, coeff, dy, pre, mix.contiguous().resolve_neg(), groups)
         else:
-            dx, dp = _stream_projection_bwd(x, weight, gs, coeff, mix.contiguous())
+            dx, dp = _stream_projection_bwd(x, weight, gs, coeff, mix.contiguous().resolve_neg())
         proj = dp[:, :maps * n].to(ctx.proj_dtype)
         du = dp[:, maps * n:].to(ctx.u_dtype).reshape(ctx.u_shape)
         return dx, proj, du, ds, db, dvr, dvw, da, dbg, None, None, None, dgain, None
@@ -996,7 +995,7 @@ class _ScalarWrite(torch.autograd.Function):
         du, dp = torch.empty_like(update), torch.empty_like(post)
         # Keep the original 256-column reduction and one warp per row.
         _gated_write_bwd_kernel[(b * t,)](
-            dy.contiguous(), update, post, du, dp, b * t, 4, d, 1, 256, num_warps=1,
+            dy.contiguous().resolve_neg(), update, post, du, dp, b * t, 4, d, 1, 256, num_warps=1,
         )
         return dy, du, dp
 
@@ -1024,10 +1023,10 @@ class _ScalarRead(torch.autograd.Function):
         x, proj, scales, bias, sig, pre, raw, rstd, read, gain, r = ctx.saved_tensors
         dgain = None
         if gain is not None:
-            dy, dgain = _learned_rms_grad(read, gain, r, dy)
+            dy, dgain = _learned_rms_grad(read, gain, r, dy.resolve_neg())
         b, t, n, d = x.shape
         m, maps, k = b * t, scales.numel(), n * d
-        dy = dy.contiguous()
+        dy = dy.contiguous().resolve_neg()
         dpre = torch.empty_like(pre)
         _scalar_read_dpre[(m,)](x, dy, dpre, m, d, 1, 256, num_warps=1)
         gs = x.new_empty(raw.shape)
@@ -1035,11 +1034,11 @@ class _ScalarRead(torch.autograd.Function):
         tiles = triton.cdiv(m, 64)
         part = raw.new_empty((tiles, 5 * maps))
         _scalar_gates_bwd[(tiles,)](
-            raw, rstd, scales, sig, dpre, dpost.contiguous() if maps == 2 else None,
+            raw, rstd, scales, sig, dpre, dpost.contiguous().resolve_neg() if maps == 2 else None,
             gs, coeff, part, m, k, maps, 64,
         )
         dx, dp = _stream_projection_bwd(
-            x, proj, gs, coeff, dy, pre, residual.contiguous() if residual is not None else None,
+            x, proj, gs, coeff, dy, pre, residual.contiguous().resolve_neg() if residual is not None else None,
         )
         if tiles <= 1024:
             ds, db = torch.empty_like(scales), torch.empty_like(bias)

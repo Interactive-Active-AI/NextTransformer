@@ -314,8 +314,8 @@ class _FastMoreGroupMix(torch.autograd.Function):
     def backward(ctx, g_out, g_res):
         if g_out is None:
             return g_res, None
-        return _more_mix_backward(*ctx.saved_tensors, g_out.contiguous(),
-                                  None if g_res is None else g_res.contiguous())
+        return _more_mix_backward(*ctx.saved_tensors, g_out.contiguous().resolve_neg(),
+                                  None if g_res is None else g_res.contiguous().resolve_neg())
 
 
 @triton.jit
@@ -589,7 +589,9 @@ def _more_proj_bwd_kernel(
 
 
 def _more_project(ctx, streams, projection, u_mat, norm_eps, vr=None, vw=None, bg=None, packed=None, mix=None):
-    s_c = streams if streams.is_contiguous() else streams.contiguous()
+    s_c = streams.contiguous().resolve_neg()
+    projection = projection.contiguous().resolve_neg()
+    u_mat = u_mat.contiguous().resolve_neg()
     b, t, n, d = s_c.shape
     m = b * t
     k_tot = n * d
@@ -641,7 +643,7 @@ def _more_project(ctx, streams, projection, u_mat, norm_eps, vr=None, vw=None, b
         blocks += maps * rows * n
     launch_triton(
         _more_pack_kernel, (blocks,),
-        (projection.contiguous(), u_mat.contiguous(), w_cat, wt, vr, vr if vw is None else vw, bg, packed),
+        (projection, u_mat, w_cat, wt, vr, vr if vw is None else vw, bg, packed),
         (k_tot, c1, c2, bk, bc, n, g, r, swizzle), num_warps=1,
     )
     rstd = s_c.new_empty((m,), dtype=torch.float32)
@@ -715,7 +717,7 @@ def _more_project_backward(ctx, s_c, w_cat, common, latent, rstd, g_common, g_la
     bt = triton.next_power_of_2(tiles)
     launch_triton(
         _more_proj_grad_kernel, (blocks,),
-        (g_common.contiguous(), g_latent.contiguous(), common, latent, rstd, g_scaled, coeff, d_wcat,
+        (g_common.contiguous().resolve_neg(), g_latent.contiguous().resolve_neg(), common, latent, rstd, g_scaled, coeff, d_wcat,
          parts, dv, dbg, db, scalars),
         (m, k_tot, c1, c2, pack_rows, bc, tiles, maps, n, groups, rank, bt, min(bt, 8192 // groups)),
         num_warps=4,
@@ -769,7 +771,7 @@ class _FastMoreNormDualProj(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, g_common, g_latent, g_mix):
-        grads = _more_project_backward(ctx, *ctx.saved_tensors, g_common, g_latent, g_mix.contiguous())
+        grads = _more_project_backward(ctx, *ctx.saved_tensors, g_common, g_latent, g_mix.contiguous().resolve_neg())
         return *grads, None
 
 
@@ -778,7 +780,9 @@ class FastMoreGroupWrite(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, streams, update, post):
-        x, value, p = streams.contiguous(), update.contiguous(), post.contiguous()
+        x = streams.contiguous().resolve_neg()
+        value = update.contiguous().resolve_neg()
+        p = post.contiguous().resolve_neg()
         out = torch.empty_like(x)
         _group_launch(x, value, p, None, out, None, "write")
         ctx.save_for_backward(value, p)
@@ -788,7 +792,7 @@ class FastMoreGroupWrite(torch.autograd.Function):
     def backward(ctx, g_out):
         value, post = ctx.saved_tensors
         dv, dp = torch.empty_like(value), torch.empty_like(post)
-        _group_launch(g_out.contiguous(), value, post, None, dv, dp, "write_bwd")
+        _group_launch(g_out.contiguous().resolve_neg(), value, post, None, dv, dp, "write_bwd")
         return g_out, dv, dp
 
 
@@ -1057,12 +1061,13 @@ class _FastMoreRead(torch.autograd.Function):
     @staticmethod
     def forward(ctx, streams, projection, u_mat, scales, bias, vr, vw, alpha, bg,
                 n, g, r, norm, norm_eps, gate_eps):
-        scales = scales.contiguous()
-        bias = bias.contiguous()
-        vr = vr.contiguous()
-        vw = None if vw is None else vw.contiguous()
-        alpha = alpha.contiguous()
-        bg = bg.contiguous()
+        # A contiguous negative view still points at unnegated storage.
+        scales = scales.contiguous().resolve_neg()
+        bias = bias.contiguous().resolve_neg()
+        vr = vr.contiguous().resolve_neg()
+        vw = None if vw is None else vw.contiguous().resolve_neg()
+        alpha = alpha.contiguous().resolve_neg()
+        bg = bg.contiguous().resolve_neg()
         b, t = streams.shape[:2]
         maps = scales.numel()
         m = b * t
@@ -1147,13 +1152,13 @@ class _FastMoreRead(torch.autograd.Function):
         # gate or the two-gate pattern handled by the projection kernel.
         dg = d // g
         defer_mix = d % 64 == 0 and (dg % 16 == 0 or (dg == 12 and g % 32 == 0))
-        dres = None if dres is None else dres.contiguous()
+        dres = None if dres is None else dres.contiguous().resolve_neg()
         pre = gates[0]
         if dy is None:
             dpre = torch.zeros_like(pre)
             mix = dres
         else:
-            dy = dy.contiguous()
+            dy = dy.contiguous().resolve_neg()
             mix, dpre = _more_mix_backward(s, pre, dy, dres, defer_mix)
             if defer_mix:
                 mix = dres
@@ -1164,7 +1169,7 @@ class _FastMoreRead(torch.autograd.Function):
         m, r = b * t, packed.shape[1] - 1
         norm, norm_eps, gate_eps, mixed = ctx.config
         dpre = dpre.contiguous()
-        dpost = dpost.contiguous() if maps == 2 else dpre
+        dpost = dpost.contiguous().resolve_neg() if maps == 2 else dpre
         # One block owns all group columns and both matrix products for a
         # single side. Keep the generic path for tails, small group counts,
         # non-normalized latents, and explicit coefficient products.
@@ -1283,20 +1288,18 @@ def more_group_read_fused(
     # a redundant view and its backward node for every residual block.
     matrix_shape = (n * d, maps * rank)
     u_mat = u if u.shape == matrix_shape else u.reshape(matrix_shape)
-    # The general coefficient routine also views V as [rank, n, groups].
-    # Flatten strided parameters in their logical order on both paths.
-    v_read = v_read.contiguous()
-    v_write = None if read_only else v_write.contiguous()
 
     # Recover sigmoid values from the gates in backward only for small additive epsilons.
     if (rank == 8 and 16 <= n * groups <= 256 and triton.next_power_of_2(groups) == groups
             and maps * b * t * n * groups < 2**31 and norm_eps > 0 and abs(gate_eps) <= 0.01):
         x, post, residual = _FastMoreRead.apply(
-            streams, projection, u_mat, scales.contiguous(), bias.contiguous(),
-            v_read, v_write,
-            alpha.contiguous(), bias_g.contiguous(), n, groups, rank, norm_z, norm_eps, gate_eps,
+            streams, projection, u_mat, scales, bias, v_read, None if read_only else v_write,
+            alpha, bias_g, n, groups, rank, norm_z, norm_eps, gate_eps,
         )
     else:
+        # The reference coefficient routine views V as [rank, n, groups].
+        v_read = v_read.contiguous()
+        v_write = None if read_only else v_write.contiguous()
         common_flat, latent, mix_streams = _FastMoreNormDualProj.apply(streams, projection, u_mat, norm_eps)
         pre, post = _more_gates_torch(
             common_flat, latent, scales, bias, v_read, v_write, alpha, bias_g,

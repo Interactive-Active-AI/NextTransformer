@@ -77,9 +77,12 @@ def _ihc_read_mix_fwd_kernel(
     ROWS: tl.constexpr, BD: tl.constexpr,
 ):
     # Start at the projection tail while some of its streams are still
-    # in L2. Visit all channel tiles of a row block together.
-    pid_m = (tl.num_programs(1) - 1 - tl.program_id(1)).to(tl.int64)
-    pid_d = tl.program_id(0).to(tl.int64)
+    # in L2. Flatten the grid to avoid CUDA's 65,535-block grid.y limit
+    # while visiting all channel tiles of a row block together.
+    tiles: tl.constexpr = tl.cdiv(D, BD)
+    pid = tl.program_id(0)
+    pid_m = ((tl.num_programs(0) - 1 - pid) // tiles).to(tl.int64)
+    pid_d = (pid % tiles).to(tl.int64)
     rows = pid_m * ROWS + tl.arange(0, ROWS)
     cols = pid_d * BD + tl.arange(0, BD)
     live = rows < M
@@ -90,6 +93,13 @@ def _ihc_read_mix_fwd_kernel(
         v = tl.load(STREAMS + (rows[:, None] * N + s) * D + cols[None, :], mask=mask, other=0.0).to(tl.float32)
         acc += w * v
     tl.store(OUT + rows[:, None] * D + cols[None, :], acc.to(tl.bfloat16), mask=mask)
+
+
+def _ihc_read_mix_fwd(streams, pre, out, bd):
+    b, t, n, d = streams.shape
+    m, rows = b * t, 4
+    grid = (triton.cdiv(m, rows) * triton.cdiv(d, bd),)
+    _ihc_read_mix_fwd_kernel[grid](streams, pre, out, m, n, d, rows, bd, num_warps=4)
 
 
 @triton.jit
@@ -387,8 +397,9 @@ class FastIhcRead(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, streams, projection, scales, bias, gate_eps: float, norm_eps: float, read_only: bool):
-        s_c = streams if streams.is_contiguous() else streams.contiguous()
-        p_c = projection if projection.is_contiguous() else projection.contiguous()
+        # Neither Triton nor the optional CUDA kernel sees PyTorch's lazy sign bit.
+        s_c = streams.contiguous().resolve_neg()
+        p_c = projection.contiguous().resolve_neg()
         b, t, n, d = s_c.shape
         m = b * t
         k_tot = n * d
@@ -398,14 +409,14 @@ class FastIhcRead(torch.autograd.Function):
 
         rstd = s_c.new_empty((m,), dtype=torch.float32)
         raw = rstd.new_empty((m, c))
-        sc_f = scales.contiguous()
+        sc_f = scales.contiguous().resolve_neg()
         sig = torch.empty_like(raw)
         # Match the BF16 einsum operands of ihc_read_ref. Gate math and dot
         # accumulation stay FP32, including the sigmoid saved for backward.
         pre = s_c.new_empty((m, n))
         post = raw.new_empty((b, t, n)) if maps == 2 else None
         out = s_c.new_empty((b, t, d))
-        bc = bias.contiguous()
+        bc = bias.contiguous().resolve_neg()
         if not _try_mma_read(s_c, p_c, sc_f, bc, raw, rstd, sig, pre, post, out, norm_eps, gate_eps):
             if read_only:
                 # The single head scale gradient is sensitive to cancellation.
@@ -428,10 +439,7 @@ class FastIhcRead(torch.autograd.Function):
                 N=n, MAPS=maps, BM=128, num_warps=4,
             )
 
-            rows, bd = 4, (256 if d >= 256 else 128)
-            _ihc_read_mix_fwd_kernel[(triton.cdiv(d, bd), triton.cdiv(m, rows))](
-                s_c, pre, out, m, N=n, D=d, ROWS=rows, BD=bd, num_warps=4,
-            )
+            _ihc_read_mix_fwd(s_c, pre, out, 256 if d >= 256 else 128)
 
         ctx.read_only = read_only
         ctx.proj_dtype = projection.dtype
@@ -451,7 +459,12 @@ class FastIhcRead(torch.autograd.Function):
         maps = 1 if ctx.read_only else 2
         c = maps * n
 
-        g_out_c = g_out.contiguous() if g_out is not None else s_c.new_zeros((b, t, d))
+        g_out_c = g_out.contiguous().resolve_neg() if g_out is not None else s_c.new_zeros((b, t, d))
+        # Neither the CUDA nor Triton pointer ABI carries PyTorch's lazy sign.
+        if g_post is not None:
+            g_post = g_post.resolve_neg()
+        if g_residual is not None:
+            g_residual = g_residual.resolve_neg()
         # On full channel tiles a warp (two on wider rows) can also form
         # the gate adjoints, saving a launch and the separate BF16 d_pre.
         # Each row emits eight bias and two scale partials for the CTAs
@@ -647,6 +660,7 @@ class _IhcWrite(torch.autograd.Function):
     @staticmethod
     def backward(ctx, g_out):
         update, post = ctx.saved_tensors
+        g_out = g_out.contiguous().resolve_neg()
         b, t, n, d = g_out.shape
         d_update = torch.empty_like(update)
         d_post = torch.empty_like(post)
@@ -654,13 +668,13 @@ class _IhcWrite(torch.autograd.Function):
         if n == 4 and d * 4 == bd * 3 and 512 <= bd <= 2048:
             _launch(
                 _ihc_gate_grad_three_tiles, (b * t,),
-                (g_out.contiguous(), update, post, d_update, d_post),
+                (g_out, update, post, d_update, d_post),
                 (n, d, d // 3), num_warps=1,
             )
         else:
             _launch(
                 _ihc_write_kernel, (b * t,),
-                (g_out.contiguous(), update, post, d_update, d_post),
+                (g_out, update, post, d_update, d_post),
                 (n, d, bd),
                 num_warps=2 if d <= 1024 else 4,
             )
@@ -675,6 +689,7 @@ def ihc_write_fused(
     edge = getattr(post, "_ihc_residual", None)
     if edge is not None and edge[0] is streams and post.requires_grad:
         streams = edge[1]
+    streams, update, post = streams.resolve_neg(), update.resolve_neg(), post.resolve_neg()
     if streams.size(-1) <= 2048:
         return _IhcWrite.apply(streams, update, post)
     return FastGatedWrite.apply(streams, update, post)

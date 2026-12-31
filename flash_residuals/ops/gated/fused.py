@@ -3169,7 +3169,7 @@ class FastGatedWrite(torch.autograd.Function):
             if source is getattr(ctx, "_gated_source", None) and source[0]() is u_c and source[1]() is gw_c:
                 del g_out._gated_write_grads
                 return g_out, du, dg
-        g_c = g_out if g_out.is_contiguous() else g_out.contiguous()
+        g_c = g_out.contiguous().resolve_neg()
         b, t, n, d = g_c.shape
         m = b * t
         d_upd = torch.empty_like(u_c)
