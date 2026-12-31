@@ -266,6 +266,58 @@ def test_multi_query_attnres_parity(num_queries: int, num_groups: int, normalize
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("normalized,rows,width", [(True, 1024, 1024), (True, 129, 256), (False, 1024, 1024)])
+@pytest.mark.parametrize("forward_mode,backward_mode", [(True, True), (True, False), (False, True)])
+def test_multi_query_attnres_deterministic(normalized, rows, width, forward_mode, backward_mode):
+    torch.manual_seed(37)
+    # Pair reads of the same history. Distinct upstreams exercise grouped
+    # row-wise backward even on GPUs with a persistent shared-gradient path.
+    specs = [(3, 1), (1, 1)] if normalized else [(4, 4), (8, 8)]
+    srcs = [torch.randn(1, rows, width, device="cuda", dtype=torch.bfloat16, requires_grad=True) for _ in range(2)]
+    queries = [(0.02 * torch.randn(q, g, width // g, device="cuda")).requires_grad_() for q, g in specs]
+    grads = [torch.randn(q, *srcs[0].shape, device="cuda", dtype=torch.bfloat16) for q, _ in specs]
+
+    def read(fused):
+        return tuple(
+            multi_query_depth_attention(q, srcs, num_groups=q.shape[1], normalize_values=normalized, fused=fused)
+            for q in queries
+        )
+
+    inputs = (*queries, *srcs)
+    previous = torch.get_deterministic_debug_mode()
+    try:
+        torch.use_deterministic_algorithms(False)
+        reference = torch.autograd.grad(read(False), inputs, grads)
+        torch.use_deterministic_algorithms(forward_mode)
+        out = read(True)
+        torch.use_deterministic_algorithms(backward_mode)
+        initial = torch.autograd.grad(out, inputs, grads, retain_graph=True)
+        for actual, expected in zip(initial, reference):
+            assert _rel_err(actual, expected) < 2e-2
+        for _ in range(3):
+            repeated = torch.autograd.grad(out, inputs, grads, retain_graph=True)
+            for actual, expected in zip(repeated, initial):
+                assert torch.equal(actual, expected)
+    finally:
+        torch.set_deterministic_debug_mode(previous)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_multi_query_attnres_many_groups():
+    groups = 65536
+    x = torch.ones(1, 1, groups * 16, device="cuda", dtype=torch.bfloat16)
+    q = torch.zeros(1, groups, 16, device="cuda", requires_grad=True)
+    previous = torch.get_deterministic_debug_mode()
+    try:
+        torch.use_deterministic_algorithms(True)
+        y = multi_query_depth_attention(q, [x, -x], num_groups=groups, fused=True)
+        dq, = torch.autograd.grad(y, q, torch.ones_like(y))
+        torch.testing.assert_close(dq, torch.full_like(q, 16.0))
+    finally:
+        torch.set_deterministic_debug_mode(previous)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_multi_query_attnres_cpu_fallback():
     torch.manual_seed(0)
     mod = MultiQueryAttentionResidualRead(64, num_queries=3, num_groups=1, normalize_values=True)

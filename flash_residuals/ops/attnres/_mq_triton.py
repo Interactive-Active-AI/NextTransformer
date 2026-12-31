@@ -803,10 +803,12 @@ if HAS_TRITON:
         ROWS: tl.constexpr, BD: tl.constexpr,
     ):
         """Reduce dQ over rows in FP32, sharing each recomputed key across all queries."""
-        tile = tl.program_id(1)
-        block = tl.program_id(0).to(tl.int64)
-        s = tl.program_id(2).to(tl.int64)
-        tiles_per_group: tl.constexpr = tl.cdiv(DG, BD)
+        # Channel tiles can exceed the grid.y limit for many narrow groups.
+        tiles_per_group: tl.constexpr = (DG + BD - 1) // BD
+        tiles: tl.constexpr = G * tiles_per_group
+        tile = tl.program_id(0) % tiles
+        block = (tl.program_id(0) // tiles).to(tl.int64)
+        s = tl.program_id(1).to(tl.int64)
         g = tile // tiles_per_group
         cols = (tile % tiles_per_group) * BD + tl.arange(0, BD)
         rows = block * ROWS + tl.arange(0, ROWS)
@@ -817,7 +819,7 @@ if HAS_TRITON:
         v = tl.load(src_ptr + off, mask=mask, other=0.).to(tl.float32)
         rstd = tl.load(RSTD + (s * M + rows) * G + g, mask=live, other=0.)
         k = v * rstd[:, None]
-        part = s * tl.num_programs(0) + block
+        part = s * (tl.num_programs(0) // tiles) + block
         for q in tl.static_range(Q):
             dl = tl.load(DLOGITS + ((s * M + rows) * Q + q) * G + g, mask=live, other=0.)
             dq = tl.sum(k * dl[:, None], axis=0)

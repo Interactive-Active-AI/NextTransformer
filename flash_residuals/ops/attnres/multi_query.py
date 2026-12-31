@@ -465,6 +465,11 @@ def _history_views(sources, pair_start: bool = False):
 # ---------------------------------------------------------------------------
 
 
+def _deterministic_backward(ctx):
+    # Backward can run outside the mode in effect when the graph was recorded.
+    return ctx.deterministic or torch.are_deterministic_algorithms_enabled()
+
+
 class FastMultiQueryDepthAttention(torch.autograd.Function):
     """Fused multi-query, channel-grouped Block AttnRes without materializing normalized keys."""
 
@@ -553,13 +558,17 @@ class FastMultiQueryDepthAttention(torch.autograd.Function):
             ctx.blocks = tuple(x._mq_block_slot for x in srcs)
         ctx.num_groups = g_cnt
         ctx.normalize_values = normalize_values
+        ctx.deterministic = torch.are_deterministic_algorithms_enabled()
         ctx.q_dtype = queries_3d.dtype
         ctx.save_for_backward(q_c, weights, rstd, saved_logits, *srcs)
         return out
 
     @staticmethod
     def backward(ctx, g_out):
-        q_c, weights, rstd, saved_logits, *srcs = ctx.saved_tensors
+        return FastMultiQueryDepthAttention._backward(ctx, g_out, *ctx.saved_tensors)
+
+    @staticmethod
+    def _backward(ctx, g_out, q_c, weights, rstd, saved_logits, *srcs):
         s_cnt = len(srcs)
         b, t, d = srcs[0].shape
         m = b * t
@@ -590,7 +599,15 @@ class FastMultiQueryDepthAttention(torch.autograd.Function):
                     prefix,
                     factors=factors,
                 )
-                if d_q is None:
+                if d_q is not None:
+                    if ctx.blocks:
+                        merged = factors[1].shape[0] if factors else 0
+                        for i, read in enumerate(ctx.blocks):
+                            _publish_grad(read, (d_srcs[i],), prefix[i : i + 1], i < merged)
+                    else:
+                        _publish_grad(ctx.read, d_srcs, prefix, bool(factors))
+                    return (d_q.to(ctx.q_dtype), None, None, None, *d_srcs)
+                if not _deterministic_backward(ctx):
                     shards = min(m, 64)
                     partials = q_c.new_zeros((shards, q_cnt, 1, d))
                     width = triton.next_power_of_2(d)
@@ -612,13 +629,9 @@ class FastMultiQueryDepthAttention(torch.autograd.Function):
                         num_warps=max(1, width // 512),
                     )
                     d_q = partials.sum(0)
-                elif ctx.blocks:
-                    merged = factors[1].shape[0] if factors else 0
-                    for i, read in enumerate(ctx.blocks):
-                        _publish_grad(read, (d_srcs[i],), prefix[i : i + 1], i < merged)
-                else:
-                    _publish_grad(ctx.read, d_srcs, prefix, bool(factors))
-                return (d_q.to(ctx.q_dtype), None, None, None, *d_srcs)
+                    return (d_q.to(ctx.q_dtype), None, None, None, *d_srcs)
+                # Fall through to private dQ tiles instead of atomic shard updates.
+                del d_srcs
 
             d_logits = torch.empty_like(weights)
             _mq_dlogits_kernel[(m,)](
@@ -692,7 +705,8 @@ class FastMultiQueryDepthAttention(torch.autograd.Function):
         dq_bd = min(64, width)
         blocks = triton.cdiv(m, dq_rows)
         partials = q_c.new_empty((s_cnt * blocks, q_cnt, g_cnt, d_g))
-        _mq_attnres_dq_kernel[(blocks, g_cnt * triton.cdiv(d_g, dq_bd), s_cnt)](
+        tiles = g_cnt * triton.cdiv(d_g, dq_bd)
+        _mq_attnres_dq_kernel[(blocks * tiles, s_cnt)](
             src_ptrs,
             rstd,
             d_logits,
@@ -863,6 +877,8 @@ class _GroupedRawAttention(torch.autograd.Function):
                 num_warps=1,
                 **({"maxnreg": 128} if limit_regs else {}),
             )
+        ctx.deterministic = torch.are_deterministic_algorithms_enabled()
+        ctx.normalize_values = False
         ctx.q_dtype = queries.dtype
         ctx.save_for_backward(q, rstd, weights, raw_dots, *src)
         return out
@@ -921,6 +937,14 @@ class _GroupedRawAttention(torch.autograd.Function):
                 parallel,
                 num_warps=1,
             )
+        elif _deterministic_backward(ctx):
+            # Convert the saved coefficients to source-major layout for the
+            # tiled dQ reduction. Keep the exact softmax from the fused forward.
+            del dsrc
+            inv = rstd.view(-1, ng, len(src)).permute(2, 0, 1).contiguous()
+            w = weights.view(-1, ng, nq, len(src)).permute(3, 0, 2, 1).contiguous()
+            dq, _, _, _, *dx = FastMultiQueryDepthAttention._backward(ctx, grad, q, w, inv, None, *src)
+            return (dq, None, *dx)
         else:
             shards = min(64, n // ng)
             dq = q.new_zeros((shards, nq, ng, dg))
