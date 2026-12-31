@@ -43,6 +43,7 @@ if HAS_TRITON:
         can_use_sinkhorn_triton,
         mhc_maps_fused,
         mhc_read_fused,
+        mhc_read_mix_fused,
         mhc_write_fused,
         sinkhorn_knopp_fused,
     )
@@ -134,13 +135,15 @@ def mhc_read(
         if fused is True:
             raise ValueError("fast fused mhc_read preconditions not met")
         return mhc_read_ref(streams, projection, bias, gates, iterations)
-    if fused is True:
-        if not (HAS_TRITON and can_use_mhc_maps_triton(streams, projection, bias, gates, iterations)):
-            raise ValueError("fused mhc_read preconditions not met")
+    # Let automatic reads use the same private mix gradient as explicit
+    # fusion. The fused reader checks mix eligibility independently.
+    if HAS_TRITON and can_use_mhc_maps_triton(streams, projection, bias, gates, iterations):
         return mhc_read_fused(streams, projection, bias, gates, iterations)
-    pre, post, res = mhc_maps(streams, projection, bias, gates, iterations, fused=None)
+    if fused is True:
+        raise ValueError("fused mhc_read preconditions not met")
+    pre, post, res = mhc_maps_ref(streams, projection, bias, gates, iterations)
     if HAS_TRITON and can_use_mhc_read_mix_triton(streams, pre, res):
-        layer_input, mixed = MhcReadMix.apply(streams, pre, res)
+        layer_input, mixed = mhc_read_mix_fused(streams, pre, res)
         return layer_input, mixed, post
     layer_input = torch.einsum("btj,btjd->btd", pre.to(streams.dtype), streams)
     mixed = torch.einsum("btij,btjd->btid", res.to(streams.dtype), streams)

@@ -14,10 +14,35 @@ from flash_residuals.ops.butterfly_res import (
     triton_butterfly_read_stats,
     triton_butterfly_write_stats,
 )
+from flash_residuals.ops.butterfly_res.fused import (
+    triton_butterfly_controller,
+    triton_butterfly_initial_qkv,
+    triton_butterfly_packed_write,
+    triton_butterfly_projected_write,
+)
+
+
+def _can_fuse_controller(x, rank, *features):
+    return (
+        x.dtype == torch.bfloat16
+        and 0 < x.numel() < 2**31
+        and 0 < rank <= 128
+        and (not torch.is_autocast_enabled("cuda") or torch.get_autocast_dtype("cuda") == x.dtype)
+        and all(v.dtype == torch.float32 and v.is_contiguous() and v.shape == x.shape[:-1]
+                and v.device == x.device for v in features)
+    )
 
 
 def _group_rms_norm(x: torch.Tensor, dim, eps: float = 1e-6) -> torch.Tensor:
     return x * torch.rsqrt(x.square().mean(dim=dim, keepdim=True) + eps)
+
+
+class _ReadFeedback(tuple):
+    """Keep the three public statistics and a differentiable alias for write."""
+
+    source: torch.Tensor
+    residual: torch.Tensor
+    pending: list[tuple[torch.Tensor, ...]]
 
 
 class ButterflySublayer(nn.Module):
@@ -82,18 +107,51 @@ class ButterflySublayer(nn.Module):
         b, t, g, n, dh = x.shape
         dt = x.dtype
         if self._use_triton(x, fused):
-            e_x, s_r, inv_x = pre_stats if pre_stats is not None else triton_butterfly_read_stats(x, self.K)
-            ctx_r = torch.cat((e_x, s_r), dim=-1).reshape(b, t, 2 * self.ng).to(dt)
-            h_r = _group_rms_norm(F.silu(F.linear(ctx_r, self.W_r1.to(dt))).float(), dim=-1, eps=1e-6).to(dt)
-            dr = (F.linear(h_r, self.W_r2.to(dt)).float() * (self.rank ** -0.5)).view(b, t, self.n_roles, g, n)
-            u = triton_butterfly_read_reduce(x, self.R_c, dr)
+            if (pre_stats is None and self.n_roles == 3 and dh == 64 and x.requires_grad
+                    and torch.is_grad_enabled() and _can_fuse_controller(x, self.rank)):
+                reads, residual, dr_mean, inv_x, e_x = triton_butterfly_initial_qkv(
+                    x, self.K, self.R_c, self.W_r1, self.W_r2,
+                )
+                fb = _ReadFeedback((inv_x, e_x, dr_mean))
+                fb.source = fb.residual = x
+                fb.pending = [residual]
+                return tuple(u.reshape(b, t, g * dh) for u in reads), fb
+            if pre_stats is None and x.requires_grad and x.dtype == torch.bfloat16 and torch.is_grad_enabled():
+                e_x, s_r, inv_x, read_x = triton_butterfly_read_stats(x, self.K, pass_input=True)
+            else:
+                read_x = x
+                e_x, s_r, inv_x = pre_stats if pre_stats is not None else triton_butterfly_read_stats(x, self.K)
+            projected = self.n_roles in (1, 3) and _can_fuse_controller(x, self.rank, e_x, s_r)
+            if projected:
+                dr, e_x = triton_butterfly_controller(self.W_r1, self.W_r2, self.n_roles, e_x, s_r)
+            else:
+                ctx_r = torch.cat((e_x, s_r), dim=-1).reshape(b, t, 2 * self.ng).to(dt)
+                h_r = _group_rms_norm(F.silu(F.linear(ctx_r, self.W_r1.to(dt))).float(), dim=-1, eps=1e-6).to(dt)
+                dr = (F.linear(h_r, self.W_r2.to(dt)).float() * (self.rank ** -0.5)).view(b, t, self.n_roles, g, n)
+                dr_mean = dr[:, :, 0] if self.n_roles == 1 else dr.mean(dim=2)
+            defer_dx = (dh == 64 and dt == torch.bfloat16 and self.n_roles in (1, 3)
+                        and x.requires_grad and torch.is_grad_enabled()
+                        and inv_x.dtype == torch.float32 and inv_x.is_contiguous())
+            reads = triton_butterfly_read_reduce(
+                read_x, self.R_c, dr, for_sublayer=True, write_invx=inv_x if defer_dx else None,
+                projection_rank=self.rank if projected else 0,
+            )
+            if projected:
+                *u, residual, dr_mean = reads
+            else:
+                *u, residual = reads
             out = (
                 u[0].reshape(b, t, g * dh)
                 if self.n_roles == 1
                 else tuple(u[i].reshape(b, t, g * dh) for i in range(self.n_roles))
             )
-            dr_mean = dr[:, :, 0] if self.n_roles == 1 else dr.mean(dim=2)
-            return out, (inv_x, e_x, dr_mean)
+            fb = (inv_x, e_x, dr_mean)
+            if x.requires_grad and torch.is_grad_enabled():
+                fb = _ReadFeedback(fb)
+                fb.source = x
+                fb.residual = x if defer_dx else residual
+                fb.pending = [residual] if defer_dx else []
+            return out, fb
 
         xf = x.float()
         x_hat = _group_rms_norm(xf, dim=(-2, -1), eps=1e-6)
@@ -119,12 +177,36 @@ class ButterflySublayer(nn.Module):
         yh = y.view(b, t, g, dh)
         if self._use_triton(x, fused):
             inv_x, e_x, dr_mean = fb
-            m, s_y = triton_butterfly_write_stats(x, yh, self.K, inv_x)
-            ctx_w = torch.cat((m, s_y, e_x, dr_mean), dim=-1).reshape(b, t, 4 * self.ng).to(dt)
-            h_w = _group_rms_norm(F.silu(F.linear(ctx_w, self.W_p1.to(dt))).float(), dim=-1, eps=1e-6).to(dt)
-            post = (F.linear(h_w, self.W_p2.to(dt)).float() * (self.rank ** -0.5)).view(b, t, g, self.n_angles + 2 * n)
-            theta, dw, ggate = post.split((self.n_angles, n, n), dim=-1)
-            res = triton_butterfly_bf_write_nextstats(x, yh, theta, self.W_c, dw, ggate, next_k, self.reverse_bf)
+            # Route write gradients through the read kernel only when write
+            # consumes the very same input. Plain feedback tuples still work.
+            factors = ()
+            if isinstance(fb, _ReadFeedback) and fb.source is x:
+                # Factorized adjoints cannot be added componentwise. Use
+                # them for only one write, even if feedback is reused.
+                if fb.pending and yh.dtype == x.dtype:
+                    x, *factors = fb.pending.pop()
+                else:
+                    x = fb.residual
+            if factors and _can_fuse_controller(x, self.rank, e_x, dr_mean):
+                res = triton_butterfly_packed_write(
+                    x, yh, self.K, inv_x, e_x, dr_mean, self.W_p1, self.W_p2, self.W_c,
+                    next_k, self.reverse_bf, factors,
+                )
+                return (res[0], res[1:]) if next_k is not None else (res, None)
+            m, s_y, x, yh = triton_butterfly_write_stats(
+                x, yh, self.K, inv_x, pass_inputs=True, factors=factors,
+            )
+            if _can_fuse_controller(x, self.rank, m, s_y, e_x, dr_mean):
+                post = triton_butterfly_controller(
+                    self.W_p1, self.W_p2, 0, m, s_y, e_x, dr_mean, packed_write=True,
+                )
+                res = triton_butterfly_projected_write(x, yh, post, self.W_c, next_k, self.reverse_bf, self.rank)
+            else:
+                ctx_w = torch.cat((m, s_y, e_x, dr_mean), dim=-1).reshape(b, t, 4 * self.ng).to(dt)
+                h_w = _group_rms_norm(F.silu(F.linear(ctx_w, self.W_p1.to(dt))).float(), dim=-1, eps=1e-6).to(dt)
+                post = (F.linear(h_w, self.W_p2.to(dt)).float() * (self.rank ** -0.5)).view(b, t, g, self.n_angles + 2 * n)
+                theta, dw, ggate = post.split((self.n_angles, n, n), dim=-1)
+                res = triton_butterfly_bf_write_nextstats(x, yh, theta, self.W_c, dw, ggate, next_k, self.reverse_bf)
             return (res[0], res[1:]) if next_k is not None else (res, None)
 
         x_hat, e_x, dr_mean = fb

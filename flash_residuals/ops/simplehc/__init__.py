@@ -28,6 +28,7 @@ if HAS_TRITON:
         FastSimpleHCGroupWriteSum,
         FastSimpleHCPrepare,
         can_use_simplehc_fast_triton,
+        clear_simplehc_activation_cache,
         simplehc_corr_norm_fast,
         simplehc_group_prepare_fast,
         simplehc_group_prepare_raw_fast,
@@ -41,6 +42,10 @@ else:
     simplehc_corr_norm_fast = simplehc_group_prepare_fast = simplehc_group_prepare_raw_fast = None
     simplehc_group_write_fast = simplehc_group_write_sum_fast = None
     simplehc_group_write_and_prepare_next_fast = None
+
+    def clear_simplehc_activation_cache():
+        """No CUDA activation pools exist without Triton."""
+        return None
 
     def can_use_simplehc_fast_triton(*args, **kwargs) -> bool:
         return False
@@ -61,6 +66,7 @@ def simplehc_group_prepare(
     *,
     fused: bool | None = None,
     linear: bool = False,
+    _defer_bases: bool = False,
 ):
     """Prepare a SimpleHC group: returns `(norm_h0, state)` for pre-normed sublayer execution.
 
@@ -78,13 +84,12 @@ def simplehc_group_prepare(
     ):
         raise ValueError("SimpleHC parameters do not match the stream dimensions and group size")
     ok = HAS_TRITON and can_use_simplehc_fast_triton(streams, projection, alpha, bias, size)
-    if fused is True:
-        if not ok:
-            raise ValueError("fused simplehc_group_prepare preconditions not met")
-        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size, linear=linear)
-        return nh0, ("triton", state)
-    if fused is None and ok:
-        nh0, state = simplehc_group_prepare_fast(streams, projection, alpha, bias, size, linear=linear)
+    if fused is True and not ok:
+        raise ValueError("fused simplehc_group_prepare preconditions not met")
+    if ok and (fused is True or fused is None):
+        nh0, state = simplehc_group_prepare_fast(
+            streams, projection, alpha, bias, size, linear=linear, _defer_bases=_defer_bases
+        )
         return nh0, ("triton", state)
 
     if streams.ndim == 3:
@@ -182,16 +187,22 @@ def simplehc_group_prepare_raw(
     *,
     fused: bool | None = None,
 ):
-    """Prepare a SimpleHC group returning un-normed `(b0, b1, ..., dots, state)` for learned-RMSNorm sublayers (e.g., MoE K=2)."""
+    """Return unnormalized `(b0, b1, ..., dots, state)` for learned-RMSNorm sublayers.
+
+    During eager CUDA training the two-sublayer fast path may return a Tensor
+    subclass for `dots`. It specializes the BF16 broadcast product in Eq. 4.
+    Its values, layout and gradients are unchanged. Use
+    `dots.as_subclass(torch.Tensor)` for ordinary multiplication dispatch.
+    """
     if streams.ndim not in (3, 4) or streams.shape[-1] == 0 or projection.ndim != 2 or size < 1:
         raise ValueError("invalid SimpleHC streams, projection, or group size")
-    ok = HAS_TRITON and can_use_simplehc_fast_triton(streams, projection, alpha, bias, size)
-    if fused is True:
-        if not ok:
-            raise ValueError("fused simplehc_group_prepare_raw preconditions not met")
-        bases, dots, state = simplehc_group_prepare_raw_fast(streams, projection, alpha, bias, size)
-        return (*bases, dots, ("triton", state))
-    if fused is None and ok:
+    # An explicitly requested fast prepare checks all preconditions itself.
+    # Automatic dispatch also needs eligibility here to decide on fallback.
+    if fused is True and not HAS_TRITON:
+        raise ValueError("fused simplehc_group_prepare_raw preconditions not met")
+    if fused is True or (
+        fused is None and HAS_TRITON and can_use_simplehc_fast_triton(streams, projection, alpha, bias, size)
+    ):
         bases, dots, state = simplehc_group_prepare_raw_fast(streams, projection, alpha, bias, size)
         return (*bases, dots, ("triton", state))
     if streams.ndim == 3:
@@ -208,6 +219,7 @@ def simplehc_group_prepare_raw(
 
 
 __all__ = [
+    "clear_simplehc_activation_cache",
     "simplehc_group_prepare_raw",
     "FastSimpleHCCorrNorm",
     "FastSimpleHCGroupWrite",

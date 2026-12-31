@@ -1,4 +1,4 @@
-"""Six research residual operators with reference implementations and shared-kernel reuse."""
+"""Research residual operators with PyTorch references and fused Triton backends."""
 
 from .dar import dual_attnres_read, dual_attnres_read_ref, dual_attnres_write
 from .delta_attnres import can_use_delta_attnres_triton, delta_attnres, delta_attnres_ref
