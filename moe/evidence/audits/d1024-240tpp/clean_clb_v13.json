@@ -1,0 +1,17 @@
+{
+  "method": "clean_clb_v13",
+  "track": "d1024-240tpp",
+  "model_hash": "3756f1101fcb431c4587fd51903fb572fcb5828db1e5dc4181a2ad26f8b5acf7",
+  "protocol_hash": "035e5de7331a708a5be9aa4712941a94b1cbddf0868cf181c592fea465b1bf24",
+  "track_hash": "9ed1c6f56848ec2992cd55cd77cc62ed46deba5ab976345475a6ed89930fd29f",
+  "data_manifest_sha256": "bffbd40f1dc184ac6892823b21dd032aee64c9a7e9de6109521cbc1cd7d0e470",
+  "segments": 11,
+  "world_sizes": [
+    8
+  ],
+  "cumulative_gap": 0.009542111875333159,
+  "updates": 64973,
+  "input_tokens": 34064564224,
+  "problems": [],
+  "passed": true
+}
