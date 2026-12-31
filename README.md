@@ -81,9 +81,9 @@ your browser.
 ### MoE (240 TPP)
 
 <!-- generated:moe-leaderboard -->
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp"><img src=".github/assets/readme/results-moe-d768-240tpp-en.svg" alt="MoE-CORE on d768 (240 TPP) at update 53,686 for all 13 runs, against the MoE Baseline" width="100%"></a>
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp"><img src=".github/assets/readme/results-moe-d768-240tpp-en.svg" alt="MoE-CORE on d768 (240 TPP) at update 53,686 for all 14 runs, against the MoE Baseline" width="100%"></a>
 
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp"><img src=".github/assets/readme/results-moe-d1024-240tpp-en.svg" alt="MoE-CORE on d1024 (240 TPP) at update 64,973 for all 6 runs, against the MoE Baseline" width="100%"></a>
+<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp"><img src=".github/assets/readme/results-moe-d1024-240tpp-en.svg" alt="MoE-CORE on d1024 (240 TPP) at update 64,973 for all 7 runs, against the MoE Baseline" width="100%"></a>
 
 [d768 leaderboard](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) · [d1024 leaderboard](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) · [MoE results](https://interactive-active-ai.github.io/NextTransformer/docs/moe/results/) · [MoE protocol](#the-moe-track)
 <!-- /generated:moe-leaderboard -->
