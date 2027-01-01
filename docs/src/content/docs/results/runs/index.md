@@ -26,6 +26,7 @@ AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed i
 - [Clean-CLB](./clean_clb/) (`clean_clb`) completed one uninterrupted segment with a clean read-only audit: periodic validation BPB **0.654836** (**0.652031** independent final), CORE ×100 **36.6814**, cumulative compute **+0.8355%** versus the SSSL anchor.
 - [Clean-CLB S=4](./clean_clb_s4/) uses four Clean-CLB streams. Final CORE ×100 was **37.4881** and independent final BPB was **0.653832**.
 - [Temporal-CLB](./temporal_clb/) adds four-tap causal convolutions to Clean-CLB. Periodic validation BPB was **0.653781**, independent final BPB was **0.650941**, and final CORE ×100 was **36.7368**.
+- [Loomformer](./loomformer_v2/) gives each token 48 independently normalized memory slots. Final CORE ×100 was **39.1070**, periodic validation BPB was **0.652779**, and independent final BPB was **0.649912**.
 
 ## Linear attention
 
