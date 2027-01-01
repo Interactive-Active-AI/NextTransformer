@@ -209,8 +209,14 @@ def test_single_pass_mhc_deterministic_projection_grads(mode, iterations):
         # The backward pass must honor a switch made after forward.
         torch.use_deterministic_algorithms(True)
         initial = gradients()
-        for actual, expected in zip(initial, ordinary):
-            assert _rel_err(actual, expected) < 2e-5
+        gate_ids = {id(predictor.gates) for predictor in sp.predictors}
+        for param, actual, expected in zip(inputs, initial, ordinary):
+            if id(param) in gate_ids:
+                # Atomic FP32 gate sums can nearly cancel on the long Sinkhorn
+                # path. Only this cross-mode check needs an absolute tolerance.
+                torch.testing.assert_close(actual, expected, rtol=2e-5, atol=1e-5)
+            else:
+                assert _rel_err(actual, expected) < 2e-5
         for _ in range(3):
             torch.testing.assert_close(gradients(), initial, rtol=0, atol=0)
     finally:
