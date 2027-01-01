@@ -126,6 +126,30 @@ def test_batch_sweep_keeps_paired_results_after_oom(monkeypatch, tmp_path):
     assert [r["results"]["msar_fast"]["oom"] for r in rows] == [False, False, False, True, False]
 
 
+def test_parity_seed_controls_model_initialization(monkeypatch):
+    from flash_residuals.benchmarks import verify_parity
+
+    seeds = []
+
+    class ScalarModel(torch.nn.Module):
+        def __init__(self, **kwargs):
+            super().__init__()
+            seeds.append(torch.initial_seed())
+            self.weight = torch.nn.Parameter(torch.rand(()))
+
+        def cuda(self):
+            return self
+
+    monkeypatch.setattr(verify_parity, "BenchmarkTransformerLM", ScalarModel)
+    with torch.random.fork_rng(devices=[]):
+        options = dict(width=1, layers=1, lr=0.1)
+        verify_parity.run_training("ref", [], **options)
+        verify_parity.run_training("ref", [], **options, seed=43)
+        verify_parity.run_training("fast", [], **options, seed=43)
+        verify_parity.compare_shared_weights("ref", "fast", [], **options, seed=44)
+    assert seeds == [42, 43, 43, 44, 44]
+
+
 def test_shared_weights_follow_reference_updates(monkeypatch):
     from flash_residuals.benchmarks import verify_parity
 

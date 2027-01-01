@@ -390,6 +390,28 @@ mHC and SimpleHC have four streams. SimpleHC groups four consecutive sublayers w
 
 ## Numerical agreement
 
+### Rechecking BF16 training
+
+Four-stream mHC and Single-Pass mHC on `sm_8x` preserve the BF16 rounding
+of normalized inputs and state updates for widths from 128 through 2048 in
+multiples of 128. The pre-normalized mHC read uses the fused ATen RMSNorm
+when available. The iHC and Gated Residual kernels also preserve rounding
+at the projection and residual boundaries. Earlier timing and numerical
+tables below describe the revisions measured at the time.
+
+To vary model initialization while keeping the same eight input batches,
+run the independent optimizer check from the repository root.
+
+```bash
+for seed in 42 43 44; do
+    python -m flash_residuals.benchmarks.verify_parity --methods mhc,ihc --seed "$seed" --steps 50 || exit 1
+done
+```
+
+The default model seed is 42 and the data seed is 2026. The check enables
+deterministic algorithms. GPU architecture, input layout and the available
+matrix product kernels can affect rounding. Fast paths remain research options.
+
 ### Block AttnRes and Block MSAR on `sm_90`
 
 In the [50-step check](benchmarks/verify_parity.py), `attnres_fast`,
@@ -429,7 +451,7 @@ separate trials fell on both sides of the loss threshold. Use the default
 `mhc.read(..., exact=True)` and `mhc.write(..., exact=True)` for exact behavior.
 
 With [FP32 projection outputs](benchmarks/measurements/wbs1_mhc_parity_ablation_sm80.json),
-the mHC diagnostic gave the following maxima. Seed 43 still exceeds the loss
+the mHC diagnostic gave the following maxima. At that revision seed 43 exceeded the loss
 threshold. Reference runs also varied, so these measurements alone cannot attribute
 all divergence to a kernel. BF16 fast paths remain research options.
 

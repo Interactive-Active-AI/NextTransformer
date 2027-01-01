@@ -50,8 +50,11 @@ def step_metrics(model, x: torch.Tensor, y: torch.Tensor) -> tuple[float, float]
     return loss.detach().item(), norm.item()
 
 
-def run_training(method: str, batches: list[tuple[torch.Tensor, torch.Tensor]], *, width: int, layers: int, lr: float):
-    torch.manual_seed(42)
+def run_training(
+    method: str, batches: list[tuple[torch.Tensor, torch.Tensor]], *,
+    width: int, layers: int, lr: float, seed: int = 42,
+):
+    torch.manual_seed(seed)
     model = BenchmarkTransformerLM(method=method, width=width, layers=layers).cuda()
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.1, fused=True)
     losses, gnorms = [], []
@@ -65,9 +68,9 @@ def run_training(method: str, batches: list[tuple[torch.Tensor, torch.Tensor]], 
     return losses, gnorms
 
 
-def compare_shared_weights(ref_method, fast_method, batches, *, width, layers, lr):
+def compare_shared_weights(ref_method, fast_method, batches, *, width, layers, lr, seed=42):
     """Measure local differences at each reference iterate, without accumulating optimizer drift."""
-    torch.manual_seed(42)
+    torch.manual_seed(seed)
     ref = BenchmarkTransformerLM(method=ref_method, width=width, layers=layers).cuda()
     fast = BenchmarkTransformerLM(method=fast_method, width=width, layers=layers).cuda()
     opt = torch.optim.AdamW(ref.parameters(), lr=lr, weight_decay=0.1, fused=True)
@@ -88,6 +91,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Short-run E2E training parity verification for flash_residuals.")
     ap.add_argument("--methods", default="mhc,simplehc")
     ap.add_argument("--steps", type=int, default=50)
+    ap.add_argument("--seed", type=int, default=42, help="Model seed. The data seed stays fixed at 2026.")
     ap.add_argument("--width", type=int, default=1536)
     ap.add_argument("--layers", type=int, default=23)
     ap.add_argument("--batch-size", type=int, default=2)
@@ -126,7 +130,7 @@ def main() -> None:
     failed = False
     for name in methods:
         ref_m, fast_m = PARITY_PAIRS[name]
-        settings = dict(width=args.width, layers=args.layers, lr=args.lr)
+        settings = dict(width=args.width, layers=args.layers, lr=args.lr, seed=args.seed)
         if args.shared_weights:
             ln, gn, lf, gf = compare_shared_weights(ref_m, fast_m, batches, **settings)
         else:
@@ -138,7 +142,7 @@ def main() -> None:
         ok = (max_rl <= args.tol_loss_rel) and (max_rg <= args.tol_gnorm_rel)
         status = "PASS" if ok else "FAIL"
         print(
-            f"[{status}] {name:8s} ({args.steps} steps, D={args.width}, L={args.layers}): "
+            f"[{status}] {name:8s} ({args.steps} steps, D={args.width}, L={args.layers}, seed={args.seed}): "
             f"step1 |dloss|={abs(lf[0]-ln[0]):.2e} | step{args.steps} loss={ln[-1]:.5f}/{lf[-1]:.5f} "
             f"| final |dloss|={abs(lf[-1]-ln[-1]):.2e} | max_loss_rel={max_rl:.2e} | max_gnorm_rel={max_rg:.2e}",
             flush=True,
