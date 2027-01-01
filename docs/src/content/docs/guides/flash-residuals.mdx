@@ -184,7 +184,7 @@ The [checker](https://github.com/Interactive-Active-AI/NextTransformer/blob/main
 
 To try a new architecture in the trainer, follow the [plugin guide](../plugins/). The [experimental plugins](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/examples/plugins) show how to connect a standalone module to Dense and MoE. They ship in the checkout only.
 
-## Training on one A800
+## Training on one 80 GB SM80 GPU
 
 **All 23 comparisons passed. In 22, loss and global gradient norm matched at every step.** With deterministic algorithms enabled, Fast and the reference ran 50 independent updates from the same weights on identical batches. The exact matches include six seeds each for mHC and iHC and all seven plugin comparisons on real data. Use the [interactive curves](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#training) to inspect any step by method and seed.
 

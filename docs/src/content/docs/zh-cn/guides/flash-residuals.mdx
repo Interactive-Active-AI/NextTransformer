@@ -184,9 +184,9 @@ python -m flash_residuals.benchmarks.verify_parity --methods mhc --steps 50 --sh
 
 想在训练器中试验新架构，请参考[插件指南](../plugins/)。[实验插件](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/examples/plugins) 展示了如何将独立模块接入 Dense 和 MoE。这些示例只随仓库提供。
 
-## 单张 A800 上的训练对照
+## 单张 SM80 GPU 上的训练对照
 
-**23 组对照全部通过，其中 22 组每一步的 loss 和全局梯度范数都完全一致。** 我们在一张 A800 上开启确定性计算。Fast 和原生实现用相同的初始权重和输入，各自更新参数，连续跑 50 步。mHC 和 iHC 各测了 6 个随机种子，另有 7 组插件用真实训练数据，结果都逐步吻合。可以在[交互图](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#training)里切换方法和种子，查看任意一步的 loss。
+**23 组对照全部通过，其中 22 组每一步的 loss 和全局梯度范数都完全一致。** 我们在一张 80 GB 的 SM80 GPU 上开启确定性计算。Fast 和原生实现用相同的初始权重和输入，各自更新参数，连续跑 50 步。mHC 和 iHC 各测了 6 个随机种子，另有 7 组插件用真实训练数据，结果都逐步吻合。可以在[交互图](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#training)里切换方法和种子，查看任意一步的 loss。
 
 我们还用 NextTransformer 的 [Dense 训练器](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#dense-mhc-in-nexttransformer)单独跑了 20 步 mHC。原生和 Fast 每一步的 loss 都相同，最后一步为 **7.543466**，验证集 BPB 都是 **2.561956**。从第 10 步恢复训练，后 10 步也能复现。
 

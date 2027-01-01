@@ -1,4 +1,4 @@
-import a800 from '../../../flash_residuals/benchmarks/measurements/training_sm80.json' with {type: 'json'};
+import sm80 from '../../../flash_residuals/benchmarks/measurements/training_sm80.json' with {type: 'json'};
 import sweep from '../../../flash_residuals/benchmarks/measurements/batch_sm90.json' with {type: 'json'};
 import training from '../../../flash_residuals/benchmarks/measurements/wbs5_level3_e2e_timing_sm80.json' with {type: 'json'};
 
@@ -14,13 +14,13 @@ export type Comparison = {
 
 export const batches = sweep.rows.map(row => row.batch_size);
 export const sources = {
-  a800: 'training_sm80.json',
+  sm80: 'training_sm80.json',
   single: 'batch_sm90.json',
   dense: 'wbs5_level3_e2e_timing_sm80.json',
   moe: 'wbs5_level3_e2e_timing_sm80.json',
 };
 export type Profile = keyof typeof sources;
-export const profiles = {a800: '1 × A800', single: '1 × SM90', dense: 'Dense · 8 GPUs', moe: 'MoE · 8 GPUs'};
+export const profiles = {sm80: '1 × SM80', single: '1 × SM90', dense: 'Dense · 8 GPUs', moe: 'MoE · 8 GPUs'};
 
 const configurations: Record<string, [string, number]> = {
   mhc: ['mHC', 2],
@@ -34,7 +34,7 @@ const configurations: Record<string, [string, number]> = {
   single_pass_5_native: ['Single-Pass · all · Muon + AdamW', 2],
 };
 
-const paired: Comparison[] = a800.timings.map(({id, ms, peakGiB}) => {
+const paired: Comparison[] = sm80.timings.map(({id, ms, peakGiB}) => {
   const [name, batch] = configurations[id];
   return {
     name, batch, reference: {time: ms[0], memory: peakGiB[0]},
@@ -93,7 +93,7 @@ const moe = [
 
 export function comparisons(profile: Profile, batch = 8): Comparison[] {
   if (profile === 'single') return benchmark(batch);
-  return {a800: paired, dense, moe}[profile];
+  return {sm80: paired, dense, moe}[profile];
 }
 
 export function difference(row: Comparison, metric: Metric) {

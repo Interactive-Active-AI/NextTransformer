@@ -5,8 +5,8 @@ import {batches, comparisons, difference} from '../app/lib/flash-residuals.ts';
 import denseMhc from '../../flash_residuals/benchmarks/measurements/dense_mhc_sm80.json' with {type: 'json'};
 import checks from '../../flash_residuals/benchmarks/measurements/training_sm80.json' with {type: 'json'};
 
-test('the film and A800 chart compare matched optimizer steps', () => {
-  const rows = comparisons('a800');
+test('the film and SM80 chart compare matched optimizer steps', () => {
+  const rows = comparisons('sm80');
   assert.equal(rows.length, 9);
   assert.equal(new Set(rows.map(row => row.name)).size, 9);
   for (const row of rows) {
@@ -18,7 +18,7 @@ test('the film and A800 chart compare matched optimizer steps', () => {
   assert.equal(difference(mhc, 'memory').toFixed(2), '1.37');
 });
 
-test('the A800 summary agrees with every published loss trace', () => {
+test('the SM80 summary agrees with every published loss trace', () => {
   assert.equal(checks.steps, 50);
   assert.equal(checks.rows.length, 23);
   assert.equal(new Set(checks.rows.map(r => [r.id, r.seed].join('/'))).size, 23);
