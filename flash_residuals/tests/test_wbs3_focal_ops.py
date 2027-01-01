@@ -180,6 +180,44 @@ def test_single_pass_mhc_modes_and_cross_layer_grad_flow(mode: str, pre_norm: bo
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("mode", ["fuse_update_read", "fuse_all"])
+@pytest.mark.parametrize("iterations", [20, 21])
+def test_single_pass_mhc_deterministic_projection_grads(mode, iterations):
+    # An uneven row count exercises several projection panels and a partial
+    # tail in both the paired initialization and the next predictor.
+    torch.manual_seed(1701)
+    d = 256
+    sp = SinglePassMHC(d, 3, streams=4, iterations=iterations, pre_norm=True, mode=mode).cuda()
+    with torch.no_grad():
+        for predictor in sp.predictors:
+            predictor.projection.normal_(std=0.02)
+    s = torch.randn(1, 1027, 4, d, dtype=torch.bfloat16, device="cuda", requires_grad=True)
+    y = torch.randn(1, 1027, d, dtype=torch.bfloat16, device="cuda", requires_grad=True)
+    previous = torch.get_deterministic_debug_mode()
+    try:
+        torch.use_deterministic_algorithms(False)
+        u, state, current, nxt = sp.init_sublayer(s)
+        state, read, predicted = sp.step_sublayer(0, state, y, current, nxt)
+        outputs = (u, state, read, *predicted)
+        inputs = (s, y, *sp.parameters())
+        upstream = tuple(torch.randn_like(t) for t in outputs)
+
+        def gradients():
+            return torch.autograd.grad(outputs, inputs, upstream, retain_graph=True)
+
+        ordinary = gradients()
+        # The backward pass must honor a switch made after forward.
+        torch.use_deterministic_algorithms(True)
+        initial = gradients()
+        for actual, expected in zip(initial, ordinary):
+            assert _rel_err(actual, expected) < 2e-5
+        for _ in range(3):
+            torch.testing.assert_close(gradients(), initial, rtol=0, atol=0)
+    finally:
+        torch.set_deterministic_debug_mode(previous)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_single_pass_mhc_activation_checkpointing():
     torch.manual_seed(29)
     b, t, n, d = 2, 64, 4, 256

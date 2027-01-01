@@ -102,6 +102,26 @@ def _use_local_sk(n: int, iterations: int, m: int) -> bool:
     return n == 4 and 1 <= iterations <= 20 and m <= 131072
 
 
+def _projection_backward(kernel, x, g, projection, coeff, *stream_grads, bk=128, chunk=24):
+    """Each token group owns its FP32 panel when deterministic reductions are requested."""
+    m = g.shape[0]
+    k, c = projection.shape
+    bm = 64
+    chunk = chunk if m >= 4096 else 4
+    groups = triton.cdiv(m, bm * chunk)
+    partials = torch.are_deterministic_algorithms_enabled()
+    if partials:
+        dp = projection.new_empty((groups, k, c), dtype=torch.float32)
+    else:
+        dp = projection.new_zeros((k, c), dtype=torch.float32)
+    kernel[(triton.cdiv(k, bk), groups)](
+        x, g, projection, coeff, *stream_grads, dp, m,
+        K=k, C=c, BM=bm, BK=bk, BC=max(16, triton.next_power_of_2(c)), CHUNK_M=chunk,
+        PARTIALS=partials, num_warps=4, num_stages=3,
+    )
+    return dp.sum(0) if partials else dp
+
+
 class _FastMhcMapsOnly(torch.autograd.Function):
     @staticmethod
     def forward(ctx, streams, projection, bias, gates, iterations):
@@ -195,20 +215,28 @@ class _FastMhcMapsOnly(torch.autograd.Function):
             else:
                 _step_parameter_grads(s_c, g_scaled, parts, d_bias_f32, d_gates_f32, projection_grad)
         else:
-            d_bias_f32 = torch.zeros_like(bias_f)
-            d_gates_f32 = torch.zeros_like(gates_f)
             sk_scratch = _get_sk_scratch(raw.device, m * iterations * 2 * n * n) if has_res else res
             rows_l1 = 8 if n <= 4 else 4
             warps_l1 = 1 if n <= 4 else 4
-            _fast_mhc_gating_sk_bwd_l1[(triton.cdiv(m, rows_l1),)](
+            blocks = triton.cdiv(m, rows_l1)
+            partials = torch.are_deterministic_algorithms_enabled()
+            if partials:
+                d_bias_f32 = bias_f.new_empty((blocks, c))
+                d_gates_f32 = gates_f.new_empty((blocks, 3))
+            else:
+                d_bias_f32 = torch.zeros_like(bias_f)
+                d_gates_f32 = torch.zeros_like(gates_f)
+            _fast_mhc_gating_sk_bwd_l1[(blocks,)](
                 raw, rstd, bias_f, gates_f, pre, post, res,
                 dpre_c, dpost_c, dres_c,
                 g_scaled, coeff, d_bias_f32, d_gates_f32, sk_scratch,
                 m, iterations, 1.0 / k_tot, N=n, ROWS=rows_l1,
                 HAS_PRE=has_pre, HAS_POST=has_post, HAS_RES=has_res,
                 NEED_BIAS=True, NEED_GATES=True, NEED_COEFF=True,
-                num_warps=warps_l1,
+                PARTIALS=partials, num_warps=warps_l1,
             )
+            if partials:
+                d_bias_f32, d_gates_f32 = d_bias_f32.sum(0), d_gates_f32.sum(0)
             if projection_grad is not None:
                 _step_parameter_grads(s_c, g_scaled, None, None, None, projection_grad)
         return g_scaled, coeff, d_bias_f32, d_gates_f32
@@ -216,21 +244,13 @@ class _FastMhcMapsOnly(torch.autograd.Function):
     @staticmethod
     def backward(ctx, d_pre, d_post, d_res):
         s_c, projection, bias_f, gates_f, raw, rstd, pre, post, res = ctx.saved_tensors
-        b, t, n, d = s_c.shape
-        m = b * t
-        k_tot = n * d
-        c = projection.shape[1]
         g_scaled, coeff, d_bias_f32, d_gates_f32 = _FastMhcMapsOnly.gate_backward(
             s_c, bias_f, gates_f, raw, rstd, pre, post, res, ctx.iterations, d_pre, d_post, d_res,
         )
 
         d_streams = torch.zeros_like(s_c)
-        d_proj_f32 = torch.zeros((k_tot, c), device=s_c.device, dtype=torch.float32)
-        bc = max(16, triton.next_power_of_2(c))
-        bm, bk, chunk_m = 64, 128, (24 if m >= 4096 else 4)
-        _mhc_bwd_k3_dx_add_dproj_kernel[(triton.cdiv(k_tot, bk), triton.cdiv(m, bm * chunk_m))](
-            s_c.view(m, k_tot), g_scaled, projection, coeff, d_streams.view(m, k_tot), d_proj_f32, m,
-            K=k_tot, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3,
+        d_proj_f32 = _projection_backward(
+            _mhc_bwd_k3_dx_add_dproj_kernel, s_c, g_scaled, projection, coeff, d_streams,
         )
         return (
             d_streams,
@@ -921,6 +941,7 @@ if HAS_TRITON:
         X, G_SCALED, PROJ, COEFF, G_SNEXT, G_TOTAL, D_PROJ,
         M, K: tl.constexpr, C: tl.constexpr,
         BM: tl.constexpr, BK: tl.constexpr, BC: tl.constexpr, CHUNK_M: tl.constexpr,
+        PARTIALS: tl.constexpr = False,
     ):
         """Accumulate the projection gradient while adding its input VJP out of place."""
         cols = tl.program_id(0).to(tl.int64) * BK + tl.arange(0, BK)
@@ -948,7 +969,11 @@ if HAS_TRITON:
             total = dx - coeff[:, None] * x.to(tl.float32)
             tl.store(G_TOTAL + off, total.to(tl.bfloat16), mask=mask)
 
-        tl.atomic_add(D_PROJ + p_off, dp, mask=p_mask, sem="relaxed")
+        if PARTIALS:
+            panel = tl.program_id(1).to(tl.int64) * K * C
+            tl.store(D_PROJ + panel + p_off, dp, mask=p_mask)
+        else:
+            tl.atomic_add(D_PROJ + p_off, dp, mask=p_mask, sem="relaxed")
 
 
     @triton.jit
@@ -1848,11 +1873,6 @@ class FastSinglePassUpdateReadProj(torch.autograd.Function):
             s_c, y_c, po_c, res_c, pr_c, s_next,
             u_saved, rstd_u, p2_c, packed_w, b2_f, g2_f, raw_next2, rstd_s, pre2, post2, res2,
         ) = ctx.saved_tensors
-        b, t, n, d = s_c.shape
-        m = b * t
-        k_tot = n * d
-        c = p2_c.shape[1]
-
         g_s = g_snext.contiguous() if g_snext is not None else None
         g_u = g_unext.contiguous() if g_unext is not None else None
         kernel = _select_projected_update(s_c, y_c, res_c, po_c, pr_c, g_s, g_u, u_saved, p2_c, packed_w)
@@ -1871,12 +1891,8 @@ class FastSinglePassUpdateReadProj(torch.autograd.Function):
             return (*fused, dw, d_b2.to(ctx.b2_dtype), d_g2.to(ctx.g2_dtype), None, None)
 
         g_s_total = torch.empty_like(s_c)
-        d_p2 = torch.zeros((k_tot, c), device=s_c.device, dtype=torch.float32)
-        bc = max(16, triton.next_power_of_2(c))
-        bm, bk, chunk_m = 64, 128, (24 if m >= 4096 else 4)
-        _sp_mhc_proj_bwd_kernel[(triton.cdiv(k_tot, bk), triton.cdiv(m, bm * chunk_m))](
-            s_next, g_scaled, p2_c, coeff, g_s, g_s_total, d_p2, m,
-            K=k_tot, C=c, BM=bm, BK=bk, BC=bc, CHUNK_M=chunk_m, num_warps=4, num_stages=3,
+        d_p2 = _projection_backward(
+            _sp_mhc_proj_bwd_kernel, s_next, g_scaled, p2_c, coeff, g_s, g_s_total,
         )
 
         grads = _sp_mhc_update_read_backward(
@@ -2064,11 +2080,8 @@ class _FastMhcInit(torch.autograd.Function):
                 dg0, dg1 = dg.unbind(0)
                 dp0, dp1 = dp.unbind(0)
         else:
-            dp = torch.zeros_like(p, dtype=torch.float32)
-            bm, bk, chunk = 64, 64, (16 if m >= 4096 else 4)
-            _mhc_bwd_k3_dx_add_dproj_kernel[(triton.cdiv(k, bk), triton.cdiv(m, bm * chunk))](
-                s, grad, p, coeff, dx, dp, m,
-                K=k, C=p.shape[1], BM=bm, BK=bk, BC=64, CHUNK_M=chunk, num_warps=4, num_stages=3,
+            dp = _projection_backward(
+                _mhc_bwd_k3_dx_add_dproj_kernel, s, grad, p, coeff, dx, bk=64, chunk=16,
             )
             dp0, dp1 = dp.chunk(2, dim=1)
         return dx, dp0.to(ctx.dtypes[0]), db0, dg0, dp1.to(ctx.dtypes[1]), db1, dg1, None, None
