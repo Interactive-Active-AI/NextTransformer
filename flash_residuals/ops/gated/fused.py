@@ -18,6 +18,7 @@ import triton
 import triton.language as tl
 
 from flash_residuals.utils.precision import is_cuda_bf16
+from . import _ordered
 
 
 # Reuse compiled launchers for repeated shapes on Triton 3.3. Cache only
@@ -2614,6 +2615,12 @@ class FastGatedRead(torch.autograd.Function):
         read_only: bool,
         save_read_gate: bool,
     ):
+        ctx.ordered = _ordered.supports(streams)
+        if ctx.ordered:
+            return _ordered.read_forward(
+                ctx, streams, w_down, w_up, bias_read, None if read_only else w_write,
+                None if read_only else bias_write, norm_weight, eps, read_scale, write_scale, save_read_gate,
+            )
         s_c = streams if streams.is_contiguous() else streams.contiguous()
         b, t, n, d = s_c.shape
         m = b * t
@@ -2766,6 +2773,8 @@ class FastGatedRead(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, g_out, g_write_grad, skip_grad=None):
+        if ctx.ordered:
+            return _ordered.read_backward(ctx, g_out, g_write_grad, skip_grad)
         s_c, rstd, h_hat, z, g_save, wd_bf, wu_bf, br_t, ww_t, g_write, nw_t = ctx.saved_tensors
         b, t, n, d = s_c.shape
         m = b * t
@@ -3121,14 +3130,18 @@ class FastGatedWrite(torch.autograd.Function):
     def forward(ctx, streams: torch.Tensor, update: torch.Tensor, g_write: torch.Tensor):
         s_c = streams if streams.is_contiguous() else streams.contiguous()
         u_c = update if update.is_contiguous() else update.contiguous()
-        gw_c = g_write if g_write.is_contiguous() else g_write.contiguous()
+        ctx.ordered = _ordered.supports(s_c)
+        gw_c = g_write.contiguous()
+        if ctx.ordered:
+            gw_c = gw_c.bfloat16().resolve_neg()
+            s_c, u_c = s_c.resolve_neg(), u_c.resolve_neg()
         b, t, n, d = s_c.shape
         m = b * t
         out = torch.empty_like(s_c)
         rows, bd, warps = _write_tile(n, d)
         stats = None
         if (
-            n == 4 and rows == 1 and d % 64 == 0 and m % 128 == 0
+            not ctx.ordered and n == 4 and rows == 1 and d % 64 == 0 and m % 128 == 0
             and torch.version.cuda is not None and not out.is_inference()
         ):
             # Sum the rounded BF16 values so the following read can use
@@ -3170,6 +3183,9 @@ class FastGatedWrite(torch.autograd.Function):
                 del g_out._gated_write_grads
                 return g_out, du, dg
         g_c = g_out.contiguous().resolve_neg()
+        if ctx.ordered:
+            du, dg = _ordered.write_backward(g_c, u_c, gw_c)
+            return g_out, du, dg.to(ctx.gw_dtype)
         b, t, n, d = g_c.shape
         m = b * t
         d_upd = torch.empty_like(u_c)

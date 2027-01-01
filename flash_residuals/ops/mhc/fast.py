@@ -13,7 +13,7 @@ import torch
 import triton
 import triton.language as tl
 
-from flash_residuals.ops.common._primitives import _bf
+from flash_residuals.ops.common._primitives import _bf, _read_prenorm, _unpack_dense
 from flash_residuals.utils.precision import MAX_ROW, is_cuda_bf16
 
 _F32_EPS = torch.finfo(torch.float32).eps
@@ -1636,6 +1636,14 @@ class FastMhcMixWrite(torch.autograd.Function):
         post_c = post if post.is_contiguous() else post.contiguous()
         b, t, n, d = streams_c.shape
         m = b * t
+        from . import _mix4, _predict
+
+        ctx.bf16_path = _predict.supported(streams_c)
+        if ctx.bf16_path:
+            ctx.w_dtype = post_c.dtype
+            ctx.save_for_backward(output_c, post_c)
+            return _mix4.mix_write(streams_c.contiguous(), output_c, post_c, res_c)[0]
+
         y = torch.empty_like(streams_c, memory_format=torch.contiguous_format)
         if n == 4 and d >= 512:
             rows_w, bd_w, warps_w = 1, 512, 2
@@ -1674,7 +1682,7 @@ class FastMhcMixWrite(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, g):
-        output, weights = ctx.saved_tensors
+        output, weights, g = _unpack_dense(ctx, g)
         if not g.is_contiguous():
             g = g.contiguous()
         b, t, n, d = g.shape
@@ -1689,7 +1697,13 @@ class FastMhcMixWrite(torch.autograd.Function):
             )
         else:
             d_w = weights
-        if need_out or need_w:
+        if ctx.bf16_path and (need_out or need_w):
+            from .fused import _write4_bwd
+
+            _write4_bwd[(m,)](
+                g, output, weights, d_out if need_out else None, d_w if need_w else None, D=d, num_warps=1,
+            )
+        elif need_out or need_w:
             if n == 4 and d >= 512:
                 # Reduce all four post weights within the warp that owns this token.
                 rows_wb, bd_wb, warps_wb = 1, 256, 1
@@ -1854,11 +1868,81 @@ def _mhc_rmsnorm_bwd_from_norm_kernel(
     tl.store(GH_OUT + rows[:, None] * D + cols[None, :], gh.to(tl.bfloat16), mask=mask)
 
 
+def _read_bf16(ctx, streams, projection, bias, gates, iterations):
+    """Keep the BF16 operand boundaries while fusing the pre-read and RMS."""
+    from . import _predict
+
+    b, t, n, d = streams.shape
+    m = b * t
+    ctx.expanded = streams.stride(2) == 0
+    # Some callers make a contiguous copy of the initial broadcast. A paired
+    # write, even if all its values coincide at initialization, is always dense.
+    producer = streams.grad_fn
+    ctx.check_broadcast = not ctx.expanded and producer is not None and not isinstance(
+        producer, FastMhcMixWrite._backward_cls,
+    )
+    s = streams.contiguous().resolve_neg()
+    (pre, post, res), saved = _predict.predict(ctx, s, projection, bias, gates, iterations)
+    h = s.new_empty((b, t, d))
+    norm = torch.empty_like(h)
+    scale = s.new_empty(m, dtype=torch.float32)
+    _read_prenorm[(m,)](s, pre, h, norm, scale, _F32_EPS, n, d, 32 if d <= 128 else 128, False, num_warps=4)
+    ctx.save_for_backward(s, h, scale, *saved)
+    ctx.set_materialize_grads(False)
+    return norm, s.view_as(s), res, post
+
+
+def _read_bf16_backward(ctx, g_norm, gm, g_res, g_post):
+    from flash_residuals.ops.common._thin_mm import thin_mm
+    from . import _predict
+    from .fused import _mix4_backward
+
+    s, h, scale, *saved, g_norm, gm, g_res, g_post = _unpack_dense(ctx, g_norm, gm, g_res, g_post)
+    pre, _, res = saved[-3:]
+    b, t, n, d = s.shape
+    m = b * t
+    x = s.view(m, n, d)
+    gh = _predict._norm_grad(h, g_norm.contiguous(), scale).view(m, 1, d) if g_norm is not None else None
+    if gm is not None:
+        gm = gm.reshape(m, n, d)
+    if gh is not None and gm is not None and m % 4 == 0 and d % 512 == 0:
+        skip, dpre, dr = _mix4_backward(
+            gm.contiguous(), gh, x, res.bfloat16(), pre.bfloat16(), False, pre.dtype, res.dtype,
+        )
+    else:
+        # Public callers may differentiate just one output or pass a short tail.
+        dpre = dr = skip = None
+        if gm is not None:
+            skip = thin_mm(res.bfloat16().view(m, n, n).transpose(1, 2), gm)
+            dr = thin_mm(gm, x.transpose(1, 2)).view_as(res).float()
+        if gh is not None:
+            dh = thin_mm(pre.bfloat16().view(m, n, 1), gh)
+            skip = dh if skip is None else skip + dh
+            if not ctx.expanded:
+                dpre = thin_mm(gh, x.transpose(1, 2)).view_as(pre).float()
+    if gh is not None and (ctx.expanded or ctx.check_broadcast):
+        # Preserve the zero-stride GEMV order without a host synchronization.
+        shared = x[:, :1, :].expand_as(x)
+        broadcast_grad = thin_mm(gh, shared.transpose(1, 2)).view_as(pre).float()
+        dpre = broadcast_grad if ctx.expanded else torch.where((x == shared).all(), broadcast_grad, dpre)
+    if g_res is not None:
+        dr = g_res if dr is None else dr + g_res
+    if skip is not None:
+        skip = skip.view_as(s)
+    return _predict.predict_grad(ctx, s, saved, (dpre, g_post, dr), skip)
+
+
 class FastMhcReadPreNorm(torch.autograd.Function):
     """Fused mHC pre-read + RMSNorm(layer_input): eliminates sublayer input _rms_fwd!"""
 
     @staticmethod
     def forward(ctx, streams, projection, bias, gates, iterations, share_rows=False):
+        from . import _predict
+
+        ctx.bf16_path = _predict.supported(streams) and hasattr(torch.ops.aten, "_fused_rms_norm")
+        if ctx.bf16_path:
+            outputs = _read_bf16(ctx, streams, projection, bias, gates, iterations)
+            return (*outputs, None) if share_rows else outputs
         shared_x = _shared_input4(streams)
         if not shared_x:
             streams = streams.contiguous()
@@ -1925,6 +2009,9 @@ class FastMhcReadPreNorm(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, g_norm, g_mix_out, g_res, g_post, _g_step=None):
+        if ctx.bf16_path:
+            grads = _read_bf16_backward(ctx, g_norm, g_mix_out, g_res, g_post)
+            return (*grads, None, None)[:len(ctx.needs_input_grad)]
         streams, projection, bias, gates, rstd, raw, pre, post, res, norm_h, rstd_h, row_step = ctx.saved_tensors
         b, t, n, d = streams.shape
         m = b * t
@@ -2255,6 +2342,15 @@ class FastMhcMixWriteSum(torch.autograd.Function):
         post_c = post if post.is_contiguous() else post.contiguous()
         b, t, n, d = streams_c.shape
         m = b * t
+        from . import _mix4, _predict
+
+        ctx.bf16_path = _predict.supported(streams_c)
+        if ctx.bf16_path:
+            ctx.n = n
+            ctx.w_dtype = post_c.dtype
+            ctx.save_for_backward(output_c, post_c)
+            return _mix4.mix_write(streams_c, output_c, post_c, res_c, reduce=True)[1]
+
         y_sum = torch.empty((b, t, d), device=streams_c.device, dtype=streams_c.dtype)
         rows_w, bd_w, warps_w = (2, 512, 8) if d >= 512 else (4, (256 if d >= 256 else 128), 4)
         _launch_mhc(
@@ -2270,7 +2366,7 @@ class FastMhcMixWriteSum(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, g_sum):
-        output, post = ctx.saved_tensors
+        output, post, g_sum = _unpack_dense(ctx, g_sum)
         g_sum = g_sum if g_sum.is_contiguous() else g_sum.contiguous()
         b, t, d = g_sum.shape
         m = b * t
@@ -2279,7 +2375,14 @@ class FastMhcMixWriteSum(torch.autograd.Function):
         g_exp = g_sum.unsqueeze(2).expand(b, t, n, d) if need_s else None
         d_out = torch.empty_like(output) if need_out else output
         d_w = torch.empty((b, t, n), device=g_sum.device, dtype=torch.float32) if need_w else post
-        if need_out or need_w:
+        if ctx.bf16_path and (need_out or need_w):
+            from .fused import _write4_bwd
+
+            _write4_bwd[(m,)](
+                g_sum, output, post, d_out if need_out else None, d_w if need_w else None,
+                D=d, REDUCED=True, num_warps=1,
+            )
+        elif need_out or need_w:
             rows_wb, bd_wb = (2, 512) if d >= 512 else (4, (256 if d >= 256 else 128))
             _launch_mhc(
                 _mhc_mix_write_sum_bwd_kernel, (triton.cdiv(m, rows_wb), 1),

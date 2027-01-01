@@ -233,6 +233,35 @@ def _block_tree(s, L: tl.constexpr):
 
 
 @triton.jit
+def _read_prenorm(
+    STREAMS, PRE, H, NORMALIZED, RSTD, EPS,
+    N: tl.constexpr, D: tl.constexpr, L: tl.constexpr, IS_BCAST: tl.constexpr,
+):
+    """Mix the streams and normalize the rounded read, preserving h for backward."""
+    row = tl.program_id(0).to(tl.int64)
+    W: tl.constexpr = L * 4
+    stat = tl.zeros((1, L), tl.float32)
+    reads = ()
+    for j in tl.static_range((D + W - 1) // W):
+        cols = j * W + tl.arange(0, W)[None, :]
+        mixed = tl.zeros((1, W), tl.float32)
+        for s in tl.static_range(N):
+            gate = _bf(tl.load(PRE + row * N + s).to(tl.float32))
+            base = row * D if IS_BCAST else (row * N + s) * D
+            value = tl.load(STREAMS + base + cols, cols < D, 0.).to(tl.float32)
+            mixed += gate * value
+        h = _bf(mixed)
+        tl.store(H + row * D + cols, h, cols < D)
+        stat = _sq_lanes(h, stat, L)
+        reads += (h,)
+    inv = libdevice.rsqrt(tl.div_rn(_block_tree(stat, L), D * 1.) + EPS)
+    tl.store(RSTD + row + tl.arange(0, 1), inv)
+    for j in tl.static_range((D + W - 1) // W):
+        cols = j * W + tl.arange(0, W)[None, :]
+        tl.store(NORMALIZED + row * D + cols, reads[j] * inv[:, None], cols < D)
+
+
+@triton.jit
 def _rms_fwd(X, Y, RSTD, M, eps, N: tl.constexpr, L: tl.constexpr, ROUNDS: tl.constexpr, ROWS: tl.constexpr):
     rows = tl.program_id(0) * ROWS + tl.arange(0, ROWS)
     live = rows < M
@@ -316,6 +345,7 @@ __all__ = [
     "_native_ops",
     "_ptr_tensor",
     "_quad",
+    "_read_prenorm",
     "_rms_bwd",
     "_rms_fwd",
     "_shape",

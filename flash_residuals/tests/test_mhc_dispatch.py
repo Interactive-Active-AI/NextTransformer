@@ -171,3 +171,78 @@ def test_mhc_prenorm_deterministic_partial_reductions():
         torch.testing.assert_close(first, gradients(), rtol=2e-5, atol=2e-5)
     finally:
         torch.use_deterministic_algorithms(enabled, warn_only=warn_only)
+
+
+@cuda
+@pytest.mark.parametrize("width,rows,layout", [
+    (256, 19, "dense"), (768, 64, "dense"), (1536, 32, "expanded"),
+    (1536, 32, "materialized"), (1536, 36, "dense"),
+])
+@pytest.mark.parametrize("reduce", [False, True])
+def test_mhc_prenorm_ampere_bf16_boundaries(width, rows, layout, reduce):
+    """Exercise the predictor, pre-read RMS and deferred write on the same graph."""
+    if torch.cuda.get_device_capability()[0] != 8 or not hasattr(torch.ops.aten, "_fused_rms_norm"):
+        pytest.skip("requires the Ampere fused RMSNorm schedule")
+    torch.manual_seed(640)
+    layer = ManifoldHyperConnection(width, streams=4).cuda()
+    with torch.no_grad():
+        layer.projection.normal_(std=0.02)
+    kw = dict(device="cuda", dtype=torch.bfloat16)
+    x = torch.randn(1, rows, 4 if layout == "dense" else 1, width, **kw)
+    x = x.expand(-1, -1, 4, -1).requires_grad_()
+    y = torch.randn(1, rows, width, requires_grad=True, **kw)
+    dh = torch.randn_like(y)
+    dz = torch.randn_like(y if reduce else x)
+
+    def run(fused):
+        if fused:
+            # Some callers materialize the initial embedding before dispatch.
+            arg = x.contiguous() if layout == "materialized" else x
+            h, state, post = layer.read_pre_norm(arg, fused=True)
+            write = layer.mix_write_sum if reduce else layer.mix_write
+            z = write(state, y, post, fused=True)
+        else:
+            h, mixed, post = layer.read(x, fused=False)
+            h = torch.nn.functional.rms_norm(h, (width,))
+            z = layer.write(mixed, y, post, fused=False)
+            if reduce:
+                z = z.sum(2)
+        return h, z, *torch.autograd.grad((h, z), (x, y, *layer.parameters()), (dh, dz))
+
+    actual, expected = run(True), run(False)
+    torch.testing.assert_close(actual[:2], expected[:2], rtol=0, atol=0)
+    torch.testing.assert_close(actual[2:], expected[2:], rtol=0, atol=0)
+
+
+@cuda
+@pytest.mark.parametrize("reduce", [False, True])
+def test_mhc_bf16_logical_values_and_saved_views(reduce):
+    if torch.cuda.get_device_capability()[0] != 8 or not hasattr(torch.ops.aten, "_fused_rms_norm"):
+        pytest.skip("requires the Ampere fused RMSNorm schedule")
+    torch.manual_seed(641)
+    layer = ManifoldHyperConnection(512, streams=4).cuda()
+    with torch.no_grad():
+        layer.projection.normal_(std=0.02)
+    x = torch.randn(1, 12, 4, 512, device="cuda", dtype=torch.bfloat16)
+    y = torch.randn_like(x[:, :, 0])
+    dh, dz = torch.randn_like(y), torch.randn_like(y if reduce else x)
+
+    def view(t):
+        return torch._neg_view(-t)
+
+    def unpack(t):
+        if t.ndim > 1:
+            t = t.mT.contiguous().mT
+        return view(t)
+
+    def run(transform):
+        a, b = transform(x).requires_grad_(), transform(y).requires_grad_()
+        h, state, post = layer.read_pre_norm(a, fused=True)
+        write = layer.mix_write_sum if reduce else layer.mix_write
+        z = write(state, b, post, fused=True)
+        return h, z, *torch.autograd.grad((h, z), (a, b, *layer.parameters()), (transform(dh), transform(dz)))
+
+    expected = run(torch.clone)
+    with torch.autograd.graph.saved_tensors_hooks(torch.detach, unpack):
+        actual = run(view)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)

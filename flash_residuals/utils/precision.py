@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import torch
 import torch.nn.functional as F
 
@@ -13,6 +15,14 @@ try:
     HAS_TRITON = True
 except Exception:
     HAS_TRITON = False
+
+
+def should_use_blas(*, require_determinism: bool = False) -> bool:
+    """Can CUDA matmuls use cuBLAS under the active PyTorch determinism policy?"""
+    strict = torch.are_deterministic_algorithms_enabled() and not torch.is_deterministic_algorithms_warn_only_enabled()
+    if not (strict or require_determinism):
+        return True
+    return os.environ.get("CUBLAS_WORKSPACE_CONFIG") in (":4096:8", ":16:8")
 
 
 def is_triton_available() -> bool:

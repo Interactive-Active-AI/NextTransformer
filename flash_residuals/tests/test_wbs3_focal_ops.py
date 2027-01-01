@@ -182,11 +182,11 @@ def test_single_pass_mhc_modes_and_cross_layer_grad_flow(mode: str, pre_norm: bo
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("mode", ["fuse_update_read", "fuse_all"])
 @pytest.mark.parametrize("iterations", [20, 21])
-def test_single_pass_mhc_deterministic_projection_grads(mode, iterations):
+@pytest.mark.parametrize("d", [192, 256])
+def test_single_pass_mhc_deterministic_projection_grads(mode, iterations, d):
     # An uneven row count exercises several projection panels and a partial
     # tail in both the paired initialization and the next predictor.
     torch.manual_seed(1701)
-    d = 256
     sp = SinglePassMHC(d, 3, streams=4, iterations=iterations, pre_norm=True, mode=mode).cuda()
     with torch.no_grad():
         for predictor in sp.predictors:

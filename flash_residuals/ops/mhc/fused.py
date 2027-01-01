@@ -1395,7 +1395,7 @@ def _write4_contiguous(RES, OUT, W, Y, D: tl.constexpr, BD: tl.constexpr):
 
 
 @triton.jit
-def _write4_bwd(G, OUT, W, DOUT, DW, D: tl.constexpr):
+def _write4_bwd(G, OUT, W, DOUT, DW, D: tl.constexpr, REDUCED: tl.constexpr = False):
     """One warp per token, with ATen's four FP32 accumulators per lane."""
     # Finish at the start of the output for a subsequent forward traversal.
     row = tl.num_programs(0) - 1 - tl.program_id(0).to(tl.int64)
@@ -1418,7 +1418,9 @@ def _write4_bwd(G, OUT, W, DOUT, DW, D: tl.constexpr):
         # rounded products are negative zero.
         grad = tl.zeros((128,), tl.float32)
         for i in tl.static_range(4):
-            g = tl.load(G + (row * 4 + i) * D + cols, live, 0.).to(tl.float32)
+            # The final stream sum broadcasts one gradient across all four rows.
+            offset = off if REDUCED else (row * 4 + i) * D + cols
+            g = tl.load(G + offset, live, 0.).to(tl.float32)
             if DW is not None:
                 next_sums += (sums[i] + _bf(g * out),)
             if DOUT is not None:

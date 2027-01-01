@@ -6,6 +6,11 @@ weights `W_l = (H_pre_l, H_post_l, H_res_l)` predicted from the previous state `
 next input read `u_{l+1} = H_pre_{l+1} @ S_{l+1}`, and next-next weight projection
 `W_{l+2} = maps_{l+2}(S_{l+1})` to fuse without data-dependency stalls on Sinkhorn.
 
+For four streams on SM8x with widths divisible by 128 up to 2048, keep
+the BF16 mix, write and read boundaries in one transition. The optional
+read RMS and predictor projection use separate launches. The projected
+mode also folds the state skip into the predictor RMS derivative.
+
 Modes supported for A800 ablation:
 - `mode="ref"`: step-by-step PyTorch reference baseline.
 - `mode="fuse_update_read"`: fuses residual update + input read (+ optional pre-RMSNorm) in one pass.
@@ -26,6 +31,7 @@ from .naive import mhc_maps_ref
 _F32_EPS = float(torch.finfo(torch.float32).eps)
 
 if HAS_TRITON:
+    from . import _single_pass_bf16 as _rounded
     from .fast import (
         _fast_mhc_gating_sk_bwd_l1,
         _fast_mhc_gating_sk_fwd,
@@ -125,6 +131,12 @@ def _projection_backward(kernel, x, g, projection, coeff, *stream_grads, bk=128,
 class _FastMhcMapsOnly(torch.autograd.Function):
     @staticmethod
     def forward(ctx, streams, projection, bias, gates, iterations):
+        ctx.rounded = _rounded.supported(streams)
+        if ctx.rounded:
+            s, p, b, g = _rounded.dense(streams, projection, bias, gates)
+            out, params = _rounded.predict(ctx, s, p, b, g, iterations)
+            ctx.save_for_backward(s, *params)
+            return out
         s_c = streams if streams.is_contiguous() else streams.contiguous()
         b, t, n, d = s_c.shape
         m = b * t
@@ -243,6 +255,9 @@ class _FastMhcMapsOnly(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, d_pre, d_post, d_res):
+        if ctx.rounded:
+            (s, *params), grads = _rounded.unpack(ctx, d_pre, d_post, d_res)
+            return (*_rounded.predict_grad(ctx, s, params, grads), None)
         s_c, projection, bias_f, gates_f, raw, rstd, pre, post, res = ctx.saved_tensors
         g_scaled, coeff, d_bias_f32, d_gates_f32 = _FastMhcMapsOnly.gate_backward(
             s_c, bias_f, gates_f, raw, rstd, pre, post, res, ctx.iterations, d_pre, d_post, d_res,
@@ -1516,6 +1531,10 @@ class FastSinglePassUpdateRead(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, streams, y, post, res, pre_next, pre_norm: bool):
+        ctx.rounded = _rounded.supported(streams)
+        if ctx.rounded:
+            values = _rounded.dense(streams, y, post, res, pre_next)
+            return _rounded.step(ctx, *values, pre_norm)
         s_c = streams if streams.is_contiguous() else streams.contiguous()
         y_c = y if y.is_contiguous() else y.contiguous()
         po_c = post if post.is_contiguous() else post.contiguous()
@@ -1551,6 +1570,8 @@ class FastSinglePassUpdateRead(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, g_snext, g_unext):
+        if ctx.rounded:
+            return _rounded.step_grad(ctx, g_snext, g_unext)
         s_c, y_c, po_c, res_c, pr_c, u_saved, rstd_u = ctx.saved_tensors
         g_s = g_snext.contiguous() if g_snext is not None else torch.zeros_like(s_c)
         grads = _sp_mhc_update_read_backward(
@@ -1795,6 +1816,11 @@ class FastSinglePassUpdateReadProj(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, streams, y, post, res, pre_next, proj_next2, bias_next2, gates_next2, iterations: int, pre_norm: bool):
+        ctx.rounded = _rounded.supported(streams)
+        if ctx.rounded:
+            predictor = (*_rounded.dense(proj_next2, bias_next2, gates_next2), iterations)
+            values = _rounded.dense(streams, y, post, res, pre_next)
+            return _rounded.step(ctx, *values, pre_norm, predictor)
         s_c = streams if streams.is_contiguous() else streams.contiguous()
         y_c = y if y.is_contiguous() else y.contiguous()
         po_c = post if post.is_contiguous() else post.contiguous()
@@ -1869,6 +1895,8 @@ class FastSinglePassUpdateReadProj(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, g_snext, g_unext, d_pre2, d_post2, d_res2):
+        if ctx.rounded:
+            return _rounded.step_grad(ctx, g_snext, g_unext, d_pre2, d_post2, d_res2)
         (
             s_c, y_c, po_c, res_c, pr_c, s_next,
             u_saved, rstd_u, p2_c, packed_w, b2_f, g2_f, raw_next2, rstd_s, pre2, post2, res2,
@@ -1997,6 +2025,10 @@ class _FastMhcInit(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, s, p0, b0, g0, p1, b1, g1, iterations, pre_norm):
+        ctx.rounded = _rounded.supported(s)
+        if ctx.rounded:
+            values = _rounded.dense(s, p0, b0, g0, p1, b1, g1)
+            return _rounded.init(ctx, *values, iterations, pre_norm)
         b, t, n, d = s.shape
         m, k, c = b * t, n * d, p0.shape[1]
         # Stage the paired projection in FP32 for stable pipelined loads.
@@ -2027,6 +2059,8 @@ class _FastMhcInit(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, du, ds, dpre0, dpost0, dres0, dpre1, dpost1, dres1):
+        if ctx.rounded:
+            return _rounded.init_grad(ctx, du, ds, dpre0, dpost0, dres0, dpre1, dpost1, dres1)
         (s, p, rstd, rstd_h, b0, g0, raw0, pre0, post0, res0,
          b1, g1, raw1, pre1, post1, res1) = ctx.saved_tensors
         b, t, n, d = s.shape
@@ -2263,6 +2297,11 @@ class _SinglePassFinal(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, streams, output, post, res):
+        ctx.rounded = _rounded.supported(streams)
+        if ctx.rounded:
+            s, y, p, r = _rounded.dense(streams, output, post.bfloat16(), res.bfloat16())
+            ctx.save_for_backward(s, y, p, r)
+            return _rounded.mix_write(s, y, p, r, reduce=True)[1]
         s, y, p, r = (x.contiguous() for x in (streams, output, post, res))
         b, t, n, d = s.shape
         out = torch.empty_like(y)
@@ -2275,6 +2314,9 @@ class _SinglePassFinal(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad):
+        if ctx.rounded:
+            inputs, (grad,) = _rounded.unpack(ctx, grad)
+            return _rounded.update_grad(*inputs, grad.contiguous(), reduce=True)
         s, y, p, r = ctx.saved_tensors
         b, t, n, d = s.shape
         need_s, need_y, need_p, need_r = ctx.needs_input_grad

@@ -379,3 +379,67 @@ def test_ihc_read_4d_repeated_launch_determinism():
         torch.testing.assert_close(poi, po0, atol=0, rtol=0)
     assert _rel_err(h0, h_ref) < 2e-2
     assert _rel_err(po0, po_ref) < 5e-3
+
+
+@NEED_CUDA_TRITON
+def test_ihc_fast_broadcast_projection_keeps_bf16_products():
+    """Summing broadcast weights in BF16 first would erase the small residual."""
+    n, d = 4, 256
+    x = torch.full((2, 5, d), 1.5, device="cuda", dtype=torch.bfloat16)
+    x[..., 1] = -1.5
+    proj = torch.zeros((n * d, 2 * n), device="cuda")
+    proj[:2, n] = 1.0
+    proj[d, n] = 1.0 / 256
+    scales = torch.tensor([1.0, 16.0], device="cuda")
+    bias = torch.zeros(2 * n, device="cuda")
+    _, ref = ihc_read_pre_norm(x, proj, scales, bias, streams_n=n, fused=False)
+    _, got = ihc_read_pre_norm(x, proj, scales, bias, streams_n=n, fused=True)
+    assert torch.all(ref[..., 0] > 1.02)
+    torch.testing.assert_close(got, ref, atol=1e-6, rtol=0)
+
+
+@NEED_CUDA_TRITON
+@pytest.mark.parametrize("final", [False, True])
+def test_ihc_fast_write_grad_rounds_before_summing(final):
+    """Both update and post gradients reduce products already rounded to BF16."""
+    n, d = 4, 256
+    streams = torch.zeros((2, 5, n, d), device="cuda", dtype=torch.bfloat16)
+    update = torch.zeros((2, 5, d), device="cuda", dtype=torch.bfloat16)
+    update[..., 0], update[..., 1] = 1.0, -1.0078125
+    update.requires_grad_()
+    post = torch.tensor([1.0, -1.0078125, 0.0, 0.0], device="cuda").expand(2, 5, n).requires_grad_()
+    proj = torch.zeros((n * d, 2 * n), device="cuda")
+    scales = torch.ones(2, device="cuda")
+    bias = torch.zeros(2 * n, device="cuda")
+
+    def grads(fused):
+        if final:
+            y = ihc_write_sum(streams, update, post, fused=fused)
+        else:
+            y, _, _ = ihc_write_and_read_pre_norm(streams, update, post, proj, scales, bias, fused=fused)
+        return torch.autograd.grad(y, (update, post), torch.full_like(y, 1.5))
+
+    ref = grads(False)
+    got = grads(True)
+    for actual, expected in zip(got, ref):
+        torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+
+
+@NEED_CUDA_TRITON
+def test_ihc_fast_shared_broadcast_gradient():
+    """Add read and skip adjoints per stream before reducing into the broadcast input."""
+    n, d = 4, 256
+    m = IdentityHyperConnection(d, streams=n).cuda()
+    with torch.no_grad():
+        m.projection.zero_()
+        m.bias[:n].copy_(m.bias.new_tensor([0.0, -1.0, 1.0, 2.0]))
+    x = torch.ones((2, 5, d), device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    grad = torch.full_like(x, 1.5)
+    grad[..., 1::2].neg_()
+    streams = x.unsqueeze(-2).expand(-1, -1, n, -1)
+    nh, post = m.read_pre_norm(streams, fused=False)
+    ref = m.write_sum(streams, nh * 0.75, post, fused=False)
+    got = apply_ihc_prenormed([m], x, [lambda h: h * 0.75], fused=True)
+    dx_ref, = torch.autograd.grad(ref, x, grad)
+    dx_got, = torch.autograd.grad(got, x, grad)
+    torch.testing.assert_close(dx_got, dx_ref, atol=0, rtol=0)
