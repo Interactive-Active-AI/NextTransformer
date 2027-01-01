@@ -79,21 +79,17 @@ Now go wider. At a width of 3,072,
 both optimized versions fit, including
 SimpleHC, just six milliseconds behind Dense.
 
-00:01:40.120 --> 00:01:44.590
-In eight-GPU tests, all eight comparisons
-showed faster training steps.
+00:01:40.180 --> 00:01:44.740
+We timed nine training setups on a single GPU.
 
-00:01:44.620 --> 00:01:49.880
-Across three Dense models and five mixtures
-of experts, every one used less memory.
+00:01:45.000 --> 00:01:49.650
+All nine ran faster and used less memory.
 
-00:01:50.200 --> 00:01:54.900
-We also tracked loss over 200
-steps, in dense and expert models.
+00:01:50.130 --> 00:01:54.780
+We also checked 23 setups over 50 steps.
 
-00:01:55.100 --> 00:01:59.600
-The curves look close. Zoom in,
-and you can see where they differ.
+00:01:55.040 --> 00:01:59.710
+In 22, the loss matched exactly at every step.
 
 00:02:00.100 --> 00:02:04.700
 Start with our PyTorch reference.

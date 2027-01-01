@@ -1,3 +1,4 @@
+import a800 from '../../../flash_residuals/benchmarks/measurements/training_sm80.json' with {type: 'json'};
 import sweep from '../../../flash_residuals/benchmarks/measurements/batch_sm90.json' with {type: 'json'};
 import training from '../../../flash_residuals/benchmarks/measurements/wbs5_level3_e2e_timing_sm80.json' with {type: 'json'};
 
@@ -13,12 +14,33 @@ export type Comparison = {
 
 export const batches = sweep.rows.map(row => row.batch_size);
 export const sources = {
+  a800: 'training_sm80.json',
   single: 'batch_sm90.json',
   dense: 'wbs5_level3_e2e_timing_sm80.json',
   moe: 'wbs5_level3_e2e_timing_sm80.json',
 };
 export type Profile = keyof typeof sources;
-export const profiles = {single: 'Single GPU', dense: 'Dense · 8 GPUs', moe: 'MoE · 8 GPUs'};
+export const profiles = {a800: '1 × A800', single: '1 × SM90', dense: 'Dense · 8 GPUs', moe: 'MoE · 8 GPUs'};
+
+const configurations: Record<string, [string, number]> = {
+  mhc: ['mHC', 2],
+  ihc: ['iHC', 2],
+  dense_gated: ['Dense Gated · AdamW', 2],
+  moe_gated: ['MoE Gated · AdamW', 4],
+  dense_gated_native: ['Dense Gated · Muon + AdamW', 2],
+  single_pass_4_adam: ['Single-Pass · read · AdamW', 2],
+  single_pass_4_native: ['Single-Pass · read · Muon + AdamW', 2],
+  single_pass_5_adam: ['Single-Pass · all · AdamW', 2],
+  single_pass_5_native: ['Single-Pass · all · Muon + AdamW', 2],
+};
+
+const paired: Comparison[] = a800.timings.map(({id, ms, peakGiB}) => {
+  const [name, batch] = configurations[id];
+  return {
+    name, batch, reference: {time: ms[0], memory: peakGiB[0]},
+    variants: [{label: 'Fast', value: {time: ms[1], memory: peakGiB[1]}}],
+  };
+});
 
 function reading(row: {ms: number | null; mem_gib: number | null; oom: boolean}): Reading | null {
   if (row.oom || row.ms === null || row.mem_gib === null) return null;
@@ -70,7 +92,8 @@ const moe = [
 ];
 
 export function comparisons(profile: Profile, batch = 8): Comparison[] {
-  return profile === 'single' ? benchmark(batch) : profile === 'dense' ? dense : moe;
+  if (profile === 'single') return benchmark(batch);
+  return {a800: paired, dense, moe}[profile];
 }
 
 export function difference(row: Comparison, metric: Metric) {

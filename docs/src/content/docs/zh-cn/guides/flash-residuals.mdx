@@ -105,7 +105,7 @@ print(tuple(y.shape))
 - **用哪个实现。** `fused=False` 强制使用 PyTorch 参考实现。省略 `fused` 时自动选择。训练时显式传入 `fused=True`，若输入不满足融合条件就会报错，方便确认测试确实跑到了融合内核。
 - **如何舍入。** mHC 默认使用 `exact=True`，融合算子按参考实现的舍入顺序计算。设为 `exact=False` 后，符合条件的输入会使用 Fast BF16 实现。舍入顺序可能变化，需要在你的训练任务上验证。
 
-Exact 的约定只覆盖相应算子。模型里其他梯度求和或专家路由等操作仍可能影响训练轨迹。例如，[公开的 Dense 回放结果](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope)显示，HC、mHC 和 AttnRes 的 logits 逐位相同，但完整模型的部分梯度仍有差异。
+Exact 的约定只覆盖相应算子。模型里其他梯度求和或专家路由等操作仍可能影响训练轨迹。可以用真实检查点回放同一批数据，逐项核对中间状态、logits 和梯度。在 [Dense mHC 的一次回放](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#dense-mhc-in-nexttransformer)中，Fast 和原生实现的这三项都完全一致。
 
 ### 在 GPU 上对照融合内核与 PyTorch
 
@@ -184,11 +184,32 @@ python -m flash_residuals.benchmarks.verify_parity --methods mhc --steps 50 --sh
 
 想在训练器中试验新架构，请参考[插件指南](../plugins/)。[实验插件](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/examples/plugins) 展示了如何将独立模块接入 Dense 和 MoE。这些示例只随仓库提供。
 
-## 八卡端到端计时
+## 单张 A800 上的训练对照
 
-在 2026 年 12 月的[八卡实测](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#results)中，3 组 Dense 与 5 组 MoE 采用快速实现后，每步耗时和每卡峰值显存都比各自的参考实现低。加速比从 MoE iHC 的 **1.06×** 到 Dense mHC 的 **2.26×**。这些短测早于近期的数值修正，在当前版本上使用前请复测。
+**23 组对照全部通过，其中 22 组每一步的 loss 和全局梯度范数都完全一致。** 我们在一张 A800 上开启确定性计算。Fast 和原生实现用相同的初始权重和输入，各自更新参数，连续跑 50 步。mHC 和 iHC 各测了 6 个随机种子，另有 7 组插件用真实训练数据，结果都逐步吻合。可以在[交互图](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#training)里切换方法和种子，查看任意一步的 loss。
 
-Dense 的序列长度为 2,048，MoE 的宽度为 768。B 表示每张卡一个微批次中的序列数。每行都在同一模型、同一微批量下比较，箭头从参考实现指向表中列出的研究用加速配置。加速比等于参考实现耗时除以优化实现耗时。
+我们还用 NextTransformer 的 [Dense 训练器](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#dense-mhc-in-nexttransformer)单独跑了 20 步 mHC。原生和 Fast 每一步的 loss 都相同，最后一步为 **7.543466**，验证集 BPB 都是 **2.561956**。从第 10 步恢复训练，后 10 步也能复现。
+
+另测的 9 组配置中，Fast 每步耗时和峰值显存都更低。每行从原生实现指向 Fast，计时包含前向、反向和优化器更新。显存节省量用未舍入的数值计算。独立基准、Dense 和 MoE 每步分别处理 2 × 1,024、2 × 2,048 和 4 × 4,096 个 token。不同配置之间的耗时不能直接比较。
+
+| 配置 | 优化器 | 每步耗时 (ms) | 加速比 | 峰值显存 (GiB) | 节省 (GiB) |
+|---|---|---:|---:|---:|---:|
+| mHC | AdamW | 358.8 → 136.3 | **2.63×** | 16.54 → 15.17 | 1.37 |
+| iHC | AdamW | 147.5 → 122.6 | **1.20×** | 16.19 → 15.09 | 1.10 |
+| Dense Gated | AdamW | 460.5 → 280.0 | **1.64×** | 38.12 → 27.11 | 11.02 |
+| MoE Gated | AdamW | 1596.3 → 1470.8 | **1.09×** | 68.88 → 60.93 | 7.96 |
+| Dense Gated | Muon + AdamW | 609.8 → 430.6 | **1.42×** | 35.70 → 24.68 | 11.02 |
+| Dense Single-Pass mHC · `fuse_update_read` | AdamW | 451.4 → 263.2 | **1.71×** | 25.49 → 22.76 | 2.73 |
+| Dense Single-Pass mHC · `fuse_update_read` | Muon + AdamW | 576.1 → 390.7 | **1.47×** | 23.04 → 20.31 | 2.73 |
+| Dense Single-Pass mHC · `fuse_all` | AdamW | 461.8 → 258.5 | **1.79×** | 25.49 → 22.76 | 2.73 |
+| Dense Single-Pass mHC · `fuse_all` | Muon + AdamW | 583.7 → 383.9 | **1.52×** | 23.04 → 20.31 | 2.73 |
+
+[查看测试设置与误差上限](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope) · [下载逐步 loss 和计时数据](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/training_sm80.json)
+
+<details>
+<summary>2026 年 12 月的八卡对照，含 Exact 和 Fast</summary>
+
+这组独立实验每步处理 262,144 个 token。B 是每张卡的微批量，每行对照的模型和微批量相同。
 
 | 训练方法 | 加速比 | 每步 ms | 每卡峰值 GiB | B | `--speedups` |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -219,7 +240,9 @@ Dense 的序列长度为 2,048，MoE 的宽度为 768。B 表示每张卡一个�
 
 **MoRE 的两种微批量要分开看。** 上表两次都用微批量 4。另一次把微批量调到 8 后，参考实现显存不足，优化实现每步 1,071.57 ms，每卡峰值 65.904 GiB。与微批量为 4 的参考实现相比是 1.382×，其中也包含增大微批量的影响。
 
-[查看计时原始记录](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/wbs5_level3_e2e_timing_sm80.json) · [查看数值验证报告](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope)
+[查看计时原始记录](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/wbs5_level3_e2e_timing_sm80.json)
+
+</details>
 
 ## 如何判断单卡显存够不够
 

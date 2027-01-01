@@ -7,7 +7,7 @@ import './flash-residuals.css';
 
 const library = REPO_FILE + 'flash_residuals/';
 const guide = docs('guides/flash-residuals/');
-const example = comparisons('single', 8).find(row => row.name === 'mHC')!;
+const example = comparisons('a800').find(row => row.name === 'mHC')!;
 
 function Film() {
   const player = useRef<HTMLVideoElement>(null);
@@ -25,9 +25,9 @@ function Film() {
     <div className="fr-screen">
       <video ref={player} controls={started} playsInline preload="none" tabIndex={started ? 0 : -1}
         aria-label="How Flash Residuals works" poster={asset('flash-residuals/poster.webp')}
-        src={asset('flash-residuals/film.mp4')} onError={() => setFailed(true)}>
-        <track kind="subtitles" label="English" srcLang="en" src={asset('flash-residuals/en.vtt')}/>
-        <track kind="subtitles" label="中文" srcLang="zh" src={asset('flash-residuals/zh.vtt')}/>
+        src={asset('flash-residuals/film.mp4?v=3eaaf88e27')} onError={() => setFailed(true)}>
+        <track kind="subtitles" label="English" srcLang="en" src={asset('flash-residuals/en.vtt?v=693d7a3383')}/>
+        <track kind="subtitles" label="中文" srcLang="zh" src={asset('flash-residuals/zh.vtt?v=c4bbc0d016')}/>
       </video>
       {!started && <button className="fr-play" onClick={start} aria-label="Play the Flash Residuals film">
         <span><Play size={16} fill="currentColor"/> Play film</span>
@@ -150,7 +150,7 @@ function Walkthrough() {
 }
 
 function Measurements() {
-  const [profile, setProfile] = useState<Profile>('single');
+  const [profile, setProfile] = useState<Profile>('a800');
   const [batch, setBatch] = useState(8);
   const [method, setMethod] = useState('mHC');
   const [metric, setMetric] = useState<Metric>('time');
@@ -182,8 +182,10 @@ function Measurements() {
               if (!comparisons(id, batch).some(option => option.name === method)) setMethod('mHC');
             }}>{profiles[id]}</button>)}
         </div>
-        <label>Method<select value={method} onChange={e => setMethod(e.target.value)}>
-          {options.map(option => <option key={option.name}>{option.name}</option>)}
+        <label>{profile === 'a800' ? 'Configuration' : 'Method'}<select value={method} onChange={e => setMethod(e.target.value)}>
+          {options.map(option => <option key={option.name} value={option.name}>
+            {option.name.replace('Single-Pass · ', 'SP · ').replace(' · Muon + AdamW', ' · Muon')}
+          </option>)}
         </select></label>
         {single && <label>Batch<select value={batch} onChange={e => setBatch(Number(e.target.value))}>
           {batches.map(size => <option key={size}>{size}</option>)}
@@ -209,13 +211,18 @@ function Measurements() {
         </div>
       </div>
       <div className="fr-notes">
-        <p>{single ? 'One 80 GB SM90 GPU. The standalone model has 23 layers, width 1,536 and a 2,048-token context. Mean of six steps after three warmups. Peak memory includes warmup.' :
+        <p>{profile === 'a800' ?
+          'One 80 GB A800. Standalone mHC and iHC use AdamW and 1,024 tokens per sequence. Dense uses 2,048 and MoE uses 4,096. SP means Dense Single-Pass mHC with fuse_update_read (read) or fuse_all (all). Muon runs use Muon + AdamW.' :
+          single ? 'One 80 GB SM90 GPU. The standalone model has 23 layers, width 1,536 and a 2,048-token context. Mean of six steps after three warmups. Peak memory includes warmup.' :
           'Eight 80 GB SM80 GPUs. ' + (profile === 'dense' ? 'Dense training with a 2,048-token context and a short test schedule.' :
           'MoE training at width 768 with a 4,096-token context.') + ' Each update covers 262,144 tokens. Two alternating rounds of 10 warmups and 30 timed steps per implementation.'}</p>
         <a href={library + 'benchmarks/measurements/' + sources[profile]}>Raw data <ArrowUpRight size={15}/></a>
       </div>
     </div>
-    <p className="fr-context">These December 2026 measurements predate the latest numerical fixes. Single-GPU and distributed runs use different setups. Neither measures model quality.</p>
+    <p className="fr-context">{profile === 'a800' ? <>
+      <strong>All 23 training checks passed.</strong> In 22 pairs, Fast and the reference matched on loss and global gradient norm at every step. Each model updated its own weights for 50 steps.{' '}
+      <a href={FLASH_POST_URL + '#training'}>Compare the curves</a> · <a href={library + 'benchmarks/reports/sm80.md#3-numerical-scope'}>Test settings</a>
+    </> : 'This December 2026 study uses a separate training setup. Compare runs within the same profile and batch size.'}</p>
     <aside className="fr-scale-note">
       <div>
         <h3>How far can you scale the model?</h3>
@@ -264,7 +271,7 @@ export default function FlashResiduals() {
       <div>
         <p className="eyebrow">PYTORCH &nbsp; / &nbsp; TRITON &nbsp; / &nbsp; CUDA</p>
         <h1>Flash <em>Residuals</em></h1>
-        <p>Try 20 ways to pass information between layers, or borrow a single PyTorch operator. We tested five designs in NextTransformer. All eight Dense and MoE comparisons showed faster training steps and lower peak memory.</p>
+        <p>Try 20 residual designs or build your own with 37 groups of operators and tools. On one A800, Fast cut step time and peak memory in all nine training configurations we timed.</p>
         <div className="fr-actions">
           <a href={guide}><BookOpen size={17}/> <span className="fr-long">Get started</span><span className="fr-short">Docs</span></a>
           <a href={FLASH_POST_URL}><span className="fr-long">Read the article</span><span className="fr-short">Article</span> <ArrowUpRight size={15}/></a>
@@ -280,7 +287,7 @@ export default function FlashResiduals() {
       target?.focus({preventScroll: true});
       target?.scrollIntoView({block: 'start'});
     }}>
-      <span>mHC example <small>1 GPU · SM90 · B8</small></span>
+      <span>mHC example <small>1 A800 · B2</small></span>
       <span><b>{fixed(difference(example, 'time')!)}×</b> vs. PyTorch</span>
       <span><b>{fixed(difference(example, 'memory')!)} GiB</b> lower peak memory</span>
       <span>Explore data <ArrowDown size={16}/></span>

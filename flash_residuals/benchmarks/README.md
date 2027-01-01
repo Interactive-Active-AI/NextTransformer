@@ -34,10 +34,11 @@ the residual stack without the optimizer.
 - The [current `sm_90` batch sweep](measurements/batch_sm90.json) covers batches 1, 2, 4, 6 and 8.
 - The [`sm_90` report](reports/sm90.md) preserves the contributor's original timings,
   training comparisons and [submitted leaderboard](reports/sm90.json).
-- The [`sm_80` report](reports/sm80.md) covers the revised kernels in a
-  [single-GPU benchmark](measurements/single_phase2_sm80.json) and
-  [eight-GPU trainer runs](measurements/wbs5_level3_e2e_timing_sm80.json).
-  The reproduction commands below target the standalone model.
+- The [`sm_80` report](reports/sm80.md) covers 23 independent training comparisons
+  and nine paired timings on one A800. [Download the loss traces and timings](measurements/training_sm80.json)
+  or [inspect each step](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#training).
+  The December 2026 [standalone benchmark](measurements/single_phase2_sm80.json) and
+  [eight-GPU trainer runs](measurements/wbs5_level3_e2e_timing_sm80.json) use separate setups.
 
 Keep hardware profiles separate. Use each method's own PyTorch timing for speedup.
 Only compute overhead when the matching Dense baseline is available. Record the GPU
@@ -87,9 +88,11 @@ value or if the largest relative difference exceeds 0.001 for loss or 0.01 for g
 The parity command requests deterministic PyTorch operations to reduce reference noise.
 The mHC pre-normalization backward pass then uses fixed-order reductions for
 the gate, bias and projection gradients. SimpleHC still uses some atomic reductions.
-The [observed results](../README.md#numerical-agreement) include an independent mHC loss
-deviation above tolerance on `sm_80`. This short check does not establish
-long-run convergence or downstream quality.
+In the [A800 checks](reports/sm80.md#3-numerical-scope), all 23 comparisons passed.
+Both recorded metrics matched at every step for 22 pairs, including all six seeds
+for each of mHC and iHC. The [standalone commands](../README.md#rechecking-bf16-training)
+cover 16 pairs. Seven more use the training plugins on real data. These short checks
+do not establish long-run convergence or downstream quality.
 
 To isolate numerical differences at the same weights, run the diagnostic below.
 Only the reference optimizer updates its parameters. Each step first copies the current

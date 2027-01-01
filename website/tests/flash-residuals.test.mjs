@@ -2,7 +2,48 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {batches, comparisons, difference} from '../app/lib/flash-residuals.ts';
 
-test('the film example compares paired mHC training steps on one GPU', () => {
+import denseMhc from '../../flash_residuals/benchmarks/measurements/dense_mhc_sm80.json' with {type: 'json'};
+import checks from '../../flash_residuals/benchmarks/measurements/training_sm80.json' with {type: 'json'};
+
+test('the film and A800 chart compare matched optimizer steps', () => {
+  const rows = comparisons('a800');
+  assert.equal(rows.length, 9);
+  assert.equal(new Set(rows.map(row => row.name)).size, 9);
+  for (const row of rows) {
+    assert.ok(difference(row, 'time') > 1 && difference(row, 'memory') > 0);
+    assert.equal(row.batch, row.name.startsWith('MoE') ? 4 : 2);
+  }
+  const mhc = rows.find(r => r.name === 'mHC');
+  assert.equal(difference(mhc, 'time').toFixed(2), '2.63');
+  assert.equal(difference(mhc, 'memory').toFixed(2), '1.37');
+});
+
+test('the A800 summary agrees with every published loss trace', () => {
+  assert.equal(checks.steps, 50);
+  assert.equal(checks.rows.length, 23);
+  assert.equal(new Set(checks.rows.map(r => [r.id, r.seed].join('/'))).size, 23);
+  for (const {refLoss, fastLoss, peakLossError, peakGradNormError} of checks.rows) {
+    assert.equal(refLoss.length, 50);
+    assert.equal(fastLoss.length, 50);
+    const errors = refLoss.map((v, i) => Math.abs(fastLoss[i] - v) / (Math.abs(v) + 1e-8));
+    assert.equal(Math.max(...errors), peakLossError);
+    assert.ok(peakLossError <= checks.lossTolerance && peakGradNormError <= checks.gradientNormTolerance);
+  }
+  assert.deepEqual(checks.rows.filter(r => r.peakLossError || r.peakGradNormError).map(r => r.id), ['simplehc']);
+});
+
+test('Dense mHC resumes from step ten with the same losses and gradient norms', () => {
+  const {reference, fast, resumedFast} = denseMhc;
+  assert.equal(reference.steps.length, 20);
+  assert.deepEqual(fast, reference);
+  for (const key of ['steps', 'loss', 'gradNorm']) assert.deepEqual(resumedFast[key], fast[key].slice(10));
+  assert.equal(resumedFast.finalValidationBPB, reference.finalValidationBPB);
+  for (const run of [denseMhc.replay.fastVsReference, denseMhc.replay.repeat]) {
+    for (const key of ['hidden', 'logits', 'gradients']) assert.equal(run[key].mismatched_elements, 0);
+  }
+});
+
+test('the SM90 sweep compares paired mHC training steps at batch eight', () => {
   const row = comparisons('single', 8).find(r => r.name === 'mHC');
   assert.deepEqual(row.reference, {time: 677.87, memory: 62.84});
   assert.deepEqual(row.variants[0].value, {time: 250.22, memory: 49.72});

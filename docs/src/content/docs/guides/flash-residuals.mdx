@@ -105,7 +105,7 @@ Two choices matter when using the mHC module.
 - **Where to run.** `fused=False` uses the PyTorch reference. Leave `fused` unset for automatic selection. During training, use `fused=True` to require fusion and surface unsupported inputs as errors.
 - **How to round.** `exact=True` is the default for mHC. Its fused operators target the reference's rounding order. `exact=False` selects the Fast BF16 implementation when eligible. Fast can change rounding. Measure the effect on your training run.
 
-Exact applies to the operations it covers. Other parts of a model, such as gradient reductions and expert routing, can still change a training trajectory. For example, the [published Dense replay](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope) matched logits bit for bit for HC, mHC and AttnRes, while some full-model gradients differed.
+Exact applies to the operations it covers. Other parts of a model, such as gradient reductions and expert routing, can still change a training trajectory. To check the full model, replay the same batch from a real checkpoint. In the [Dense mHC replay](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#dense-mhc-in-nexttransformer), Fast matched the reference on hidden states, logits and gradients.
 
 ### Compare a fused GPU call with PyTorch
 
@@ -184,11 +184,32 @@ The [checker](https://github.com/Interactive-Active-AI/NextTransformer/blob/main
 
 To try a new architecture in the trainer, follow the [plugin guide](../plugins/). The [experimental plugins](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/examples/plugins) show how to connect a standalone module to Dense and MoE. They ship in the checkout only.
 
-## Eight-GPU training step timings
+## Training on one A800
 
-In the [December 2026 training measurements](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#results), all three Dense and five MoE Fast configurations took less time per step and used less peak memory per GPU than their own references. Speedups ranged from **1.06×** for MoE iHC to **2.26×** for Dense mHC. These short runs predate recent numerical fixes. Remeasure on your version before planning a run.
+**All 23 comparisons passed. In 22, loss and global gradient norm matched at every step.** With deterministic algorithms enabled, Fast and the reference ran 50 independent updates from the same weights on identical batches. The exact matches include six seeds each for mHC and iHC and all seven plugin comparisons on real data. Use the [interactive curves](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#training) to inspect any step by method and seed.
 
-Each row holds the model and microbatch fixed. Dense uses a 2,048-token context and MoE uses width 768. B is the number of sequences per GPU in one microbatch. Arrows go from the reference to the research configuration shown in that row. Speedup is the reference time divided by the optimized time.
+In a separate 20-step run with the [Dense trainer](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#dense-mhc-in-nexttransformer), mHC matched the reference loss throughout. Both runs ended at **7.543466** training loss and **2.561956** validation bits per byte. Resuming from step 10 reproduced the final ten steps.
+
+In nine timed configurations, Fast reduced both step time and peak memory. Arrows go from reference to Fast. Times include forward, backward and the optimizer update. Memory savings use unrounded values. The standalone, Dense and MoE setups process 2 × 1,024, 2 × 2,048 and 4 × 4,096 tokens per step respectively. Compare within each row.
+
+| Configuration | Optimizer | ms / step | Speedup | Peak GiB | GiB saved |
+|---|---|---:|---:|---:|---:|
+| mHC | AdamW | 358.8 → 136.3 | **2.63×** | 16.54 → 15.17 | 1.37 |
+| iHC | AdamW | 147.5 → 122.6 | **1.20×** | 16.19 → 15.09 | 1.10 |
+| Dense Gated | AdamW | 460.5 → 280.0 | **1.64×** | 38.12 → 27.11 | 11.02 |
+| MoE Gated | AdamW | 1596.3 → 1470.8 | **1.09×** | 68.88 → 60.93 | 7.96 |
+| Dense Gated | Muon + AdamW | 609.8 → 430.6 | **1.42×** | 35.70 → 24.68 | 11.02 |
+| Dense Single-Pass mHC · `fuse_update_read` | AdamW | 451.4 → 263.2 | **1.71×** | 25.49 → 22.76 | 2.73 |
+| Dense Single-Pass mHC · `fuse_update_read` | Muon + AdamW | 576.1 → 390.7 | **1.47×** | 23.04 → 20.31 | 2.73 |
+| Dense Single-Pass mHC · `fuse_all` | AdamW | 461.8 → 258.5 | **1.79×** | 25.49 → 22.76 | 2.73 |
+| Dense Single-Pass mHC · `fuse_all` | Muon + AdamW | 583.7 → 383.9 | **1.52×** | 23.04 → 20.31 | 2.73 |
+
+[Protocols and error limits](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope) · [Loss traces and timings](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/training_sm80.json)
+
+<details>
+<summary>December 2026 eight-GPU comparisons with Exact and Fast</summary>
+
+This separate study used 262,144 tokens per update. B is the per-GPU microbatch. Each row holds the model and microbatch fixed.
 
 | Method | Speedup | ms / step | Peak GiB / GPU | B | `--speedups` |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -219,7 +240,9 @@ These measurements use the same references with only `exact` enabled on the opti
 
 **MoRE at two microbatch sizes.** The paired MoRE row uses four sequences per GPU in both runs. At eight, the reference ran out of memory. The optimized run took 1,071.57 ms per update and peaked at 65.904 GiB per GPU. Its 1.382× speedup against the reference at four also reflects the larger microbatch.
 
-[Raw timing data](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/wbs5_level3_e2e_timing_sm80.json) · [Numerical checks](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope)
+[Raw timing data](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/wbs5_level3_e2e_timing_sm80.json)
+
+</details>
 
 ## Check whether a model fits on one GPU
 

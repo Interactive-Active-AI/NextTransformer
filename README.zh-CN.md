@@ -325,19 +325,9 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 | iHC · SM90 · #148 | [OOM → 253.77 ms · 57.71 GiB](flash_residuals/benchmarks/measurements/ihc_depth_sm90.json) | [OOM → 351.46 ms · 73.66 GiB](flash_residuals/benchmarks/measurements/ihc_hidden_sm90.json) |
 | SimpleHC · SM80 | [703.76 → 539.48 ms · 50.89 GiB](flash_residuals/benchmarks/measurements/depth.json) | [941.61 → 785.76 ms · 67.18 GiB](flash_residuals/benchmarks/measurements/hidden.json) |
 
-<details>
-<summary>查看 Dense 和 MoE 的八卡训练结果</summary>
+**换成 Fast，训练曲线还一样吗？** 在一张 A800 上，我们让 Fast 和原生实现从相同权重出发，用相同数据各自训练 50 步。[23 组对照](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#training)全部通过，其中 **22 组每一步的 loss 和全局梯度范数都完全一致**。mHC 和 iHC 各测了 6 个随机种子，结果都逐步吻合。
 
-[这组短程训练](flash_residuals/benchmarks/reports/sm80.md)使用 8 张 SM80 GPU，每步处理 262,144 个 token。每个加速比都与相同微批量下该方法的参考实现比较。除 mHC（`exact`）外，其余各列都启用了研究用加速项。
-
-| 训练配置 | mHC（`exact`） | mHC（快速） | SimpleHC | HC | iHC | MoRE |
-|---|---:|---:|---:|---:|---:|---:|
-| Dense 2K | 1.58× | 2.26× | 1.63× | 1.47× | — | — |
-| MoE d768 | 1.09× | 1.18× | 1.07× | 1.12× | 1.06× | 1.09× |
-
-表中 MoRE 的微批量为 4。把微批量调到 8 后，参考实现显存不足，优化实现仍能运行，速度达到微批量为 4 时参考实现的 1.38 倍。
-
-</details>
+另有 [9 组计时](flash_residuals/benchmarks/reports/sm80.md)，Fast 每步都更快，峰值显存也更低。mHC 每步从 358.8 ms 降到 136.3 ms（**2.63×**），Dense Gated 搭配 AdamW 节省 **11.02 GiB** 峰值显存。
 
 ## 基于 NextTransformer 的项目
 

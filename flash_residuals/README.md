@@ -4,6 +4,8 @@ Flash Residuals provides PyTorch reference implementations and fused Triton
 and CUDA kernels for residual connections. The [standalone benchmark](benchmarks/README.md)
 compares them on the same Transformer backbone. All reference paths run on CPU.
 
+[Single A800 timings](#training-on-one-a800-sm_80) · [50-step comparisons](#numerical-agreement) · [Operator coverage](#operator-coverage)
+
 ## Hardware and training speed
 
 ### Single-GPU training on `sm_90`
@@ -168,35 +170,24 @@ The [benchmark guide](benchmarks/README.md) explains how to refresh the
 
 </details>
 
-### Eight-GPU training measurements on `sm_80`
+### Training on one A800 (`sm_80`)
 
-![Eight-GPU sm_80 speedups and peak allocated memory](assets/phase2_e2e_speedups_sm80.png)
+Fast ran faster and used less peak memory in [all nine timed configurations](benchmarks/reports/sm80.md).
+Each row below compares the same optimizer, model and microbatch. The examples use fused AdamW.
+Both time and memory cover a full training step, including the optimizer update.
 
-The [trainer report](benchmarks/reports/sm80.md) compares 262,144 tokens per update
-in Dense 2K and MoE d768 (FSDP2). Dense mHC achieved **1.582×** with `exact` and
-**2.261×** with `exact,mhc_fast`. See the report for separate
-[checkpoint and resume comparisons](benchmarks/reports/sm80.md#3-numerical-scope).
+| Method | Tokens / step | ms / step | Speedup | Peak GiB |
+|---|---:|---:|---:|---:|
+| mHC | 2 × 1,024 | 358.8 → 136.3 | **2.63×** | 16.54 → 15.17 |
+| iHC | 2 × 1,024 | 147.5 → 122.6 | **1.20×** | 16.19 → 15.09 |
+| Dense Gated | 2 × 2,048 | 460.5 → 280.0 | **1.64×** | 38.12 → 27.11 |
+| MoE Gated | 4 × 4,096 | 1,596.3 → 1,470.8 | **1.09×** | 68.88 → 60.93 |
+| Dense Single-Pass mHC (`fuse_all`) | 2 × 2,048 | 461.8 → 258.5 | **1.79×** | 25.49 → 22.76 |
 
-The last column compares [200-step research runs](benchmarks/measurements/wbs5_level3_fast_shortrun_sm80.json).
-It gives the absolute gaps between mean logged losses in the last 50 steps, in the
-order **fast vs A / fast vs B / A vs B**, where A and B are independent reference runs.
-Dense SimpleHC used 1,048,576 tokens per update in this comparison. Dense mHC used
-262,144. The MoE runs were still in learning-rate warmup at step 200.
-
-| Track | Method | Research selection | Speedup | Peak per GPU (ref → fast) | Mean loss gaps |
-|---|---|---|---:|---:|---|
-| Dense 2K | SimpleHC | `exact,simplehc_fast` | **1.630×** | 35.48 → 29.365 GiB | 0.006394 / 0.000109 / 0.006285 |
-| Dense 2K | mHC | `exact,mhc_fast` | **2.261×** | 41.28 → 31.71 GiB | 0.009602 / 0.006495 / 0.003107 |
-| Dense 2K | HC | `exact,hc_fast` | **1.470×** | 44.47 → 32.94 GiB | — |
-| MoE d768 | HC | `hc_fast` | **1.118×** | 66.17 → 63.37 GiB | 0.000145 / 0.000250 / 0.000105 |
-| MoE d768 | mHC | `mhc_fast` | **1.182×** | 72.00 → 65.81 GiB | 0.000024 / 0.000243 / 0.000220 |
-| MoE d768 | SimpleHC | `simplehc` | **1.068×** | 68.67 → 66.73 GiB | 0.000041 / 0.000109 / 0.000068 |
-| MoE d768 | iHC | `ihc` | **1.061×** | 71.48 → 68.25 GiB | 0.000237 / 0.000018 / 0.000255 |
-| MoE d768 | MoRE | `more` (microbatch 4) | **1.092×** | 44.87 → 41.77 GiB | 0.000419 / 0.000344 / 0.000074 |
-
-At microbatch 8, MoRE exhausted memory on the reference path. The fast path used
-65.90 GiB and took 1,071.57 ms per update. Comparing with 1,480.80 ms at microbatch 4
-on the reference path gives **1.382×** across different microbatch sizes.
+The [full measurements](benchmarks/measurements/training_sm80.json) include the second
+Single-Pass fusion mode, Muon + AdamW runs and all 23 [numerical comparisons](#numerical-agreement).
+The [eight-GPU measurements](benchmarks/reports/sm80.md#4-other-hardware-and-archived-experiments)
+use a separate distributed training setup.
 
 ## Operator coverage
 
@@ -390,22 +381,35 @@ mHC and SimpleHC have four streams. SimpleHC groups four consecutive sublayers w
 
 ## Numerical agreement
 
+### Independent BF16 training on one A800
+
+[All 23 pairs](benchmarks/reports/sm80.md#3-numerical-scope) stayed within 0.1% relative error in loss
+and 1% in global gradient norm throughout 50 independent updates. **In 22 pairs both metrics
+matched at every step.** These include six seeds each for mHC and iHC, three Block AttnRes
+and MSAR comparisons, and seven Dense and MoE plugin runs with real data.
+Use the [interactive curves](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#training)
+to compare the two runs at any step.
+
+In a [separate 20-step Dense mHC run](benchmarks/reports/sm80.md#dense-mhc-in-nexttransformer)
+on real data, both implementations ended at 7.543466 training loss and 2.561956 validation
+bits per byte. Resuming Fast from step 10 reproduced the last ten updates.
+
 ### Rechecking BF16 training
 
 Four-stream mHC and Single-Pass mHC on `sm_8x` preserve the BF16 rounding
 of normalized inputs and state updates for widths from 128 through 2048 in
 multiples of 128. The pre-normalized mHC read uses the fused ATen RMSNorm
 when available. The iHC and Gated Residual kernels also preserve rounding
-at the projection and residual boundaries. Earlier timing and numerical
-tables below describe the revisions measured at the time.
+at the projection and residual boundaries.
 
-To vary model initialization while keeping the same eight input batches,
-run the independent optimizer check from the repository root.
+Run the 16 standalone pairs from the repository root. Changing the model seed
+keeps the same eight input batches.
 
 ```bash
-for seed in 42 43 44; do
+for seed in 42 43 44 45 46 47; do
     python -m flash_residuals.benchmarks.verify_parity --methods mhc,ihc --seed "$seed" --steps 50 || exit 1
 done
+python -m flash_residuals.benchmarks.verify_parity --methods attnres,msar,msar_recompute,simplehc --steps 50
 ```
 
 The default model seed is 42 and the data seed is 2026. The check enables
@@ -429,42 +433,7 @@ outputs and gradients against the training plugin for 1, 3, 4, 7 and 23 layers.
 
 On the original `sm_90` setup, the [contributor](benchmarks/reports/sm90.md#short-training-comparison)
 reported relative loss differences **at step 50** of 1.22e-6 for mHC and 4.14e-5
-for SimpleHC. The table below uses **maxima across 50 steps** on `sm_80` with
-the [earlier kernels](https://github.com/Interactive-Active-AI/NextTransformer/commit/3e0b3b5f331144e804d05daf115d91b6e8abd21e).
-
-The [50-step check](benchmarks/README.md#check-the-implementations) compares the
-fused BF16 paths against PyTorch on synthetic next-token prediction (D=1536, L=23, B=2,
-T=1024). It flags any step with relative loss error above 0.1% or global gradient
-norm error above 1%. The table shows the largest relative errors observed on `sm_80`.
-
-| Method | Weight updates | Loss | Gradient norm | Result |
-|---|---|---:|---:|---|
-| SimpleHC | Independent | 0.0727% | 0.0422% | Pass |
-| mHC | Independent | 0.453% | 0.141% | **Loss exceeds tolerance** |
-| SimpleHC | Shared weights | 0.0125% | 0.0212% | Pass |
-| mHC | Shared weights | 0.00439% | 0.00604% | Pass |
-
-**Before the FP32 change**, the two mHC optimizers followed different
-trajectories. With deterministic reductions enabled, the independent mHC check reproduced
-the same loss deviation across repeated runs. At the timing revision with atomic reductions,
-separate trials fell on both sides of the loss threshold. Use the default
-`mhc.read(..., exact=True)` and `mhc.write(..., exact=True)` for exact behavior.
-
-With [FP32 projection outputs](benchmarks/measurements/wbs1_mhc_parity_ablation_sm80.json),
-the mHC diagnostic gave the following maxima. At that revision seed 43 exceeded the loss
-threshold. Reference runs also varied, so these measurements alone cannot attribute
-all divergence to a kernel. BF16 fast paths remain research options.
-
-| mHC update | Seed | Loss | Gradient norm |
-|---|---:|---:|---:|
-| Independent | 42 | 0.0301% | 0.1195% |
-| Independent | 43 | **0.3285%** | 0.2414% |
-| Independent | 44 | 0.0246% | 0.1268% |
-| Shared weights | 42 | 0.00635% | 0.00447% |
-
-The shared-weight diagnostic compares both implementations at each reference
-optimizer step. It isolates local numerical differences. Only the independent runs
-test how differences accumulate during training. Neither check measures downstream quality.
+for SimpleHC. These endpoint values describe that hardware profile only.
 
 ## Installation
 

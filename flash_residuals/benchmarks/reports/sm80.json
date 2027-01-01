@@ -1,4 +1,15 @@
 {
+  "training_2027_01_01": {
+    "measurements": "../measurements/training_sm80.json",
+    "dense_mhc": "../measurements/dense_mhc_sm80.json",
+    "accelerator": "1 × A800-SXM4-80GB",
+    "paired_timings": 9,
+    "steps_per_comparison": 50,
+    "passed": 23,
+    "total": 23,
+    "identical_loss_and_grad_norm_at_every_step": 22
+  },
+  "archive_scope": "standalone_b8_l23 and both real_8xa800_* fields cover the December 2026 studies.",
   "hardware": "80 GiB GPU (sm_80)",
   "arch": "sm_80",
   "software": {

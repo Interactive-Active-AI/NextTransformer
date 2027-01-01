@@ -303,11 +303,11 @@
   .fr-steps { gap: 3px; }
   .fr-steps button, .fr-page .fr-profiles button { padding-inline: 10px; }
   .fr-panel { padding-inline: 13px; }
-  .fr-profiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fr-profiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fr-page .fr-profiles button { text-wrap: balance; font-size: 13px; line-height: 1.3; padding: 5px; height: 100%; min-height: 46px; border-radius: 10px; }
   .fr-toolbar { gap: 10px; }
-  .fr-toolbar label { display: grid; gap: 3px; flex-grow: 1; }
-  .fr-toolbar select { width: 100%; }
+  .fr-toolbar label { display: grid; gap: 3px; flex-grow: 1; min-width: 0; }
+  .fr-toolbar select { width: 100%; min-width: 0; }
   .fr-example pre { font-size: 13px; }
 }
 @media (max-width: 380px) {

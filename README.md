@@ -351,19 +351,9 @@ Measured in December 2026 on one 80 GB SM90 GPU with 23 layers, width 1,536 and 
 | iHC · SM90 · #148 | [OOM → 253.77 ms · 57.71 GiB](flash_residuals/benchmarks/measurements/ihc_depth_sm90.json) | [OOM → 351.46 ms · 73.66 GiB](flash_residuals/benchmarks/measurements/ihc_hidden_sm90.json) |
 | SimpleHC · SM80 | [703.76 → 539.48 ms · 50.89 GiB](flash_residuals/benchmarks/measurements/depth.json) | [941.61 → 785.76 ms · 67.18 GiB](flash_residuals/benchmarks/measurements/hidden.json) |
 
-<details>
-<summary>Eight-GPU training results for Dense and MoE</summary>
+**Does Fast change the training curve?** On one A800, Fast and the reference started from identical weights, saw the same batches and trained independently for 50 steps. [All 23 comparisons](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#training) passed. **In 22, loss and global gradient norm matched at every step**, including all six seeds each for mHC and iHC.
 
-The [short SM80 training runs](flash_residuals/benchmarks/reports/sm80.md) used eight GPUs and 262,144 tokens per step. Each speedup compares a method with its own reference at the same microbatch size. The `exact` column shows mHC with exact operators. All other columns use research speedups.
-
-| Trainer | mHC (`exact`) | mHC (fast) | SimpleHC | HC | iHC | MoRE |
-|---|---:|---:|---:|---:|---:|---:|
-| Dense 2K | 1.58× | 2.26× | 1.63× | 1.47× | — | — |
-| MoE d768 | 1.09× | 1.18× | 1.07× | 1.12× | 1.06× | 1.09× |
-
-The MoRE pair used a microbatch of four. At eight, only the optimized version fit in memory. It ran 1.38× as fast as the reference at four.
-
-</details>
+Fast also took less time and used less peak memory in [all nine timed configurations](flash_residuals/benchmarks/reports/sm80.md). For mHC, step time fell from 358.8 to 136.3 ms (**2.63×**). Dense Gated with AdamW saved **11.02 GiB** at peak.
 
 ## Built on NextTransformer
 
