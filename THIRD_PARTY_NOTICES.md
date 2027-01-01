@@ -37,10 +37,16 @@ SOFTWARE.
 
 ## Method references
 
-Method implementations are written from the papers and the pinned reference repositories listed in the
-[source notes](https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/); no CUDA or
-Triton kernel source is copied. Linear-attention training on GPUs calls the separately installed
+The [source notes](https://interactive-active-ai.github.io/NextTransformer/docs/methods/sources/) list
+the papers and reference implementations used for each method. Linear-attention training on GPUs calls the separately installed
 [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) package (MIT License).
+
+### LoomFormer
+
+The `loomformer_v2` plugin adapts the [LoomFormer PyTorch training engine and Triton kernels](https://github.com/Caiyun-AI/LoomFormer/tree/4123355b26eae03c666695702383bf9aebe6839d/pytorch/training)
+for the NextTransformer backbone. Changes include per-slot memory normalization, scaled writes and the
+shared attention backend. The adapted code is distributed under the
+[Apache License 2.0](nexttransformer/methods/loomformer_v2/LICENSE).
 
 ## Website
 

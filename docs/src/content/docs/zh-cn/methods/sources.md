@@ -24,7 +24,7 @@ description: 对照原论文及锁定的参考代码，说明各方法在统一�
 | [Hyperloop Transformers](https://github.com/azeitoun/hyperloop-transformer/tree/0fc076739de5f4be2ef062eef1a3fe9a325eb063) | `0fc076739de5f4be2ef062eef1a3fe9a325eb063`；Apache-2.0；`litgpt_model.py`（PreMapping / PostMapping / DiagonalGateResMapping、逐轮位置嵌入、残差流均值合并） |
 | [Parcae](https://github.com/sandyresearch/parcae/tree/4b86c2a34f6e8ca40d2f5e0bd3fc7925bf3db062) | `4b86c2a34f6e8ca40d2f5e0bd3fc7925bf3db062`，用于核对对角注入、初始化与逐序列采样器 |
 
-除下文注明来源的 MSAR 内核依赖外，数学参考实现独立编写。CUDA 线性注意力训练调用 MIT 许可的 `fla-core==0.5.2`，版本及哈希锁定在 `requirements/linear.txt`。
+除下文注明来源的 MSAR 和 LoomFormer 改编代码外，数学参考实现独立编写。CUDA 线性注意力训练调用 MIT 许可的 `fla-core==0.5.2`，版本及哈希锁定在 `requirements/linear.txt`。
 
 ## 统一骨干
 
@@ -102,6 +102,7 @@ DSA、QSA 和 Seer 均从随机初始化开始，在总计 46,875 次更新中�
 | `clean_clb` | [Clean-CLB](https://github.com/yanghu819/butterflyres)：零 x0、纯有理闭环 SO(8) 蝴蝶残差工作记忆 | 每个 token 维护严格马尔可夫的 8 条并行残差流（`G = 24` 组 × `Dh = 64` 通道），去除跨层 `x0` 跳连、逐通道写入矩阵 `W_c`、槽键表 `K` 及状态更新与几何特征中的全部超越函数（`sin/cos/exp/log/tanh`）。每个子层由后验闭环控制器 `f(X_l, Y_l)`（`rank_h = 64`、`silu_rmsnorm` 及有界逆 Cayley 几何不变量 `phi(X_l, Y_l) in [-1, 1]`）驱动三拍 12 角有理 Cayley SO(8) 旋转、零曲率非对称有理阻尼 `gamma(u) in (0.32, 1.12)`（`eps_gamma = 0.12`、`eps_neg = 0.68`）、标量写入先验 `w_0` 与 3 路 Q/K/V 注意力读出（同时支持 1 路黑盒模式）；反向传播采用分组缩放 FP16 精确解析可逆反演（`anchor_every = 2`），提供单 warp Triton 核与纯 PyTorch 回退实现。校准后 FFN 宽度为 5,888（算力偏差 `+0.836%`）。所有 `residual_maps.*` 参数归入无权重衰减的辅助 AdamW 参数组。插件 `nexttransformer/methods/clean_clb`。 |
 | `clean_clb_s4` | [Clean-CLB S=4](https://github.com/yanghu819/butterflyres) | 23 层完整注意力模型为每个 token 维护 4 条残差流。秩为 56 的控制器读取归一化的子层输入和子层输出，控制 Cayley 旋转和门控写入。注意力层分别读取 Q、K、V 时，控制器使用 Q 分支的输入。前馈层宽度为 6,016。 |
 | `temporal_clb` | Clean-CLB（[ButterflyRes](https://github.com/yanghu819/butterflyres)）+ [Canon 层 A–D](https://arxiv.org/abs/2512.17351)：零 x0 纯有理八流 SO(8) 闭环蝴蝶残差与子层内部 4 抽头因果深度卷积 | 将 `clean_clb` 的严格马尔可夫 8 流闭环 Cayley SO(8) 旋转、非对称零曲率有理阻尼（`eps_gamma = 0.12`、`eps_neg = 0.68`）、3 角色 Q/K/V 注意力读出及精确解析可逆 FP16 反演（`anchor_every = 2`），与四个位置（`A` 注意力读出、`B` 值嵌入和 RoPE 之前的 Q/K/V 投影、`C` MLP 读出、`D` MLP 隐藏激活之前）的零初始化 4 抽头严格因果深度卷积结合。Canon 层完全位于子层内部，保持外层可逆 SO(8) 状态转移完整不变且第 0 步与 `clean_clb` 逐位一致；CUDA 上使用行主序融合 Triton Canon 核，CPU 与算力审计图走精确 `F.conv1d` 参考路径。校准后 FFN 宽度为 5,760（算力偏差 `-0.116%`）。`residual_maps.*` 与 Canon 卷积权重归入无权重衰减的 AdamW 参数组。插件 `nexttransformer/methods/temporal_clb`。 |
+| `loomformer_v2` | [Loom Attention](https://arxiv.org/abs/2611.30634) · [Caiyun-AI/LoomFormer](https://github.com/Caiyun-AI/LoomFormer/tree/4123355b26eae03c666695702383bf9aebe6839d/pytorch/training) (Apache-2.0) | 每个 token 同时维护一条控制流和 48 个独立归一化的记忆槽。该插件改编自上游 PyTorch 训练引擎及 Triton 内核，采用零均值路由器、整头 QK RMSNorm 和缩放写入门。 |
 
 残差家族的各方法与 `dense_full` 共用完整 MHA 骨干。对 Standard Residual 的配对差值应与相对 Dense 的总体差值分开报告。原论文在其他规模和 MoE 骨干上的增益不能直接推算本基准结果。
 
