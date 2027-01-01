@@ -1929,7 +1929,7 @@ def _read_bf16_backward(ctx, g_norm, gm, g_res, g_post):
         dr = g_res if dr is None else dr + g_res
     if skip is not None:
         skip = skip.view_as(s)
-    return _predict.predict_grad(ctx, s, saved, (dpre, g_post, dr), skip)
+    return _predict.predict_grad(ctx, s, saved, (dpre, g_post, dr), skip, stable_projection=False)
 
 
 class FastMhcReadPreNorm(torch.autograd.Function):

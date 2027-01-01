@@ -44,7 +44,7 @@ def predict(ctx, state, p, b, gates, iterations, normalized=None):
     return maps, (rstd, weight, *saved)
 
 
-def predict_grad(ctx, state, saved, grads, skip=None):
+def predict_grad(ctx, state, saved, grads, skip=None, *, stable_projection=True):
     rstd, weight, *gate_state = saved
     dl, db, dg = _gating_backward(ctx, gate_state, *grads, True, True)
     g = dl.flatten(0, 1)
@@ -56,7 +56,7 @@ def predict_grad(ctx, state, saved, grads, skip=None):
     else:
         normalized = torch.empty_like(x)
         dx = _hyper._hc_composite_rms(x, dflat, rstd, skip, normalized)[0]
-    # Keep the weight reduction fixed even when determinism is enabled
+    # Single-Pass keeps its weight reduction fixed even when determinism is enabled
     # between forward and backward without a cuBLAS workspace.
-    dp = thin_mm(normalized.flatten(0, 1).T, g, sliced=True)
+    dp = thin_mm(normalized.flatten(0, 1).T, g, sliced=stable_projection or torch.are_deterministic_algorithms_enabled())
     return dx.view_as(state), dp, db, dg
