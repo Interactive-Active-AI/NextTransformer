@@ -19,7 +19,7 @@ description: 24 层双流 Loom Attention（48 槽逐槽归一化矩阵记忆）�
 
 - **全量只读累计审计**：`evidence/audits/loomformer_v2.json`（`ok: true`、`problems: []`、`final_status: "matched"`、`budget_anomalies: 0`）。
 - **配置与原始算力证明**：`configs/residual/loomformer_v2.json`、`evidence/costs/loomformer_v2-2026-12-30/`。
-- 兼容性修复后，当前配置引用 `evidence/costs/loomformer_v2-compat-2027-01-01/` 中的复核证明。模型指纹、算子计数和每个 token 的训练计算量与原始证明一致。
+- 兼容性修复和独立 Python 包适配分别在 `evidence/costs/loomformer_v2-compat-2027-01-01/` 和 `evidence/costs/loomformer_v2-package-2027-01-01/` 中复核。当前配置引用后者。两次复核的模型指纹、算子计数和每个 token 的训练计算量均与原始证明一致。
 - **导出运行记录**：`results/runs/loomformer_v2.json`（全部 189 次周期验证、6 次完整 CORE-22 与独立最终 BPB）。
 
 ## 范围与局限

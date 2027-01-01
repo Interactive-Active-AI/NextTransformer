@@ -52,7 +52,9 @@ def stage(directory):
     for path in ("release/pyproject.toml", "release/README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(ROOT / path, directory / Path(path).name)
     files = subprocess.check_output(["git", "ls-files", "-z", "--", *SOURCES], cwd=ROOT)
-    paths = {name for name in files.decode().split("\0") if Path(name).suffix in {".py", ".json"}}
+    # Keep the licenses shipped alongside adapted method implementations.
+    paths = {name for name in files.decode().split("\0")
+             if Path(name).suffix in {".py", ".json"} or Path(name).name == "LICENSE"}
     for name in sorted(paths):
         src = ROOT / name
         # Some MoE variants share a tracked implementation through a relative symlink.

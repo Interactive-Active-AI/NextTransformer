@@ -30,7 +30,16 @@ from nanochat.flash_attention import flash_attn
 from nexttransformer.models import backbone
 from nexttransformer.models.backbone import CausalSelfAttention, Linear, has_ve
 from nexttransformer.models.lm import ReferenceLM
-from nexttransformer.runtime import speedups as nt_speedups
+
+try:
+    from nexttransformer.runtime.speedups import active as _speedup_active
+except ModuleNotFoundError as exc:
+    # The standalone model distribution intentionally omits the training runtime.
+    if exc.name != "nexttransformer.runtime.speedups":
+        raise
+
+    def _speedup_active(name: str) -> bool:
+        return False
 
 from .kernels import (
     can_use_loom_triton,
@@ -87,7 +96,7 @@ def _logit(p: float) -> float:
 
 def _update_cast_weight(linear: nn.Linear, x: torch.Tensor) -> torch.Tensor:
     """Return a once-per-update cached BF16 copy of `linear.weight` (detached, for custom autograd)."""
-    if nt_speedups.active("weights") and x.is_cuda and x.dtype == torch.bfloat16:
+    if _speedup_active("weights") and x.is_cuda and x.dtype == torch.bfloat16:
         from nexttransformer.runtime.speedups import patches as sp_patches
         return sp_patches.update_cast(linear, x)
     return linear.weight.detach().to(dtype=x.dtype)
@@ -95,14 +104,14 @@ def _update_cast_weight(linear: nn.Linear, x: torch.Tensor) -> torch.Tensor:
 
 def _cast_linear_weight(linear: nn.Linear, x: torch.Tensor) -> torch.Tensor:
     """Cast an FP32 weight to `x.dtype`, reusing `--speedups exact` once-per-step cache when active."""
-    if nt_speedups.active("weights") and x.is_cuda and x.dtype == torch.bfloat16 and torch.is_grad_enabled() and linear.weight.requires_grad:
+    if _speedup_active("weights") and x.is_cuda and x.dtype == torch.bfloat16 and torch.is_grad_enabled() and linear.weight.requires_grad:
         from nexttransformer.runtime.speedups import patches as sp_patches
         return sp_patches.cast_weight(linear, x)
     return linear.weight.to(dtype=x.dtype)
 
 
 def _relu_square(h: torch.Tensor) -> torch.Tensor:
-    if nt_speedups.active("mlp") and h.is_cuda and h.dtype == torch.bfloat16 and h.is_contiguous():
+    if _speedup_active("mlp") and h.is_cuda and h.dtype == torch.bfloat16 and h.is_contiguous():
         from nexttransformer.runtime.speedups import patches as sp_patches
         return sp_patches.relu_square(h)
     return F.relu(h).square()
@@ -197,7 +206,7 @@ def _cached_fused_linear(owner: nn.Module, cache_key: str, x: torch.Tensor, weig
     pad = (-total) % 8
     dt = x.dtype
     b_vers = tuple(b._version for b in biases) if biases is not None else ()
-    if nt_speedups.active("weights"):
+    if _speedup_active("weights"):
         from nexttransformer.runtime.speedups import patches as sp_patches
         ver = (sp_patches.UPDATE[0], *(w._version for w in weights), *b_vers, dt)
     else:
@@ -617,7 +626,7 @@ class LoomAttention(CausalSelfAttention):
             if qw == d:
                 ve_g = 3.0 * torch.sigmoid(self.ve_gate(x_norm[:, : self.ve_gate_channels]).view(b, t, n))
                 ve_heads = ve.view(b, t, n, d)
-                if nt_speedups.active("attention") and torch.is_grad_enabled():
+                if _speedup_active("attention") and torch.is_grad_enabled():
                     from nexttransformer.runtime.speedups import patches as sp_patches
                     v_sub = sp_patches.value_residual(v_sub, ve_g, ve_heads)
                 else:
@@ -725,7 +734,7 @@ class LoomFormerLM(ReferenceLM):
             M = self.embed_write.forward_triton(x_flat)
 
             use_addnorm = (
-                nt_speedups.active("addnorm")
+                _speedup_active("addnorm")
                 and self.training
                 and torch.is_grad_enabled()
                 and x_flat.dtype == torch.bfloat16
