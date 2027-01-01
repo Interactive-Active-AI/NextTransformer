@@ -1,27 +1,79 @@
 ---
 title: Flash Residuals 残差连接
-description: 用 PyTorch 跑通四路残差连接，核对融合内核的输出和梯度，再为 Dense 或 MoE 训练选择 Exact 或 Fast。
+description: 在 PyTorch 中选用残差连接、复用单个算子，了解 Dense 和 MoE 训练中参考实现、Exact 与 Fast 的区别和实测表现。
 ---
 
 import ResidualFlow from '../../../../components/ResidualFlow.astro';
 
-普通残差连接把子层的输出加回输入。如果想给每个 token 保留四路信息，或者让当前层直接读取前面几层的输出，该怎么做？
+**Flash Residuals** 是一个可以单独安装的 PyTorch 库。你可以给 Transformer 换一种残差连接，也可以只取其中一个算子，比如把残差相加和 RMSNorm 合在一起。部分方法已经接入 NextTransformer 的 Dense 和 MoE 训练器。能否使用 Triton 或 CUDA 融合内核，取决于具体算子和输入条件。
 
-**Flash Residuals** 提供这些残差连接的 PyTorch 模块，以及用于加速训练的 Triton 和 CUDA 融合内核。你可以把模块接到自己的模型里，也可以在 NextTransformer 训练时直接开启相应的加速选项。
+[观看 2 分 20 秒视频](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) · [阅读设计思路](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/) · [浏览源码](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals)
 
-[查看实测结果](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) · [阅读设计思路](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/) · [浏览源码](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals)
+## 该选哪种残差连接
+
+| 想改什么 | 可以从这里开始 |
+| --- | --- |
+| 调整每次写回的强度 | ReZero 学一个系数，LayerScale 为每个通道分别学习系数，Gated Residual 还能控制读入哪些信息。 |
+| 在层间保留多路信息 | HC、mHC、iHC 对已有各路信息的混合方式不同。MoRE 按通道分组控制各路读写。 |
+| 调整写回时机或位置 | SimpleHC 将多个子层编组，Single-Pass mHC 在相邻子层间传递权重，xHC 只更新部分残差流，ButterflyRes 则让各路两两混合。 |
+| 读取前面几层的输出 | AttnRes 可以逐层或分块读取。Multi-Query Block AttnRes 让多个查询共用历史。Block MSAR 还会沿 token 序列做因果卷积。 |
+| 探索研究方向 | mHC-lite、TPHC、MHAR、Delta AttnRes、DAR、M3Former。TPHC 模拟张量分片。 |
+
+[官网目录](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals)和[算子索引](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#operators)里的数字各有含义。
+
+- [**20 种设计**](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#methods)包括 14 种主要方法与变体、6 个研究方向。Dense 和 MoE 训练器分别接入了其中一部分。
+- **22 个公开模块类**可以[直接从 `flash_residuals` 导入](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/__init__.py)。ButterflyRes 用 `ButterflySublayer` 和 `ButterflyReadout`，Block MSAR 用 `TemporalAugmentation` 和 `DepthRead`，其余设计各对应一个类。
+- **37 组算子与工具**是索引按用途划分的条目数。一组可以包含多个函数、参考实现和不同后端的内核。下面的 7 个通用组件也包含在内。
+
+## 在 PyTorch 中复用单个算子
+
+如果已安装 PyTorch，可以直接在仓库根目录运行以下代码。要在其他项目里使用，从仓库根目录执行 `python -m pip install ./flash_residuals`。需要 Triton 内核时，可改用 `python -m pip install './flash_residuals[triton]'`。独立包支持 Python 3.10–3.13。
+
+假设每一层都要先把更新加到当前状态，再混入原始词向量 `x0`，最后做 RMSNorm。`add_mix_norm` 会一次返回两个结果。把混合后的 `mixed` 沿残差连接传下去，把归一化后的 `h` 交给下一个子层。下面在 CPU 上核对两个输出，再做一次反向传播。
+
+```python
+import torch
+from flash_residuals.ops.base import add_mix_norm
+
+torch.manual_seed(42)
+x0 = torch.randn(2, 16, 512, requires_grad=True)
+state = torch.randn_like(x0)
+update = torch.randn_like(x0, requires_grad=True)
+a, b = torch.tensor(0.8), torch.tensor(0.2)
+
+mixed, h = add_mix_norm(a, state, update, b, x0, fused=False)
+expected = a * (state + update) + b * x0
+torch.testing.assert_close(mixed, expected)
+torch.testing.assert_close(h, torch.nn.functional.rms_norm(expected, (512,)))
+
+h[..., 0].mean().backward()
+assert torch.isfinite(x0.grad).all()
+assert torch.isfinite(update.grad).all()
+```
+
+如果只需把更新加回输入，调用 `state, h = add_norm(state, update)` 即可。[基础算子](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/ops/base/__init__.py)在 `fused=False` 时使用 PyTorch 参考实现。省略 `fused` 可让算子自动选择实现。在满足条件的 CUDA BF16 输入上，用 `fused=True` 可以确认是否真的调用了融合内核。
+
+| 通用组件 | 公开接口 | 用途 |
+| --- | --- | --- |
+| RMSNorm | `rms_norm(x)` | 沿最后一维做均方根归一化，不带可学习权重。 |
+| ResidualMix | `residual_mix(a, x, b, x0)` | 返回 `a * x + b * x0`。 |
+| AddNorm | `add_norm(x, update)` | 同时返回相加结果和归一化结果。 |
+| MixNorm | `mix_norm(a, x, b, x0)` | 同时返回混合结果和归一化结果。 |
+| AddMixNorm | `add_mix_norm(a, state, update, b, x0)` | 像上例那样，依次相加、混合、归一化。 |
+| ValueResidual | `value_residual(v, gate, e)` | 给每个值向量加一份嵌入，写入量由各自的门值控制。 |
+| GradSum | `GradSum` | 多个块共用一份输入时，在融合反向计算中累加各块对它的梯度。 |
+
+从 [`flash_residuals.ops.common`](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/ops/common/__init__.py) 导入 `rms_norm`，其余 6 项从 `flash_residuals.ops.base` 导入。`GradSum` 是为自定义融合反向循环提供的 Triton 辅助对象。一般调用 `mix_norm` 和 `add_mix_norm` 时，省略 `shared` 参数即可。
 
 ## 跟着一个 token 看懂 mHC
 
-以 mHC（Manifold Hyper-Connections）为例。每个 token 保留四个向量，每个向量是一路残差。残差状态的总宽度变成原来的四倍，注意力层或前馈层接收的仍是一个原宽度的向量。点选下图中的步骤，看看它们如何配合。
+以 mHC（Manifold-Constrained Hyper-Connections）为例。每个 token 保留四个向量，每个向量是一路残差。残差状态的总宽度变成原来的四倍，注意力层或前馈层接收的仍是一个原宽度的向量。点选下图中的步骤，看看它们如何配合。
 
 <ResidualFlow chinese />
 
 读取权重、混合矩阵和写入权重都由当前输入决定。代码中的 `read` 一次算出子层输入、混合后的四路向量和写入权重。子层算完后，`write` 再把更新写回四路。
 
 ## 先在 CPU 上跑一次
-
-如果已安装 PyTorch，可以直接在 NextTransformer 仓库根目录运行下面的代码。想在其他项目里使用，先从仓库根目录执行 `python -m pip install ./flash_residuals`。独立包支持 Python 3.10–3.13。
 
 这里用线性层代替注意力层，方便看清数据怎么走。`x` 的四个维度依次是批量大小、序列长度、残差路数和每路宽度。示例无需数据集或模型权重。
 
@@ -45,18 +97,6 @@ print(tuple(y.shape))
 ```
 
 输出形状是 `(2, 16, 4, 256)`，可以直接传给下一组残差连接。接入自己的模型时，把 `layer` 换成注意力层或前馈层，为每个子层各建一个连接。如果初始词向量的形状是 `[B, T, D]`，可用 `embedding.unsqueeze(2).expand(-1, -1, 4, -1).contiguous()` 初始化四路。
-
-## 该选哪种残差连接
-
-| 想做什么 | 可以从这里开始 |
-| --- | --- |
-| 学习每次更新要加多少 | `ReZero` 学一个缩放系数，`LayerScale` 为每个通道分别学习系数。 |
-| 同时保留多路信息 | `HyperConnection` 学习如何混合各路。`ManifoldHyperConnection` 还会反复对混合矩阵的行和列做归一化。 |
-| 让当前层读取前面几层的输出 | `AttentionResidualRead` 给不同深度的输出分配权重。`MultiQueryAttentionResidualRead` 把多次查询合在一起算。 |
-| 用额外计算换取更低的显存占用 | `GatedResidual` 的 `save_read_gate=True` 会为反向传播保留读门信息。设为 `False` 则在反向时重算。 |
-| 减少混合各路的次数 | SimpleHC 把几个子层编成一组，参见[分组实现](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/modules/simplehc.py)。 |
-
-[算子对照表](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/README.md#operator-coverage) 还列出了 Block MSAR、ButterflyRes、iHC、MoRE、Single-Pass mHC、xHC 等方法。可以按名称查找 PyTorch 参考实现和对应的加速算子。各方法支持的内核有所不同。
 
 ## 选择训练模式
 
@@ -146,26 +186,46 @@ python -m flash_residuals.benchmarks.verify_parity --methods mhc --steps 50 --sh
 
 ## 八卡端到端计时
 
-以 Dense mHC 为例，启用 `exact` 后，每步从 2,532.6 毫秒降到 1,600.5 毫秒。再加上 `mhc_fast`，降到 1,120.2 毫秒。这是一套具体环境下的实测结果。在自己的硬件上比较时，请保持批量大小和每步处理的 token 数一致。
+在 2026 年 12 月的[八卡实测](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#results)中，3 组 Dense 与 5 组 MoE 采用快速实现后，每步耗时和每卡峰值显存都比各自的参考实现低。加速比从 MoE iHC 的 **1.06×** 到 Dense mHC 的 **2.26×**。这些短测早于近期的数值修正，在当前版本上使用前请复测。
+
+Dense 的序列长度为 2,048，MoE 的宽度为 768。B 表示每张卡一个微批次中的序列数。每行都在同一模型、同一微批量下比较，箭头从参考实现指向表中列出的研究用加速配置。加速比等于参考实现耗时除以优化实现耗时。
+
+| 训练方法 | 加速比 | 每步 ms | 每卡峰值 GiB | B | `--speedups` |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Dense mHC | **2.2609×** | 2532.60 → 1120.16 | 41.279 → 31.712 | 4 | `exact,mhc_fast` |
+| Dense SimpleHC | **1.6299×** | 1563.38 → 959.17 | 35.481 → 29.365 | 4 | `exact,simplehc_fast` |
+| Dense HC | **1.4699×** | 2480.40 → 1687.51 | 44.472 → 32.944 | 4 | `exact,hc_fast` |
+| MoE mHC | **1.1821×** | 1100.39 → 930.91 | 72.00 → 65.81 | 8 | `mhc_fast` |
+| MoE SimpleHC | **1.0683×** | 984.64 → 921.68 | 68.67 → 66.73 | 8 | `simplehc` |
+| MoE HC | **1.1175×** | 1138.16 → 1018.50 | 66.17 → 63.37 | 8 | `hc_fast` |
+| MoE iHC | **1.0612×** | 1005.07 → 947.14 | 71.48 → 68.25 | 8 | `ihc` |
+| MoE MoRE | **1.0922×** | 1480.80 → 1355.77 | 44.867 → 41.769 | 4 | `more` |
+
+两条赛道都用 8 张 80 GiB SM80 GPU，每步处理 262,144 个 token，计时包含前向、反向和优化器更新。使用 PyTorch 2.9.1+cu128 和 Triton 3.5.1，交替运行两轮，每轮预热 10 步、计时 30 步。Dense 使用短测配置，每卡累积 4 个微批次。
 
 <details>
-<summary>查看公开测试配置和全部八组对照</summary>
+<summary>只启用 Exact 时的四组对照</summary>
 
-使用 8 张 80 GiB `sm_80` GPU、PyTorch 2.9.1+cu128 和 Triton 3.5.1，每步处理 262,144 个 token。配对测试交替运行两轮，每轮预热 10 步并计时 30 步。Dense 的计时使用短测配置，每卡累积 4 个微批次。显存列比较参考实现和最快实现。
+下表使用同一批参考数据，优化端只开启 `exact`。以 Dense mHC 为例，相比参考实现，每步省下 932.09 ms，每卡峰值显存减少 8.440 GiB。
 
-MoRE 在微批量为 4 时加速 **1.092×**。另一次测试中，参考实现在微批量为 8 时显存不足，快速实现每步耗时 1,071.57 毫秒，峰值为 65.90 GiB。与微批量为 4 的参考实现相比，加速为 **1.382×**。
-
-| 赛道 | 方法 | `--speedups` | ms/step | 端到端加速 | 峰值显存 / 卡 |
-|---|---|---|---:|---:|---:|
-| Dense 2K | SimpleHC | `exact,simplehc_fast` | 1563.4 → **959.2** | **1.630×** | 35.48 → **29.365 GiB** |
-| Dense 2K | mHC | `exact` / `exact,mhc_fast` | 2532.6 → 1600.5 / **1120.2** | **1.582×** / **2.261×** | 41.28 → **31.71 GiB** |
-| Dense 2K | HC | `exact` / `exact,hc_fast` | 2480.4 → 2026.8 / **1687.5** | **1.224×** / **1.470×** | 44.47 → **32.94 GiB** |
-| MoE d768 | HC | `exact` / `hc_fast` | 1138.2 → 1109.9 / **1018.5** | 1.026× / **1.118×** | 66.17 → **63.37 GiB** |
-| MoE d768 | mHC | `exact` / `mhc_fast` | 1100.4 → 1011.5 / **930.9** | **1.088×** / **1.182×** | 72.00 → **65.81 GiB** |
-| MoE d768 | SimpleHC | `simplehc` | 984.6 → **921.7** | **1.068×** | 68.67 → **66.73 GiB** |
-| MoE d768 | iHC (Hy4) | `ihc` | 1005.1 → **947.1** | **1.061×** | 71.48 → **68.25 GiB** |
-| MoE d768 | MoRE | `more`（微批量为 4） | 1480.8 → **1355.8** | **1.092×** | 44.87 → **41.77 GiB** |
-
-[实测报告及原始数据](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md)
+| 训练方法 | 加速比 | 每步 ms | 每卡峰值 GiB | B | `--speedups` |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Dense mHC | **1.5824×** | 2532.60 → 1600.51 | 41.279 → 32.839 | 4 | `exact` |
+| Dense HC | **1.2238×** | 2480.40 → 2026.82 | 44.472 → 37.242 | 4 | `exact` |
+| MoE mHC | **1.0879×** | 1100.39 → 1011.51 | 72.00 → 65.87 | 8 | `exact` |
+| MoE HC | **1.0255×** | 1138.16 → 1109.90 | 66.17 → 63.31 | 8 | `exact` |
 
 </details>
+
+**MoRE 的两种微批量要分开看。** 上表两次都用微批量 4。另一次把微批量调到 8 后，参考实现显存不足，优化实现每步 1,071.57 ms，每卡峰值 65.904 GiB。与微批量为 4 的参考实现相比是 1.382×，其中也包含增大微批量的影响。
+
+[查看计时原始记录](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/wbs5_level3_e2e_timing_sm80.json) · [查看数值验证报告](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope)
+
+## 如何判断单卡显存够不够
+
+在[单卡批量实验](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/batch_sm90.json)中，23 层、宽度 1,536 的四流 mHC 每批处理 8 条长度为 2,048 的序列。单张 SM90 GPU 上，每步从 677.87 ms 降到 250.22 ms（**2.71×**），峰值显存从 62.84 GiB 降到 49.72 GiB。这个加速比只适用于这组单卡 mHC 对照。
+
+[深度和宽度实验](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#scaling)还测试了更大的模型。以下两组都用微批量 4、序列长度 2,048。请在每组内部比较。
+
+- **48 层、宽度 1,536。** [单张 SM80 上的 SimpleHC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/depth.json) 每步从 703.76 ms 降到 539.48 ms，峰值显存从 58.89 GiB 降到 50.89 GiB。
+- **23 层、宽度 3,072。** [单张 SM90 上的 iHC](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/measurements/ihc_hidden_sm90.json) 参考实现显存不足。优化实现每步 351.46 ms，峰值显存 73.66 GiB。参考实现没有用时记录，无法计算加速比。

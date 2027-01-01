@@ -40,3 +40,30 @@ test('the trainer comparisons use each method’s own reference and microbatch',
   assert.equal(more.batch, 4);
   assert.equal(difference(more, 'time').toFixed(3), '1.092');
 });
+
+test('the library distinguishes designs, research directions and shared operators', async () => {
+  const {catalog} = await import('../app/lib/flash-residuals-catalog.ts');
+  const shelves = catalog.map(shelf => shelf.groups.flatMap(group => group.items));
+  assert.deepEqual(shelves.map(items => items.length), [14, 6, 7]);
+  assert.equal(new Set(shelves.flat().map(item => item.name)).size, 27);
+  const grad = shelves[2].find(item => item.name === 'GradSum');
+  assert.equal(grad.module, 'flash_residuals.ops.base');
+  assert.match(grad.description, /accumulates gradients/);
+  assert.ok(shelves[1].every(item => item.file === 'modules/research.py'));
+});
+
+test('each library import is public and links to the matching implementation', async () => {
+  const {catalog} = await import('../app/lib/flash-residuals-catalog.ts');
+  const {readFileSync} = await import('node:fs');
+  const source = file => readFileSync(new URL('../../flash_residuals/' + file, import.meta.url), 'utf8');
+  for (const shelf of catalog) {
+    for (const item of shelf.groups.flatMap(group => group.items)) {
+      const namespace = item.module.split('.').slice(1);
+      const exports = source([...namespace, '__init__.py'].join('/'));
+      for (const entry of item.api.split(', ')) {
+        assert.match(exports, new RegExp('["\x27]' + entry + '["\x27]'));
+        assert.match(source(item.file), new RegExp('(?:class|def) ' + entry + '\\b'));
+      }
+    }
+  }
+});

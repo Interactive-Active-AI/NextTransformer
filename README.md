@@ -37,7 +37,7 @@ result is an audited, file-backed record, and AI agents can research new archite
 
 ## News
 
-- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2027-01-01** · **[Flash Residuals](#flash-residuals)** brings fused residual connections to PyTorch. [Watch how mHC works](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) and compare training time and GPU memory across batch sizes.
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2027-01-01** · **[Flash Residuals](#flash-residuals)** lets you try 20 residual designs in PyTorch. [Explore the library](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) and see what fits as models get wider or deeper.
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-17** · **Capacity conservation & pre-training protocol gates** are live for Dense ([`dense-conservation-v1`](https://interactive-active-ai.github.io/NextTransformer/docs/protocol/admission/#capacity-conservation-and-pre-training-gate)) and MoE ([`moe-conservation-v1`](https://interactive-active-ai.github.io/NextTransformer/docs/moe/protocol/#capacity-conservation-and-pre-training-gate)): Dense caps lookup-table parameters at 704.6M with a compute-density floor (ρ_compute ≥ 3.0 FLOPs/param/token) and a 32 GiB training-state ceiling; MoE strictly bans value embeddings and extra lookup tables while bounding total parameter (≤ 1.50×) and state (≤ 1.60×) expansion; `python -m nexttransformer.checks.preflight` and `--formal` verify compliance in seconds before training starts. Pre-policy Arena entries exceeding the Dense lookup cap (**Hydra** and **N-gram AttnRes-Canon**) are now shown in the [Arena](https://interactive-active-ai.github.io/NextTransformer/#arena) only.
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-15** · **[NextTransformer 0.2.0](#a-unified-api-for-dense-and-moe-architectures)** is on [PyPI](https://pypi.org/project/nexttransformer/0.2.0/). All [65 Dense and MoE methods](https://huggingface.co/spaces/NextTransformer/Methods) work with PyTorch and Hugging Face Transformers.
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-14** · **[MoRE](moe/methods/more/)** (Multi-channel Residual Enrichment) joins both [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) and [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) MoE leaderboards, accompanied by the research note [On the Design of Enriching Residuals](https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/). Contributed by [@Selen-Suyue](https://github.com/Selen-Suyue) and [@Enderfga](https://github.com/Enderfga).
@@ -314,24 +314,42 @@ protocol, ranked on the same leaderboard, and disclosed with how it was found. S
 
 [Watch the film & try the demo](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) · [Package](flash_residuals/README.md) · [Benchmarks](flash_residuals/benchmarks/README.md) · [Guide](https://interactive-active-ai.github.io/NextTransformer/docs/guides/flash-residuals/) · [Blog](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/) · [中文博客](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/)
 
-[Flash Residuals](flash_residuals/README.md#operator-coverage) provides PyTorch references and optimized GPU kernels for over 16 residual designs, including mHC, SimpleHC, AttnRes and MoRE.
+What if a layer could choose how much to write, which streams to update or which earlier layers to read? Flash Residuals gives you **20 designs** (14 core designs and variants plus 6 research variants) and **[37 groups of operators and tools](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#operators)**, including 7 reusable building blocks. Try a design in your own PyTorch model, check it against a reference, then measure a fused GPU kernel on the same inputs.
 
-A standard residual connection adds a layer’s output to its input. **mHC** carries several streams between layers. It reads a weighted sum for attention or the MLP, mixes the existing streams and writes the update back to each one. The mHC fast path combines the mix and write steps, so the GPU can skip storing the mixed streams and reading them back.
+<a href="https://interactive-active-ai.github.io/NextTransformer/#flash-residuals"><img src="website/public/flash-residuals/poster.webp" alt="Watch Flash Residuals and explore the PyTorch library" width="100%"></a>
 
-<a href="https://interactive-active-ai.github.io/NextTransformer/#flash-residuals"><img src="website/public/flash-residuals/poster.webp" alt="Watch Flash Residuals explain how four residual streams pass through an mHC layer" width="100%"></a>
+| What you want to change | [Designs](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#methods) and [components](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#operators) |
+|---|---|
+| Scale or gate an update | ReZero, LayerScale, Gated Residual |
+| Carry several streams | HC, mHC, SimpleHC, Single-Pass mHC, iHC, MoRE, xHC, ButterflyRes |
+| Read earlier layers | AttnRes (full or block), Multi-Query Block AttnRes, Block MSAR |
+| Explore a research idea | mHC-lite, TPHC, MHAR, Delta AttnRes, DAR, M3Former |
+| Build your own connection | RMSNorm, ResidualMix, AddNorm, MixNorm, AddMixNorm, ValueResidual, GradSum (a backward accumulator) |
 
-**How much does that save?** In our December 2026 [single-GPU benchmark](flash_residuals/benchmarks/measurements/batch_sm90.json), the optimized four-stream mHC model processed **2.71×** as many tokens per second as the PyTorch reference. Peak allocated memory fell by **13.12 GiB**.
+- **Use it in PyTorch.** Run `python -m pip install './flash_residuals[triton]'` from the repository root. No NextTransformer installation is needed. Where available, `fused=False` runs the PyTorch reference on CPU or GPU.
+- **Train in NextTransformer.** Dense and MoE support selected designs. Pick a method in the configuration and choose its implementation with `--speedups`. Formal runs allow only options within `exact`. Full replays can still differ. BF16 fast paths are for research.
+- **Try a new design.** The [Gated Residual and Single-Pass mHC plugins](flash_residuals/examples/plugins/README.md) show how to add a method without editing the training loop.
 
-| mHC on one 80 GB SM90 GPU | Training step | Peak allocated memory |
+**How much does it save?** In this [single-GPU benchmark](flash_residuals/benchmarks/measurements/batch_sm90.json), each row compares one design with its own PyTorch reference at the same batch size. The [interactive chart](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#step) also shows the other batch sizes and which runs ran out of memory.
+
+| Residual design | Batch | Step time (ms) | Speedup | Peak memory (GiB) |
+|---|---:|---:|---:|---:|
+| ButterflyRes | 1 | 534.80 → 120.59 | **4.43×** | 55.72 → 17.55 |
+| Block MSAR | 4 | 690.22 → 142.95 | **4.83×** | 73.47 → 32.38 |
+| Block AttnRes | 8 | 328.21 → 235.81 | **1.39×** | 45.31 → 43.48 |
+| SimpleHC | 8 | 361.14 → 226.26 | **1.60×** | 50.87 → 43.06 |
+| mHC | 8 | 677.87 → 250.22 | **2.71×** | 62.84 → 49.72 |
+| HC | 8 | 507.58 → 485.58 | **1.05×** | 69.04 → 51.92 |
+
+Measured in December 2026 on one 80 GB SM90 GPU with 23 layers, width 1,536 and a sequence length of 2,048. Each step includes forward, backward and AdamW. Times average six steps after three warmups. At batch eight, mHC saved 13.12 GiB at peak. Plain Dense took 215.36 ms per step.
+
+**Will a deeper or wider model fit?** The [depth and width sweeps](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#scaling) used four sequences of 2,048 tokens at the two sizes below. Each cell compares PyTorch → optimized in ms per step and gives the optimized peak. Hardware, software and backbones vary by study. OOM means the reference ran out of memory, so there is no paired speedup.
+
+| Single-GPU study | 48 layers, width 1,536 | 23 layers, width 3,072 |
 |---|---:|---:|
-| PyTorch reference | 677.87 ms | 62.84 GiB |
-| Flash Residuals (`mhc_fast`) | 250.22 ms | 49.72 GiB |
-
-Both runs used 23 layers, width 1,536 and eight sequences of 2,048 tokens. Each step includes forward, backward and an AdamW update. Times are averages over six steps after three warmups. For context, the plain Dense model took 215.36 ms per step.
-
-- **Use it in PyTorch.** Run `python -m pip install './flash_residuals[triton]'` from the repository root. The package works independently of NextTransformer. Where the operator exposes a `fused` flag, set `fused=False` to run the PyTorch reference on CPU or GPU.
-- **Train in NextTransformer.** Pick a method in the model configuration and select its implementation with `--speedups`. Formal runs allow only options within `exact`. Full training replays can still differ. BF16 fast paths are for research.
-- **Try a new design.** Start with the [Gated Residual and Single-Pass mHC plugins](flash_residuals/examples/plugins/README.md) to add a method without editing the training loop.
+| [mHC · SM90 · #135](https://github.com/Interactive-Active-AI/NextTransformer/blob/bff587ae742feb4cb482121be90d2f8a2555e872/flash_residuals/README.md#L165-L192) | OOM → 265.3 ms · 57.9 GiB | OOM → 300.5 ms · 72.7 GiB |
+| iHC · SM90 · #148 | [OOM → 253.77 ms · 57.71 GiB](flash_residuals/benchmarks/measurements/ihc_depth_sm90.json) | [OOM → 351.46 ms · 73.66 GiB](flash_residuals/benchmarks/measurements/ihc_hidden_sm90.json) |
+| SimpleHC · SM80 | [703.76 → 539.48 ms · 50.89 GiB](flash_residuals/benchmarks/measurements/depth.json) | [941.61 → 785.76 ms · 67.18 GiB](flash_residuals/benchmarks/measurements/hidden.json) |
 
 <details>
 <summary>Eight-GPU training results for Dense and MoE</summary>

@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {ArrowDown, ArrowUpRight, BookOpen, Pause, Play} from 'lucide-react';
 import {asset, docs, FLASH_POST_URL, REPO_FILE} from './lib/links';
 import {batches, comparisons, difference, profiles, sources, type Metric, type Profile} from './lib/flash-residuals';
+import ResidualCatalog from './flash-residuals-catalog';
 import './flash-residuals.css';
 
 const library = REPO_FILE + 'flash_residuals/';
@@ -33,7 +34,7 @@ function Film() {
       </button>}
     </div>
     <figcaption>{failed ? <a href={FLASH_POST_URL}>Video unavailable. Read the article <ArrowUpRight size={14}/></a>
-      : <><span>How Flash Residuals works</span><span>Subtitles · EN / ZH</span></>}</figcaption>
+      : <><span>Watch Flash Residuals · 2:20</span><span>Subtitles · EN / ZH</span></>}</figcaption>
   </figure>;
 }
 
@@ -117,8 +118,8 @@ function Walkthrough() {
   const weights = stage === 0 ? read : input.map((_, i) => coefficient(output, i));
   return <section className="fr-section fr-walk" aria-labelledby="fr-walk-title">
     <div>
-      <p className="eyebrow">01 &nbsp; / &nbsp; INSIDE mHC</p>
-      <h2 id="fr-walk-title">How a layer uses four streams</h2>
+      <p className="eyebrow">02 &nbsp; / &nbsp; AN EXAMPLE WITH mHC</p>
+      <h2 id="fr-walk-title">How mHC uses four streams</h2>
       <p>A standard residual connection adds a layer’s output to its input. Manifold-constrained hyper-connections (mHC) carry several streams instead.</p>
       <div className="fr-steps" role="group" aria-label="Explore the three operations">
         {stages.map((s, i) => <button key={s.name} aria-pressed={stage === i}
@@ -169,7 +170,7 @@ function Measurements() {
       ? 'The ' + name + ' step took ' + fixed(row.reference.time - selected.value.time) + ' ms less than the reference.'
       : 'The ' + name + ' run used ' + (100 * point / row.reference.memory).toFixed(1) + '% less peak memory per GPU.';
   return <section className="fr-section fr-measurements" aria-labelledby="fr-results">
-    <p className="eyebrow">02 &nbsp; / &nbsp; PUBLISHED MEASUREMENTS</p>
+    <p className="eyebrow">03 &nbsp; / &nbsp; PUBLISHED MEASUREMENTS</p>
     <h2 tabIndex={-1} id="fr-results">What changes in a training step?</h2>
     <p>Compare implementations of the same architecture. Each timing includes the forward pass, backward pass and optimizer update.</p>
     <div className="fr-panel">
@@ -215,21 +216,36 @@ function Measurements() {
       </div>
     </div>
     <p className="fr-context">These December 2026 measurements predate the latest numerical fixes. Single-GPU and distributed runs use different setups. Neither measures model quality.</p>
+    <aside className="fr-scale-note">
+      <div>
+        <h3>How far can you scale the model?</h3>
+        <p>Two separate tests used batches of four 2,048-token sequences. Each comparison uses the same method and GPU within that test.</p>
+        <a href={FLASH_POST_URL + '#scaling'}>Explore the full sweeps <ArrowUpRight size={15}/></a>
+      </div>
+      <div>
+        <a href={library + 'benchmarks/measurements/depth.json'}>48 layers · width 1,536 <ArrowUpRight size={15}/></a>
+        <p>On one SM80 GPU, a SimpleHC step went from 703.76 to 539.48 ms. Peak memory fell from 58.89 to 50.89 GiB.</p>
+      </div>
+      <div>
+        <a href={library + 'benchmarks/measurements/ihc_hidden_sm90.json'}>23 layers · width 3,072 <ArrowUpRight size={15}/></a>
+        <p>On one SM90 GPU, the iHC reference ran out of memory. The optimized version fit at 73.66 GiB and took 351.46 ms per step.</p>
+      </div>
+    </aside>
   </section>;
 }
 
 function Integration() {
   return <section className="fr-section fr-extend" aria-labelledby="fr-use">
     <div>
-      <p className="eyebrow">03 &nbsp; / &nbsp; USING THE LIBRARY</p>
+      <p className="eyebrow">04 &nbsp; / &nbsp; USING THE LIBRARY</p>
       <h2 id="fr-use">Try it in your model</h2>
-      <p>Start with the PyTorch reference on CPU or GPU. On supported CUDA shapes, switch to a fused kernel and compare outputs and gradients on the same inputs.</p>
-      <p>NextTransformer keeps speedups off by default. Its Dense and MoE trainers offer exact operators for supported methods. Fast modes are for research and can change numerical results.</p>
+      <p>The standalone package works without NextTransformer. Run a PyTorch reference on CPU or GPU, then check the fused implementation on supported CUDA inputs. Compare outputs and gradients before timing a full step.</p>
+      <p>NextTransformer keeps speedups off by default. Its Dense and MoE trainers use <code>--speedups</code> to select implementations. Formal runs allow only supported exact options. Fast modes are for research and can change numerical results.</p>
       <a href={guide}>Training modes and commands <ArrowUpRight size={15}/></a>
     </div>
     <div className="fr-example">
-      <b>Fast mHC · one sublayer</b>
-      <pre><code>{'h, state, g = mhc.read_pre_norm(\n    streams\n)\n'}<span># h is already normalized</span>{'\nupdate = attention(h)\nstreams = mhc.mix_write(\n    state, update, g\n)'}</code></pre>
+      <b>One call for a residual update and RMSNorm</b>
+      <pre><code>{'import torch\nfrom flash_residuals.ops.base import add_norm\n\nx = torch.randn(2, 16, 512)\nupdate = torch.randn_like(x)\nstate, h = add_norm(x, update)\n'}<span># state is the sum. h is its normalized copy.</span></code></pre>
       <p>You can test a new connection without editing the trainer. The example plugins show how to register Gated Residual and Single-Pass mHC, then compare your implementation with the reference.</p>
       <a href={library + 'README.md#quick-usage'}>Module examples <ArrowUpRight size={15}/></a>
       <a href={library + 'examples/plugins/README.md'}>Plugin examples <ArrowUpRight size={15}/></a>
@@ -248,7 +264,7 @@ export default function FlashResiduals() {
       <div>
         <p className="eyebrow">PYTORCH &nbsp; / &nbsp; TRITON &nbsp; / &nbsp; CUDA</p>
         <h1>Flash <em>Residuals</em></h1>
-        <p>Flash Residuals is a PyTorch library for Transformers that carry several streams of information between layers. Its GPU kernels combine small operations so fewer temporary tensors need to be written to memory.</p>
+        <p>Try 20 ways to pass information between layers, or borrow a single PyTorch operator. We tested five designs in NextTransformer. All eight Dense and MoE comparisons showed faster training steps and lower peak memory.</p>
         <div className="fr-actions">
           <a href={guide}><BookOpen size={17}/> <span className="fr-long">Get started</span><span className="fr-short">Docs</span></a>
           <a href={FLASH_POST_URL}><span className="fr-long">Read the article</span><span className="fr-short">Article</span> <ArrowUpRight size={15}/></a>
@@ -257,17 +273,18 @@ export default function FlashResiduals() {
       </div>
       <Film/>
     </section>
+    <ResidualCatalog/>
+    <Walkthrough/>
     <button className="fr-highlight" onClick={() => {
       const target = document.getElementById('fr-results');
       target?.focus({preventScroll: true});
       target?.scrollIntoView({block: 'start'});
     }}>
-      <span>mHC <small>1 GPU · SM90 · B8</small></span>
+      <span>mHC example <small>1 GPU · SM90 · B8</small></span>
       <span><b>{fixed(difference(example, 'time')!)}×</b> vs. PyTorch</span>
       <span><b>{fixed(difference(example, 'memory')!)} GiB</b> lower peak memory</span>
       <span>Explore data <ArrowDown size={16}/></span>
     </button>
-    <Walkthrough/>
     <Measurements/>
     <Integration/>
   </article>;
