@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from flash_residuals.modules.mhc import ManifoldHyperConnection
-from flash_residuals.ops.mhc import can_use_mhc_fast_triton, can_use_mhc_write_fast_triton
+from flash_residuals.ops.mhc import can_use_mhc_fast_triton, can_use_mhc_write_fast_triton, mhc_write
 from flash_residuals.utils.precision import is_triton_available
 
 cuda = pytest.mark.skipif(not is_triton_available(), reason="requires CUDA and Triton")
@@ -107,6 +107,29 @@ def test_mhc_state_can_feed_both_paired_and_unpacked_writes(reader):
 
     for actual, ref in zip(run(True), run(False)):
         assert (actual.float() - ref.float()).norm() <= 0.015 * ref.float().norm() + 1e-4
+
+
+@cuda
+@pytest.mark.parametrize("width", [768, 1024, 1536])
+@pytest.mark.parametrize("layout", ["transposed", "sliced"])
+def test_mhc_exact_write_covers_all_width_tiles(width, layout):
+    # The shared HC write kernel flattens the token and width tiles into one grid.
+    torch.manual_seed(49)
+    b, t = 2, 17
+    kw = dict(device="cuda", dtype=torch.bfloat16)
+    if layout == "transposed":
+        residual = torch.randn(b, t, width, 4, **kw).transpose(-1, -2)
+    else:
+        residual = torch.randn(b, t, 5, width, **kw)[:, :, 1:]
+    output = torch.randn(b, t, width, **kw)
+    weights = torch.randn(b, t, 4, device="cuda")
+    inputs = tuple(x.requires_grad_() for x in (residual, output, weights))
+    actual = mhc_write(*inputs, fused=True, exact=True)
+    expected = mhc_write(*inputs, fused=False)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    grad = torch.randn_like(actual)
+    torch.testing.assert_close(torch.autograd.grad(actual, inputs, grad),
+                               torch.autograd.grad(expected, inputs, grad), rtol=0, atol=0)
 
 
 @cuda

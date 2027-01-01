@@ -1447,7 +1447,7 @@ class _MhcWrite4(torch.autograd.Function):
                 residual, output, weights, y, d, 512, num_warps=2,
             )
         else:
-            _hyper._hc_write_fwd_kernel[(m, triton.cdiv(d, 512))](
+            _hyper._hc_write_fwd_kernel[(m * triton.cdiv(d, 512),)](
                 residual, output, weights, y, m, *residual.stride()[1:],
                 N=4, D=d, ROWS=1, BD=512, num_warps=2,
             )
