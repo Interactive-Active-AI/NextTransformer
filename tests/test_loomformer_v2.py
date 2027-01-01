@@ -197,3 +197,78 @@ def test_loomformer_v2_long_context_inference_view(monkeypatch):
         view._loom_sin = view._loom_sin[:2048]
         fallback_logits = view(x_over)
         torch.testing.assert_close(fallback_logits, ref_logits, atol=1e-5, rtol=1e-5)
+
+
+def test_kernels_import_without_triton(monkeypatch):
+    import runpy
+    import sys
+
+    monkeypatch.setitem(sys.modules, "triton", None)
+    namespace = runpy.run_path(loom_mod.kernels.__file__)
+    assert not namespace["HAS_TRITON"]
+
+
+def test_cached_projections_can_train_after_inference():
+    layer = torch.nn.Linear(4, 6)
+    x = torch.randn(3, 4, requires_grad=True)
+
+    def project():
+        out, pad = loom_mod._cached_fused_linear(layer, "_cache", x, (layer.weight,), (layer.bias,))
+        assert pad == 2
+        return out[:, :-pad]
+
+    with torch.inference_mode():
+        project()
+    actual = project()
+    expected = layer(x)
+    torch.testing.assert_close(actual, expected)
+    inputs = (x, layer.weight, layer.bias)
+    torch.testing.assert_close(torch.autograd.grad(actual.sum(), inputs), torch.autograd.grad(expected.sum(), inputs))
+
+
+@pytest.mark.skipif(not loom_mod.kernels.HAS_TRITON, reason="The custom ops require Triton")
+def test_loom_write_fake_tensors_with_scaled_gates():
+    from torch._subclasses.fake_tensor import FakeTensorMode
+
+    with FakeTensorMode():
+        rows, n, k, v = 3, 2, 128, 48
+        widths = (k * v, n * k, n, n * v, n * k, n, n * v)
+        args = [torch.empty(rows, width, requires_grad=True) for width in widths]
+        args.append(torch.empty(2 * n, requires_grad=True))
+        out = loom_mod.kernels.loom_write_triton(*args, n, k, v, 1e-6, m_ffn_norm=True, write_scale=2.0)
+        assert out.shape == args[0].shape
+        grads = torch.autograd.grad(out.sum(), args)
+        assert [g.shape for g in grads] == [x.shape for x in args]
+
+
+def test_sdpa_fallback_respects_the_left_window():
+    q = torch.zeros(1, 5, 1, 160)
+    v = torch.arange(5.0).view(1, 5, 1, 1).expand_as(q)
+    out = loom_mod.strict_causal_attention_add_triton(q, q, v, torch.zeros(5, 1, 128), 1, 5, 1, 128, (1, 0))
+    torch.testing.assert_close(out[:, 0], torch.tensor([0.0, 0.0, 0.5, 1.5, 2.5]))
+
+
+@pytest.mark.parametrize("key,value", [("qk_norm_scale", float("nan")), ("write_gate_scale", float("inf"))])
+def test_loomformer_rejects_nonfinite_scales(key, value):
+    with pytest.raises(ValueError, match=key):
+        loom_mod.check(_make_cfg(options={key: value}))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available() or not loom_mod.kernels.HAS_TRITON, reason="CUDA and Triton required")
+@pytest.mark.parametrize("overwrite", [True, False])
+def test_padded_heads_normalize_only_active_channels(monkeypatch, overwrite):
+    cfg = _make_cfg(layers=2, width=96, heads=4, options={"rope_dim": 8, "rope_overwrite": overwrite})
+    model = build_model(cfg, "cuda").eval()
+    original = loom_mod.qk_rmsnorm_scale_triton
+    calls = []
+
+    def record(x, scale, eps):
+        calls.append((x.shape[-1], scale))
+        return original(x, scale, eps)
+
+    monkeypatch.setattr(loom_mod, "qk_rmsnorm_scale_triton", record)
+    with torch.no_grad():
+        model(torch.randint(cfg.vocab_size, (2, cfg.sequence_len), device="cuda"))
+    width = cfg.head_dim if overwrite else cfg.head_dim + 8
+    scale = cfg.option("qk_norm_scale")
+    assert calls == [(width, scale * (64 / cfg.head_dim) ** 0.5), (width, scale)] * cfg.layers

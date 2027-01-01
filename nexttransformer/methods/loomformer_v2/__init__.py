@@ -11,7 +11,7 @@ Provides both:
   1. Pure-ATen reference path for CPU execution, `FakeTensorMode` cost auditing
      (`reference-aten-math-v2`, zero unknown ops), and step-0 control-flow parity.
   2. Fused CUDA BF16 Triton + Hopper FlashAttention-3 training path ported from
-     the official PyTorch LoomFormer engine, with fused Triton `m_ffn_norm`,
+     the official PyTorch LoomFormer engine (Apache-2.0, see LICENSE), with fused Triton `m_ffn_norm`,
      cuBLAS `addmm_` multi-projection backward (eliminating `aten::add_` fan-out),
      and opt-in NextTransformer `--speedups exact` integration (`WeightCast`,
      `ReluSquare`, `AddNorm`, `MixNorm`, `AddMixNorm`, `ValueResidual`).
@@ -202,6 +202,8 @@ def _cached_fused_linear(owner: nn.Module, cache_key: str, x: torch.Tensor, weig
         ver = (sp_patches.UPDATE[0], *(w._version for w in weights), *b_vers, dt)
     else:
         ver = (*(w._version for w in weights), *b_vers, dt)
+    # An inference tensor cannot be saved for backward after switching back to training.
+    ver = (x.device, torch.is_inference_mode_enabled(), *ver)
     entry = owner.__dict__.get(cache_key)
     if entry is None or entry[0] != ver:
         parts = [w.detach().to(dt) for w in weights]
@@ -604,10 +606,12 @@ class LoomAttention(CausalSelfAttention):
                 q_sub = qk_rmsnorm_scale_triton(q_sub, sc, self.key_eps)
                 k_sub = qk_rmsnorm_scale_triton(k_sub, sc, self.key_eps)
             else:
-                q_real = qk_rmsnorm_scale_triton(q_sub[..., : d + r], sc * math.sqrt((d + r) / d), self.key_eps)
-                k_real = qk_rmsnorm_scale_triton(k_sub[..., : d + r], sc, self.key_eps)
-                q_sub = F.pad(q_real, (0, qw - (d + r)))
-                k_sub = F.pad(k_real, (0, qw - (d + r)))
+                # Normalize only the active channels. Attention scales by the padded width.
+                active = d if self.rope_overwrite else d + r
+                q_real = qk_rmsnorm_scale_triton(q_sub[..., :active], sc * math.sqrt(qw / d), self.key_eps)
+                k_real = qk_rmsnorm_scale_triton(k_sub[..., :active], sc, self.key_eps)
+                q_sub = F.pad(q_real, (0, qw - active))
+                k_sub = F.pad(k_real, (0, qw - active))
 
         if ve is not None and self.ve_gate is not None and t > 1:
             if qw == d:
@@ -926,10 +930,10 @@ def check(config):
         raise ValueError("loomformer rope_dim cannot exceed head_dim when rope_overwrite is true")
     for gname in ("c_qk_init", "c_vo_init", "qk_norm_scale"):
         gval = float(config.option(gname))
-        if gval <= 0.0:
+        if not math.isfinite(gval) or gval <= 0.0:
             raise ValueError(f"loomformer {gname} must be positive")
     w_scale = float(config.option("write_gate_scale"))
-    if w_scale <= 0.0:
+    if not math.isfinite(w_scale) or w_scale <= 0.0:
         raise ValueError("loomformer write_gate_scale must be positive")
     for name in ("read_gate_init", "m_shift_init", "m_shift_init_min", "m_shift_init_max"):
         p = float(config.option(name))

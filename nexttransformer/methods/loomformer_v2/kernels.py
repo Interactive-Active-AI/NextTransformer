@@ -1,7 +1,8 @@
 """Fused Triton forward & backward autograd kernels for LoomFormer training in NextTransformer.
 
 Adapted from the official LoomFormer PyTorch training engine
-(https://github.com/Caiyun-AI/LoomFormer):
+(https://github.com/Caiyun-AI/LoomFormer, Apache-2.0, see LICENSE). The NextTransformer
+adaptation adds per-slot normalization, scaled writes and a CPU-safe import path.
   - `M`: `[rows, K * V]` (`rows = B * T`, `K = head_dim >= 16`, `V = d_k`, k-major)
   - `Q_sub, K_sub, V_sub`: `[B, T, N, QW]` in native BSHD layout (1-step shifted with a
     zero-padded trailing slot `t = T - 1` and `QW` aligned to FlashAttention `HEADDIM` buckets)
@@ -21,9 +22,8 @@ import torch
 import torch._C as _C
 import torch.nn.functional as F
 from torch._subclasses.fake_tensor import FakeTensor
-from torch.nn.attention import SDPBackend, sdpa_kernel
 
-from nanochat.flash_attention import flash_attn
+from nanochat.flash_attention import _sdpa_attention, flash_attn
 
 _len_torch_dispatch_stack = _C._len_torch_dispatch_stack
 _FA_HEADDIMS = (64, 96, 128, 160, 192, 224, 256)
@@ -551,7 +551,7 @@ if HAS_TRITON:
         return m_new
 
     @_loom_write_fwd_op.register_fake
-    def _(m_old, c1, g1, a1, c2, g2, a2, wb, n: int, k: int, v: int, write_eps: float, m_ffn_norm: bool = False):
+    def _(m_old, c1, g1, a1, c2, g2, a2, wb, n: int, k: int, v: int, write_eps: float, m_ffn_norm: bool = False, write_scale: float = 1.0):
         return m_old.new_empty((m_old.shape[0], k * v))
 
     @torch.library.custom_op("nt_loom_v2::loom_write_bwd", mutates_args=())
@@ -584,7 +584,7 @@ if HAS_TRITON:
         return dc1, dg1, da1, dc2, dg2, da2, dwb
 
     @_loom_write_bwd_op.register_fake
-    def _(dm_new, c1, g1, a1, c2, g2, a2, wb, n: int, k: int, v: int, write_eps: float, m_ffn_norm: bool = False):
+    def _(dm_new, c1, g1, a1, c2, g2, a2, wb, n: int, k: int, v: int, write_eps: float, m_ffn_norm: bool = False, write_scale: float = 1.0):
         return (
             c1.new_empty(c1.shape), g1.new_empty(g1.shape), a1.new_empty(a1.shape),
             c2.new_empty(c2.shape), g2.new_empty(g2.shape), a2.new_empty(a2.shape),
@@ -1817,11 +1817,8 @@ def strict_causal_attention_add_triton(
         y_sub_bshd = flash_attn.flash_attn_func(q_sub, k_sub, v_sub, causal=True, window_size=window)
     else:
         qt, kt, vt = q_sub.transpose(1, 2), k_sub.transpose(1, 2), v_sub.transpose(1, 2)
-        try:
-            with sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.CUDNN_ATTENTION]):
-                y_sub_bshd = F.scaled_dot_product_attention(qt, kt, vt, is_causal=True).transpose(1, 2)
-        except RuntimeError:
-            y_sub_bshd = F.scaled_dot_product_attention(qt, kt, vt, is_causal=True).transpose(1, 2)
+        # The non-FA3 buckets still need the same left window for long prompts.
+        y_sub_bshd = _sdpa_attention(qt, kt, vt, window, enable_gqa=False).transpose(1, 2)
     if y_sub_bshd.is_cuda and y_sub_bshd.dtype == torch.bfloat16 and y_sub_bshd.stride(-1) == 1:
         return _strict_attn_shift_add_fwd_op(y_sub_bshd, o_m, batch, t, n, k)
     y = F.pad(y_sub_bshd[:, :-1, :, :k], (0, 0, 0, 0, 1, 0))
@@ -1863,33 +1860,33 @@ def rope_rmsnorm_triton(x: torch.Tensor, gain: torch.Tensor, r: int, eps: float)
     return _RopeRMSNormFn.apply(x, gain, r, eps)
 
 
+if HAS_TRITON:
+    @triton.jit
+    def _qk_rmsnorm_scale_fwd_kernel(x_ptr, y_ptr, rstd_ptr, rows, eps, scale, BM: tl.constexpr, D: tl.constexpr, DP: tl.constexpr):
+        pid = tl.program_id(0)
+        rm = pid * BM + tl.arange(0, BM)
+        rd = tl.arange(0, DP)
+        mask = (rm[:, None] < rows) & (rd[None, :] < D)
+        offs = rm[:, None] * D + rd[None, :]
+        x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        rstd = tl.rsqrt(tl.sum(x * x, axis=1) * (1.0 / D) + eps)
+        tl.store(rstd_ptr + rm, rstd, mask=rm < rows)
+        tl.store(y_ptr + offs, (x * rstd[:, None] * scale).to(tl.bfloat16), mask=mask)
 
-@triton.jit
-def _qk_rmsnorm_scale_fwd_kernel(x_ptr, y_ptr, rstd_ptr, rows, eps, scale, BM: tl.constexpr, D: tl.constexpr, DP: tl.constexpr):
-    pid = tl.program_id(0)
-    rm = pid * BM + tl.arange(0, BM)
-    rd = tl.arange(0, DP)
-    mask = (rm[:, None] < rows) & (rd[None, :] < D)
-    offs = rm[:, None] * D + rd[None, :]
-    x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-    rstd = tl.rsqrt(tl.sum(x * x, axis=1) * (1.0 / D) + eps)
-    tl.store(rstd_ptr + rm, rstd, mask=rm < rows)
-    tl.store(y_ptr + offs, (x * rstd[:, None] * scale).to(tl.bfloat16), mask=mask)
 
-
-@triton.jit
-def _qk_rmsnorm_scale_bwd_kernel(dy_ptr, x_ptr, rstd_ptr, dx_ptr, rows, scale, BM: tl.constexpr, D: tl.constexpr, DP: tl.constexpr):
-    pid = tl.program_id(0)
-    rm = pid * BM + tl.arange(0, BM)
-    rd = tl.arange(0, DP)
-    mask = (rm[:, None] < rows) & (rd[None, :] < D)
-    offs = rm[:, None] * D + rd[None, :]
-    x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-    dy = tl.load(dy_ptr + offs, mask=mask, other=0.0).to(tl.float32) * scale
-    rstd = tl.load(rstd_ptr + rm, mask=rm < rows, other=0.0)
-    dot = tl.sum(dy * x, axis=1) * (1.0 / D)
-    dx = rstd[:, None] * (dy - x * (dot * rstd * rstd)[:, None])
-    tl.store(dx_ptr + offs, dx.to(tl.bfloat16), mask=mask)
+    @triton.jit
+    def _qk_rmsnorm_scale_bwd_kernel(dy_ptr, x_ptr, rstd_ptr, dx_ptr, rows, scale, BM: tl.constexpr, D: tl.constexpr, DP: tl.constexpr):
+        pid = tl.program_id(0)
+        rm = pid * BM + tl.arange(0, BM)
+        rd = tl.arange(0, DP)
+        mask = (rm[:, None] < rows) & (rd[None, :] < D)
+        offs = rm[:, None] * D + rd[None, :]
+        x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        dy = tl.load(dy_ptr + offs, mask=mask, other=0.0).to(tl.float32) * scale
+        rstd = tl.load(rstd_ptr + rm, mask=rm < rows, other=0.0)
+        dot = tl.sum(dy * x, axis=1) * (1.0 / D)
+        dx = rstd[:, None] * (dy - x * (dot * rstd * rstd)[:, None])
+        tl.store(dx_ptr + offs, dx.to(tl.bfloat16), mask=mask)
 
 
 class _QKRMSNormScaleFn(torch.autograd.Function):
@@ -1929,32 +1926,33 @@ def qk_rmsnorm_scale_triton(x: torch.Tensor, scale: float, eps: float) -> torch.
     return _QKRMSNormScaleFn.apply(x, scale, eps)
 
 
-@triton.jit
-def _perslot_mnorm_fwd_kernel(m_ptr, y_ptr, rstd_ptr, rows, eps, K: tl.constexpr, V: tl.constexpr, KP: tl.constexpr, VP: tl.constexpr):
-    row = tl.program_id(0).to(tl.int64)
-    rk = tl.arange(0, KP)
-    rv = tl.arange(0, VP)
-    mask = (rk[:, None] < K) & (rv[None, :] < V)
-    offs = row * (K * V) + rk[:, None] * V + rv[None, :]
-    x = tl.load(m_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-    rstd = tl.rsqrt(tl.sum(x * x, axis=0) * (1.0 / K) + eps)
-    tl.store(rstd_ptr + row * V + rv, rstd, mask=rv < V)
-    tl.store(y_ptr + offs, (x * rstd[None, :]).to(tl.bfloat16), mask=mask)
+if HAS_TRITON:
+    @triton.jit
+    def _perslot_mnorm_fwd_kernel(m_ptr, y_ptr, rstd_ptr, rows, eps, K: tl.constexpr, V: tl.constexpr, KP: tl.constexpr, VP: tl.constexpr):
+        row = tl.program_id(0).to(tl.int64)
+        rk = tl.arange(0, KP)
+        rv = tl.arange(0, VP)
+        mask = (rk[:, None] < K) & (rv[None, :] < V)
+        offs = row * (K * V) + rk[:, None] * V + rv[None, :]
+        x = tl.load(m_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        rstd = tl.rsqrt(tl.sum(x * x, axis=0) * (1.0 / K) + eps)
+        tl.store(rstd_ptr + row * V + rv, rstd, mask=rv < V)
+        tl.store(y_ptr + offs, (x * rstd[None, :]).to(tl.bfloat16), mask=mask)
 
 
-@triton.jit
-def _perslot_mnorm_bwd_kernel(dy_ptr, m_ptr, rstd_ptr, dx_ptr, rows, K: tl.constexpr, V: tl.constexpr, KP: tl.constexpr, VP: tl.constexpr):
-    row = tl.program_id(0).to(tl.int64)
-    rk = tl.arange(0, KP)
-    rv = tl.arange(0, VP)
-    mask = (rk[:, None] < K) & (rv[None, :] < V)
-    offs = row * (K * V) + rk[:, None] * V + rv[None, :]
-    x = tl.load(m_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-    dy = tl.load(dy_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-    rstd = tl.load(rstd_ptr + row * V + rv, mask=rv < V, other=0.0)
-    dot = tl.sum(dy * x, axis=0) * (1.0 / K)
-    dx = rstd[None, :] * (dy - x * (dot * rstd * rstd)[None, :])
-    tl.store(dx_ptr + offs, dx.to(tl.bfloat16), mask=mask)
+    @triton.jit
+    def _perslot_mnorm_bwd_kernel(dy_ptr, m_ptr, rstd_ptr, dx_ptr, rows, K: tl.constexpr, V: tl.constexpr, KP: tl.constexpr, VP: tl.constexpr):
+        row = tl.program_id(0).to(tl.int64)
+        rk = tl.arange(0, KP)
+        rv = tl.arange(0, VP)
+        mask = (rk[:, None] < K) & (rv[None, :] < V)
+        offs = row * (K * V) + rk[:, None] * V + rv[None, :]
+        x = tl.load(m_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        dy = tl.load(dy_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        rstd = tl.load(rstd_ptr + row * V + rv, mask=rv < V, other=0.0)
+        dot = tl.sum(dy * x, axis=0) * (1.0 / K)
+        dx = rstd[None, :] * (dy - x * (dot * rstd * rstd)[None, :])
+        tl.store(dx_ptr + offs, dx.to(tl.bfloat16), mask=mask)
 
 
 class _PerSlotMNormFn(torch.autograd.Function):

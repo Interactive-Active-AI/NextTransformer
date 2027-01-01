@@ -18,7 +18,8 @@ The calibrated formal configuration uses 24 full-attention layers (`width = 1536
 ## Audit and Reproducibility
 
 - **Read-only cumulative audit**: `evidence/audits/loomformer_v2.json` (`ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0`).
-- **Admitted configuration and cost proof**: `configs/residual/loomformer_v2.json`, `evidence/costs/loomformer_v2-2026-12-30/`.
+- **Configuration and original cost proof**: `configs/residual/loomformer_v2.json`, `evidence/costs/loomformer_v2-2026-12-30/`.
+- The configuration now points to the post-fix audit in `evidence/costs/loomformer_v2-compat-2027-01-01/`. The model hash, operator counts and training FLOPs per token match the original proof.
 - **Exported run record**: `results/runs/loomformer_v2.json` (189 periodic validations, 6 full CORE-22 evaluations, independent final BPB).
 
 ## Scope and Limitations
