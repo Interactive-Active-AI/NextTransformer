@@ -5,6 +5,7 @@ export const REPO_API = 'https://api.github.com/repos/Interactive-Active-AI/Next
 export const REPO_FILE = REPO_URL+'/blob/main/';
 export const DISCUSSIONS_URL = REPO_URL+'/discussions';
 export const GYM_URL = REPO_FILE+'gym/README.md';
+export const FLASH_POST_URL = BLOG_URL+'flash-residuals/';
 export const ARENA_POST_URL = BLOG_URL+'arena-v2/';
 export const ARENA_TRACE_URL = ARENA_POST_URL+'trace/';
 

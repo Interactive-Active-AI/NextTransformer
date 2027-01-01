@@ -8,6 +8,7 @@
 <a href="https://interactive-active-ai.github.io/NextTransformer/"><img src=".github/assets/readme/button-observatory-zh.webp" alt="进入观测站" height="60"></a>
 <a href="https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/"><img src=".github/assets/readme/button-docs-zh.webp" alt="阅读文档" height="60"></a>
 <a href="#快速开始"><img src=".github/assets/readme/button-quickstart-zh.webp" alt="快速开始" height="60"></a>
+<a href="https://interactive-active-ai.github.io/NextTransformer/#flash-residuals"><img src=".github/assets/readme/button-flash-residuals.webp" alt="Flash Residuals" height="60"></a>
 </p>
 
 <p>
@@ -35,6 +36,7 @@ AI agent 也可以在完全相同的规则下研究新架构。
 
 ## 新闻
 
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2027-01-01** · **[Flash Residuals](#flash-residuals)** 提供可独立使用的 PyTorch 残差连接库。在[交互页面](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals)观看 mHC 如何读写多条残差流，切换批量大小，对比训练耗时和显存占用。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-17** · **容量守恒与训前预检协议**正式上线，覆盖 Dense（[`dense-conservation-v1`](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/protocol/admission/)）与 MoE（[`moe-conservation-v1`](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/protocol/)）双赛道：Dense 限制查表参数上限 704.6M、计算参数密度下限 ρ_compute ≥ 3.0 FLOPs/param/token 及持久训练状态 ≤ 32 GiB；MoE 严格禁用 value embedding 与任何额外查表，并约束总参数量 ≤ 1.50×、训练状态 ≤ 1.60× 基线；可通过 `python -m nexttransformer.checks.preflight` 及 `--formal` 在正式开训前数秒内自动完成合规校验。两项规则生效前超出 Dense 查表上限的 Arena 条目（**Hydra** 与 **N-gram AttnRes-Canon**）已退回至[竞技场](https://interactive-active-ai.github.io/NextTransformer/#arena)单独展示，不再出现在主模型排行榜与图谱中。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-15** · **[NextTransformer 0.2.0](#dense-与-moe-的统一架构接口)** 已在 [PyPI](https://pypi.org/project/nexttransformer/0.2.0/) 发布。[65 个 Dense 和 MoE 方法](https://huggingface.co/spaces/NextTransformer/Methods)均可通过 PyTorch 和 Hugging Face Transformers 调用。
 - <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2026-12-14** · **[MoRE](moe/methods/more/)**（多通道残差丰富化）上线 [d768-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) 与 [d1024-240tpp](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) 两档 MoE 榜单，配套研究笔记 [On the Design of Enriching Residuals](https://selen-suyue.github.io/biosite/post/on-the-design-of-enriching-residuals/)。由 [@Selen-Suyue](https://github.com/Selen-Suyue) 和 [@Enderfga](https://github.com/Enderfga) 共同提交。
@@ -284,11 +286,40 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 
 ## Flash Residuals
 
-[`flash_residuals/`](flash_residuals/README.md) 是 NextTransformer 内置的零反向依赖 Triton 融合残差算子与参考实现库，覆盖 16+ 类现代残差连接（`mHC`、`SimpleHC`、`HC`、`AttnRes`、`MSAR`、`ButterflyRes`、`iHC`、`MoRE`、`Gated Residual`、`Single-Pass mHC`、`Multi-Query Block AttnRes`、`xHC`、`ReZero`、`LayerScale` 及 6 个前沿研究型算子）。
+[观看视频与交互演示](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) · [独立包](flash_residuals/README.md) · [基准测试](flash_residuals/benchmarks/README.md) · [使用指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/flash-residuals/) · [中文博客](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/) · [English blog](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/)
 
-- 配置决定算法，`--speedups` 选择实现。`--formal` 只接受 `exact` 范围内的加速项。BF16 快速路径仅用于研究。回放中的逐位一致性取决于具体算子和训练设置。
-- 在 8 张 `sm_80` GPU 上，Dense 2K 的 mHC 加速 **1.58×**（`exact`）或 **2.26×**（`exact,mhc_fast`），SimpleHC **1.63×**，HC **1.47×**。MoE d768 的 mHC、HC、SimpleHC、iHC 和 MoRE 分别加速 **1.18×、1.12×、1.07×、1.06×、1.09×**。MoRE 将微批量从参考实现的 4 提至 8 时达到 **1.38×**，参考实现在 8 时显存不足。
-- 详见 [Flash Residuals 说明文档](flash_residuals/README.md)、[`sm_80` 基准报告](flash_residuals/benchmarks/reports/sm80.md) 与 [Flash Residuals 使用指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/flash-residuals/)。
+[Flash Residuals](flash_residuals/README.md#operator-coverage) 为 mHC、SimpleHC、AttnRes 和 MoRE 等 16 种以上的残差连接提供 PyTorch 参考实现和 GPU 加速算子。
+
+普通残差连接把一层的输出加回输入。**mHC** 在层与层之间保留多条残差流。它先从各条流中加权读出一个向量，交给注意力层或 MLP 处理，再把原有的流相互混合，将这一层的更新分别写回。mHC 的快速路径把混合与写回合并在一起，省去了先把混合结果存入显存、再读出来的开销。
+
+<a href="https://interactive-active-ai.github.io/NextTransformer/#flash-residuals"><img src="website/public/flash-residuals/poster.webp" alt="观看 Flash Residuals 视频，了解四条残差流如何通过一层 mHC" width="100%"></a>
+
+**能省多少时间和显存？** 在 2026 年 12 月的[单卡基准测试](flash_residuals/benchmarks/measurements/batch_sm90.json)中，同一个四流 mHC 模型换用优化实现后，训练速度达到 PyTorch 参考实现的 **2.71 倍**，峰值显存分配量减少了 **13.12 GiB**。
+
+| 单张 80 GB SM90 GPU 上的 mHC | 每步训练耗时 | 峰值显存分配量 |
+|---|---:|---:|
+| PyTorch 参考实现 | 677.87 ms | 62.84 GiB |
+| Flash Residuals（`mhc_fast`） | 250.22 ms | 49.72 GiB |
+
+两次测试都用 23 层、宽度为 1,536 的模型，每批 8 条序列，每条 2,048 个 token。每步包括前向、反向和 AdamW 参数更新，预热 3 步后取 6 步的平均耗时。作为参照，普通 Dense 模型每步用时 215.36 ms。
+
+- **在 PyTorch 中使用。** 在仓库根目录运行 `python -m pip install './flash_residuals[triton]'` 即可单独安装，无需安装 NextTransformer。支持 `fused` 参数的算子可以用 `fused=False` 在 CPU 或 GPU 上运行 PyTorch 参考实现。
+- **在 NextTransformer 中训练。** 在模型配置里选残差连接，用 `--speedups` 选实现。正式训练只允许 `exact` 范围内的加速项，完整训练回放仍可能出现数值差异。BF16 快速实现仅用于研究。
+- **试验新设计。** 参考 [Gated Residual 和 Single-Pass mHC 插件](flash_residuals/examples/plugins/README.md)，可以在保留原有训练循环的情况下接入新方法。
+
+<details>
+<summary>查看 Dense 和 MoE 的八卡训练结果</summary>
+
+[这组短程训练](flash_residuals/benchmarks/reports/sm80.md)使用 8 张 SM80 GPU，每步处理 262,144 个 token。每个加速比都与相同微批量下该方法的参考实现比较。除 mHC（`exact`）外，其余各列都启用了研究用加速项。
+
+| 训练配置 | mHC（`exact`） | mHC（快速） | SimpleHC | HC | iHC | MoRE |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense 2K | 1.58× | 2.26× | 1.63× | 1.47× | — | — |
+| MoE d768 | 1.09× | 1.18× | 1.07× | 1.12× | 1.06× | 1.09× |
+
+表中 MoRE 的微批量为 4。把微批量调到 8 后，参考实现显存不足，优化实现仍能运行，速度达到微批量为 4 时参考实现的 1.38 倍。
+
+</details>
 
 ## 基于 NextTransformer 的项目
 

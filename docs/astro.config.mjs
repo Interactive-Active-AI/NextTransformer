@@ -36,6 +36,7 @@ export default defineConfig({
           'getting-started/library', 'getting-started/installation', 'getting-started/quick-start',
           'getting-started/data', 'getting-started/models', 'getting-started/repository',
         ]),
+        { slug: 'guides/flash-residuals', label: 'Flash Residuals', badge: { text: 'API', variant: 'note' } },
         group('Protocol', '协议', [
           'protocol/overview', 'protocol/data-and-evaluation', 'protocol/model-shell', 'protocol/training',
           'protocol/compute', 'protocol/admission', 'protocol/validation', 'protocol/results', 'protocol/versions',
@@ -43,7 +44,7 @@ export default defineConfig({
         ]),
         group('Methods', '方法', ['methods/zoo', 'methods/sources', 'methods/configurations']),
         group('Guides', '指南', [
-          'guides/training', 'guides/flash-residuals', 'guides/configuration', 'guides/plugins', 'guides/submit-a-result', 'guides/reproduce',
+          'guides/training', 'guides/configuration', 'guides/plugins', 'guides/submit-a-result', 'guides/reproduce',
           'guides/metrics', 'guides/changing-shared-code',
         ]),
         group('Results', '结果', [

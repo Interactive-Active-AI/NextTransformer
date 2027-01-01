@@ -1,0 +1,171 @@
+---
+title: Flash Residuals 残差连接
+description: 用 PyTorch 跑通四路残差连接，核对融合内核的输出和梯度，再为 Dense 或 MoE 训练选择 Exact 或 Fast。
+---
+
+import ResidualFlow from '../../../../components/ResidualFlow.astro';
+
+普通残差连接把子层的输出加回输入。如果想给每个 token 保留四路信息，或者让当前层直接读取前面几层的输出，该怎么做？
+
+**Flash Residuals** 提供这些残差连接的 PyTorch 模块，以及用于加速训练的 Triton 和 CUDA 融合内核。你可以把模块接到自己的模型里，也可以在 NextTransformer 训练时直接开启相应的加速选项。
+
+[查看实测结果](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) · [阅读设计思路](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/) · [浏览源码](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals)
+
+## 跟着一个 token 看懂 mHC
+
+以 mHC（Manifold Hyper-Connections）为例。每个 token 保留四个向量，每个向量是一路残差。残差状态的总宽度变成原来的四倍，注意力层或前馈层接收的仍是一个原宽度的向量。点选下图中的步骤，看看它们如何配合。
+
+<ResidualFlow chinese />
+
+读取权重、混合矩阵和写入权重都由当前输入决定。代码中的 `read` 一次算出子层输入、混合后的四路向量和写入权重。子层算完后，`write` 再把更新写回四路。
+
+## 先在 CPU 上跑一次
+
+如果已安装 PyTorch，可以直接在 NextTransformer 仓库根目录运行下面的代码。想在其他项目里使用，先从仓库根目录执行 `python -m pip install ./flash_residuals`。独立包支持 Python 3.10–3.13。
+
+这里用线性层代替注意力层，方便看清数据怎么走。`x` 的四个维度依次是批量大小、序列长度、残差路数和每路宽度。示例无需数据集或模型权重。
+
+```python
+import torch
+from flash_residuals import ManifoldHyperConnection
+
+torch.manual_seed(42)
+x = torch.randn(2, 16, 4, 256, requires_grad=True)
+link = ManifoldHyperConnection(width=256, streams=4, fused=False)
+layer = torch.nn.Linear(256, 256, bias=False)
+
+h, mixed, weights = link.read(x)
+y = link.write(mixed, layer(h), weights)
+y.square().mean().backward()
+
+assert h.shape == (2, 16, 256)
+assert y.shape == x.shape
+assert torch.isfinite(x.grad).all()
+print(tuple(y.shape))
+```
+
+输出形状是 `(2, 16, 4, 256)`，可以直接传给下一组残差连接。接入自己的模型时，把 `layer` 换成注意力层或前馈层，为每个子层各建一个连接。如果初始词向量的形状是 `[B, T, D]`，可用 `embedding.unsqueeze(2).expand(-1, -1, 4, -1).contiguous()` 初始化四路。
+
+## 该选哪种残差连接
+
+| 想做什么 | 可以从这里开始 |
+| --- | --- |
+| 学习每次更新要加多少 | `ReZero` 学一个缩放系数，`LayerScale` 为每个通道分别学习系数。 |
+| 同时保留多路信息 | `HyperConnection` 学习如何混合各路。`ManifoldHyperConnection` 还会反复对混合矩阵的行和列做归一化。 |
+| 让当前层读取前面几层的输出 | `AttentionResidualRead` 给不同深度的输出分配权重。`MultiQueryAttentionResidualRead` 把多次查询合在一起算。 |
+| 用额外计算换取更低的显存占用 | `GatedResidual` 的 `save_read_gate=True` 会为反向传播保留读门信息。设为 `False` 则在反向时重算。 |
+| 减少混合各路的次数 | SimpleHC 把几个子层编成一组，参见[分组实现](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/modules/simplehc.py)。 |
+
+[算子对照表](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/README.md#operator-coverage) 还列出了 Block MSAR、ButterflyRes、iHC、MoRE、Single-Pass mHC、xHC 等方法。可以按名称查找 PyTorch 参考实现和对应的加速算子。各方法支持的内核有所不同。
+
+## 选择训练模式
+
+在 mHC 模块里，两个开关分别控制执行方式和数值精度。
+
+- **用哪个实现。** `fused=False` 强制使用 PyTorch 参考实现。省略 `fused` 时自动选择。训练时显式传入 `fused=True`，若输入不满足融合条件就会报错，方便确认测试确实跑到了融合内核。
+- **如何舍入。** mHC 默认使用 `exact=True`，融合算子按参考实现的舍入顺序计算。设为 `exact=False` 后，符合条件的输入会使用 Fast BF16 实现。舍入顺序可能变化，需要在你的训练任务上验证。
+
+Exact 的约定只覆盖相应算子。模型里其他梯度求和或专家路由等操作仍可能影响训练轨迹。例如，[公开的 Dense 回放结果](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope)显示，HC、mHC 和 AttnRes 的 logits 逐位相同，但完整模型的部分梯度仍有差异。
+
+### 在 GPU 上对照融合内核与 PyTorch
+
+下面是一个独立示例，需要支持 BF16 的 CUDA GPU 和 Triton。保持模型处于训练模式并开启梯度。两次计算共用同一份输入和参数，分别以零容差核对输出和输入梯度。
+
+```python
+import torch
+from flash_residuals import ManifoldHyperConnection
+
+torch.manual_seed(42)
+link = ManifoldHyperConnection(width=256, streams=4).cuda()
+x = torch.randn(2, 16, 4, 256, device="cuda", dtype=torch.bfloat16)
+
+def run(fused):
+    state = x.detach().requires_grad_()
+    h, mixed, weights = link.read(state, fused=fused)
+    y = link.write(mixed, torch.tanh(h), weights, fused=fused)
+    dx, = torch.autograd.grad(y.float().square().mean(), state)
+    return y.detach(), dx
+
+torch.testing.assert_close(run(True), run(False), rtol=0, atol=0)
+```
+
+如果无法启用融合，先核对输入的数据类型、形状和内存布局。需要在不同设备上运行时，可让模块自动选择实现。测试 Fast 时，记录数值差异，并继续检查多步参数更新后的变化。
+
+## 从仓库根目录启动训练
+
+配置文件选择模型架构，`--speedups` 选择启用哪些实现。不传这个参数就能得到基线。正式训练只允许 `exact` 或它的子集。**Fast 仅用于研究。** 即使和 `exact` 一起启用，仍然不能用于 `--formal`。
+
+| 训练入口 | Exact 选项举例 | 仅限研究的残差选项 |
+| --- | --- | --- |
+| [Dense 2K](../training/) | `hyper_connection`、`depth_attention` | `hc_fast`、`mhc_fast`、`simplehc_fast` |
+| [MoE 4K](../../moe/overview/) | `hc`、`mhc` | `hc_fast`、`mhc_fast`、`simplehc`、`ihc`、`more` |
+
+<details>
+<summary>展开查看四条八卡训练命令</summary>
+
+先把 `DENSE_RESOURCES` 或 `MOE_RESOURCES` 设为对应赛道准备好的资源目录。每次只运行一条命令。带 `--formal` 的命令会启动完整正式训练，需要使用已获准入的配置。
+
+```bash
+# Dense mHC, formal
+torchrun --nproc_per_node 8 -m nexttransformer.train \
+  --config configs/residual/mhc.json --formal --speedups exact \
+  --resources "$DENSE_RESOURCES" --micro-batch 4 --output runs/dense-mhc-exact
+
+# Dense SimpleHC, research
+torchrun --nproc_per_node 8 -m nexttransformer.train \
+  --config configs/residual/simplehc.json --speedups exact,simplehc_fast \
+  --resources "$DENSE_RESOURCES" --micro-batch 4 --output runs/dense-simplehc-fast
+
+# MoE mHC, formal
+torchrun --nproc_per_node 8 -m moe.train \
+  --config moe/configs/d768-240tpp/mhc.json --formal --speedups exact \
+  --resources "$MOE_RESOURCES" --output runs/moe-mhc-exact
+
+# MoE MoRE, research
+torchrun --nproc_per_node 8 -m moe.train \
+  --config moe/configs/d768-240tpp/more.json --micro-batch 8 --speedups more \
+  --resources "$MOE_RESOURCES" --output runs/moe-more-fast
+```
+
+</details>
+
+## 扩展与验证
+
+1. **先写参考实现。** 在 [`flash_residuals/ops`](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/ops) 中用直接的 PyTorch 表达式写出计算过程，把可训练参数放进[模块](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/modules)。用同一份参数和输入，核对输出、输入梯度及每个参数的梯度。
+2. **确认走到了加速路径。** 显式要求融合。除了常用形状，也测一次不连续的梯度，再给一个自动模式下应回退到参考实现的输入。从仓库根目录执行 `python -m pytest -q flash_residuals/tests`。
+3. **区分单步误差和多步累积。** 在一张 GPU 上分别运行下面两条命令。第一条让两套模型各自更新，第二条每步都把参考模型的参数复制给候选模型。如果只有第一条出现偏差，就要检查差异如何随参数更新逐步放大。
+
+```bash
+python -m flash_residuals.benchmarks.verify_parity --methods mhc --steps 50
+python -m flash_residuals.benchmarks.verify_parity --methods mhc --steps 50 --shared-weights
+```
+
+[验证脚本](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/verify_parity.py) 检查所有步骤中的最大相对误差。默认上限为**损失 0.1%、梯度范数 1%**。这两项用于短程数值检查。训练速度和峰值显存可按[基准测试指南](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/README.md)另行测量。
+
+想在训练器中试验新架构，请参考[插件指南](../plugins/)。[实验插件](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/examples/plugins) 展示了如何将独立模块接入 Dense 和 MoE。这些示例只随仓库提供。
+
+## 八卡端到端计时
+
+以 Dense mHC 为例，启用 `exact` 后，每步从 2,532.6 毫秒降到 1,600.5 毫秒。再加上 `mhc_fast`，降到 1,120.2 毫秒。这是一套具体环境下的实测结果。在自己的硬件上比较时，请保持批量大小和每步处理的 token 数一致。
+
+<details>
+<summary>查看公开测试配置和全部八组对照</summary>
+
+使用 8 张 80 GiB `sm_80` GPU、PyTorch 2.9.1+cu128 和 Triton 3.5.1，每步处理 262,144 个 token。配对测试交替运行两轮，每轮预热 10 步并计时 30 步。Dense 的计时使用短测配置，每卡累积 4 个微批次。显存列比较参考实现和最快实现。
+
+MoRE 在微批量为 4 时加速 **1.092×**。另一次测试中，参考实现在微批量为 8 时显存不足，快速实现每步耗时 1,071.57 毫秒，峰值为 65.90 GiB。与微批量为 4 的参考实现相比，加速为 **1.382×**。
+
+| 赛道 | 方法 | `--speedups` | ms/step | 端到端加速 | 峰值显存 / 卡 |
+|---|---|---|---:|---:|---:|
+| Dense 2K | SimpleHC | `exact,simplehc_fast` | 1563.4 → **959.2** | **1.630×** | 35.48 → **29.365 GiB** |
+| Dense 2K | mHC | `exact` / `exact,mhc_fast` | 2532.6 → 1600.5 / **1120.2** | **1.582×** / **2.261×** | 41.28 → **31.71 GiB** |
+| Dense 2K | HC | `exact` / `exact,hc_fast` | 2480.4 → 2026.8 / **1687.5** | **1.224×** / **1.470×** | 44.47 → **32.94 GiB** |
+| MoE d768 | HC | `exact` / `hc_fast` | 1138.2 → 1109.9 / **1018.5** | 1.026× / **1.118×** | 66.17 → **63.37 GiB** |
+| MoE d768 | mHC | `exact` / `mhc_fast` | 1100.4 → 1011.5 / **930.9** | **1.088×** / **1.182×** | 72.00 → **65.81 GiB** |
+| MoE d768 | SimpleHC | `simplehc` | 984.6 → **921.7** | **1.068×** | 68.67 → **66.73 GiB** |
+| MoE d768 | iHC (Hy4) | `ihc` | 1005.1 → **947.1** | **1.061×** | 71.48 → **68.25 GiB** |
+| MoE d768 | MoRE | `more`（微批量为 4） | 1480.8 → **1355.8** | **1.092×** | 44.87 → **41.77 GiB** |
+
+[实测报告及原始数据](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md)
+
+</details>

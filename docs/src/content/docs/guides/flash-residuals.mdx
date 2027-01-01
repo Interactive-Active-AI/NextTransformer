@@ -1,0 +1,176 @@
+---
+title: Flash Residuals
+description: Run a four-stream residual connection in PyTorch, check it against a fused GPU kernel, and choose Exact or Fast for Dense and MoE training.
+---
+
+import ResidualFlow from '../../../components/ResidualFlow.astro';
+
+An ordinary residual connection adds a sublayer's output back to its input. What if you want to keep four versions of each token, or read from several earlier layers?
+
+**Flash Residuals** gives you PyTorch modules for trying those designs and fused Triton and CUDA kernels for training them. You can use the modules in your own model or enable selected kernels in NextTransformer.
+
+[Explore the results](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) · [Read the design notes](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/) · [Browse the source](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals)
+
+## Follow one token through mHC
+
+Manifold Hyper-Connections (mHC) keeps several vectors, or **streams**, per token. With four streams, the residual state is four times as wide. The attention layer or MLP still receives one vector of the original width. Select a step to trace the calculation.
+
+<ResidualFlow />
+
+The same input determines the read weights, the mixing matrix and the write weights. The `read` call below computes all three and returns the sublayer input, the mixed state and the write weights. After the sublayer runs, `write` combines its output with the mixed state.
+
+## Run it on CPU
+
+From a NextTransformer checkout with PyTorch installed, run Python at the repository root. To import the package from another project, install it once from that root with `python -m pip install ./flash_residuals`. The standalone package supports Python 3.10–3.13.
+
+Start with a linear layer in place of attention. The four axes of `x` are batch, tokens, streams and width. This example needs no data files or checkpoint.
+
+```python
+import torch
+from flash_residuals import ManifoldHyperConnection
+
+torch.manual_seed(42)
+x = torch.randn(2, 16, 4, 256, requires_grad=True)
+link = ManifoldHyperConnection(width=256, streams=4, fused=False)
+layer = torch.nn.Linear(256, 256, bias=False)
+
+h, mixed, weights = link.read(x)
+y = link.write(mixed, layer(h), weights)
+y.square().mean().backward()
+
+assert h.shape == (2, 16, 256)
+assert y.shape == x.shape
+assert torch.isfinite(x.grad).all()
+print(tuple(y.shape))
+```
+
+The output is `(2, 16, 4, 256)`. Pass it to the next connection. Replace `layer` with your attention or feed-forward sublayer and give each sublayer its own connection. For a conventional embedding of shape `[B, T, D]`, start with `embedding.unsqueeze(2).expand(-1, -1, 4, -1).contiguous()`.
+
+## Choose a connection
+
+| If you want to… | Start with |
+| --- | --- |
+| Learn how strongly to add an update | `ReZero` learns one scale. `LayerScale` learns one per channel. |
+| Keep several streams | `HyperConnection` learns how to mix them. `ManifoldHyperConnection` repeatedly normalizes the rows and columns of the mixing matrix. |
+| Let a layer read earlier outputs | `AttentionResidualRead` assigns weights across depth. `MultiQueryAttentionResidualRead` computes several reads together. |
+| Trade compute for activation memory | `GatedResidual` can keep the read gate information for backward with `save_read_gate=True` or recompute it with `False`. |
+| Reduce the number of times you mix streams | SimpleHC groups several sublayers. See the [grouped implementation](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/modules/simplehc.py). |
+
+The [operator table](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/README.md#operator-coverage) also covers Block MSAR, ButterflyRes, iHC, MoRE, Single-Pass mHC, xHC and the research operators. Each row lists a family and its reference implementation. Kernel coverage varies by family.
+
+## Choose a training mode
+
+Two choices matter when using the mHC module.
+
+- **Where to run.** `fused=False` uses the PyTorch reference. Leave `fused` unset for automatic selection. During training, use `fused=True` to require fusion and surface unsupported inputs as errors.
+- **How to round.** `exact=True` is the default for mHC. Its fused operators target the reference's rounding order. `exact=False` selects the Fast BF16 implementation when eligible. Fast can change rounding. Measure the effect on your training run.
+
+Exact applies to the operations it covers. Other parts of a model, such as gradient reductions and expert routing, can still change a training trajectory. For example, the [published Dense replay](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md#3-numerical-scope) matched logits bit for bit for HC, mHC and AttnRes, while some full-model gradients differed.
+
+### Compare a fused GPU call with PyTorch
+
+This independent example requires a CUDA GPU with BF16 support and Triton. Run it in training mode with gradients enabled. It uses the same inputs and parameters for both calls, then checks the output and the input gradient with zero tolerance.
+
+```python
+import torch
+from flash_residuals import ManifoldHyperConnection
+
+torch.manual_seed(42)
+link = ManifoldHyperConnection(width=256, streams=4).cuda()
+x = torch.randn(2, 16, 4, 256, device="cuda", dtype=torch.bfloat16)
+
+def run(fused):
+    state = x.detach().requires_grad_()
+    h, mixed, weights = link.read(state, fused=fused)
+    y = link.write(mixed, torch.tanh(h), weights, fused=fused)
+    dx, = torch.autograd.grad(y.float().square().mean(), state)
+    return y.detach(), dx
+
+torch.testing.assert_close(run(True), run(False), rtol=0, atol=0)
+```
+
+If fusion is unavailable, check the input dtype, shape and layout first. Use automatic selection for portability. When testing Fast, record numerical differences and check several optimizer steps.
+
+## Launch training from the repository root
+
+The model configuration selects the architecture. The trainer's `--speedups` option chooses which implementations to enable. Omit it for the baseline. Formal runs accept only selections within `exact`. **Fast is for research runs.** Combining it with `exact` still makes the selection research-only.
+
+| Trainer | Exact examples | Research-only residual options |
+| --- | --- | --- |
+| [Dense 2K](../training/) | `hyper_connection`, `depth_attention` | `hc_fast`, `mhc_fast`, `simplehc_fast` |
+| [MoE 4K](../../moe/overview/) | `hc`, `mhc` | `hc_fast`, `mhc_fast`, `simplehc`, `ihc`, `more` |
+
+<details>
+<summary>Show the four eight-GPU training commands</summary>
+
+Set `DENSE_RESOURCES` or `MOE_RESOURCES` to the prepared directory for that track. Run one command at a time. Commands with `--formal` start full training and require an admitted configuration.
+
+```bash
+# Dense mHC, formal
+torchrun --nproc_per_node 8 -m nexttransformer.train \
+  --config configs/residual/mhc.json --formal --speedups exact \
+  --resources "$DENSE_RESOURCES" --micro-batch 4 --output runs/dense-mhc-exact
+
+# Dense SimpleHC, research
+torchrun --nproc_per_node 8 -m nexttransformer.train \
+  --config configs/residual/simplehc.json --speedups exact,simplehc_fast \
+  --resources "$DENSE_RESOURCES" --micro-batch 4 --output runs/dense-simplehc-fast
+
+# MoE mHC, formal
+torchrun --nproc_per_node 8 -m moe.train \
+  --config moe/configs/d768-240tpp/mhc.json --formal --speedups exact \
+  --resources "$MOE_RESOURCES" --output runs/moe-mhc-exact
+
+# MoE MoRE, research
+torchrun --nproc_per_node 8 -m moe.train \
+  --config moe/configs/d768-240tpp/more.json --micro-batch 8 --speedups more \
+  --resources "$MOE_RESOURCES" --output runs/moe-more-fast
+```
+
+</details>
+
+## Extend and verify
+
+1. **Write a reference first.** Start in [`flash_residuals/ops`](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/ops) with the simplest PyTorch expression. Expose trainable parameters through a [module](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/modules). Compare the output, input gradients and every parameter gradient using identical weights and inputs.
+2. **Check the optimized path.** Request fusion explicitly. Test supported shapes, a non-contiguous gradient and an input that should fall back in automatic mode. Run `python -m pytest -q flash_residuals/tests` from the repository root.
+3. **Separate local error from training drift.** On one GPU, run the checks below. The first updates two models independently. The second copies reference weights into the candidate at every step. A gap that appears only in the first run points to differences accumulating across updates.
+
+```bash
+python -m flash_residuals.benchmarks.verify_parity --methods mhc --steps 50
+python -m flash_residuals.benchmarks.verify_parity --methods mhc --steps 50 --shared-weights
+```
+
+The [checker](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/verify_parity.py) measures the largest relative difference across all steps. Its default limits are **0.1% for loss** and **1% for gradient norm**. These are short-run diagnostics. Confirm performance separately with the [benchmark guide](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/README.md).
+
+To try a new architecture in the trainer, follow the [plugin guide](../plugins/). The [experimental plugins](https://github.com/Interactive-Active-AI/NextTransformer/tree/main/flash_residuals/examples/plugins) show how to connect a standalone module to Dense and MoE. They ship in the checkout only.
+
+## Eight-GPU training step timings
+
+For Dense mHC, enabling `exact` reduced step time from 2,532.6 to 1,600.5 ms. Adding `mhc_fast` reduced it to 1,120.2 ms. These are measurements on one setup. Use the same batch size and token count when comparing implementations on your hardware.
+
+<details>
+<summary>See the published training setup and all eight comparisons</summary>
+
+The runs use eight 80 GiB `sm_80` GPUs, PyTorch 2.9.1+cu128 and Triton 3.5.1
+with 262,144 tokens per update. Paired runs alternate two rounds of 10 warmup
+and 30 timed steps. Dense timings use a smoke schedule with four microbatches
+per GPU. Peak memory compares the reference with the fastest variant.
+
+MoRE achieved **1.092×** at microbatch 4. In a separate test at microbatch 8,
+the reference ran out of memory and the fast path took 1,071.57 ms per update
+with a 65.90 GiB peak. That gives **1.382×** against the microbatch-4 reference.
+
+| Track | Method | Speedup spec | ms/step | Speedup | Peak VRAM / GPU |
+|---|---|---|---:|---:|---:|
+| Dense 2K | SimpleHC | `exact,simplehc_fast` | 1563.4 → **959.2** | **1.630×** | 35.48 → **29.365 GiB** |
+| Dense 2K | mHC | `exact` / `exact,mhc_fast` | 2532.6 → 1600.5 / **1120.2** | **1.582×** / **2.261×** | 41.28 → **31.71 GiB** |
+| Dense 2K | HC | `exact` / `exact,hc_fast` | 2480.4 → 2026.8 / **1687.5** | **1.224×** / **1.470×** | 44.47 → **32.94 GiB** |
+| MoE d768 | HC | `exact` / `hc_fast` | 1138.2 → 1109.9 / **1018.5** | 1.026× / **1.118×** | 66.17 → **63.37 GiB** |
+| MoE d768 | mHC | `exact` / `mhc_fast` | 1100.4 → 1011.5 / **930.9** | **1.088×** / **1.182×** | 72.00 → **65.81 GiB** |
+| MoE d768 | SimpleHC | `simplehc` | 984.6 → **921.7** | **1.068×** | 68.67 → **66.73 GiB** |
+| MoE d768 | iHC (Hy4) | `ihc` | 1005.1 → **947.1** | **1.061×** | 71.48 → **68.25 GiB** |
+| MoE d768 | MoRE | `more` (microbatch 4) | 1480.8 → **1355.8** | **1.092×** | 44.87 → **41.77 GiB** |
+
+[Measurement report and raw data](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/benchmarks/reports/sm80.md)
+
+</details>

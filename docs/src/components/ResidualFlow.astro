@@ -1,0 +1,171 @@
+---
+interface Props {
+  chinese?: boolean;
+}
+
+const { chinese = false } = Astro.props;
+const copy = chinese ? {
+  title: '一个 token 如何经过 mHC',
+  caption: '4 路残差 · 1 次子层计算',
+  alt: '四路输入汇成一个向量，送进子层 F。四路输入同时经过矩阵 M 混合，再分别加上 F 输出的加权值。',
+  steps: [
+    ['读取', '把四个向量加权求和，得到一个向量 h。注意力层或前馈层 F 只需处理 h。'],
+    ['混合', '矩阵 M 的每一行决定新的这一路从原来的四路各取多少。色块越醒目，权重越大。'],
+    ['写回', '四路共用子层的输出 F(h)。每一路乘上自己的写入权重，再加到该路混合后的向量上。'],
+  ],
+} : {
+  title: 'One token through mHC',
+  caption: '4 streams · 1 sublayer call',
+  alt: 'Four vectors form a weighted input to F. Matrix M mixes those same vectors. Each stream then adds a weighted copy of the output of F.',
+  steps: [
+    ['Read', 'Combine four vectors into one weighted sum, h. The attention layer or MLP, F, processes h once.'],
+    ['Mix', 'Each row of M tells one new stream how much to take from each input stream. Stronger colors indicate larger weights.'],
+    ['Write', 'All four streams share F(h). Each stream scales it by its own write weight and adds it to its mixed vector.'],
+  ],
+};
+const rows = [120, 151, 182, 213];
+const subscripts = ['₁', '₂', '₃', '₄'];
+const formulas = ['h = Σⱼ pⱼ xⱼ', 'rᵢ = Σⱼ Mᵢⱼ xⱼ', 'yᵢ = rᵢ + wᵢ F(h)'];
+---
+<figure class="flow">
+  <figcaption>
+    <strong>{copy.title}</strong>
+    <span>{copy.caption}</span>
+  </figcaption>
+  <fieldset>
+    <legend class="sr-only">{copy.title}</legend>
+    <div class="switch">
+      {copy.steps.map(([label], i) => (
+        <label>
+          <input type="radio" name="mhc-view" value={i} checked={i === 0} />
+          <span>{label}</span>
+        </label>
+      ))}
+    </div>
+    <svg viewBox="0 0 592 247" role="img" aria-label={copy.alt} xmlns="http://www.w3.org/2000/svg">
+      <g class="mix">
+        {rows.map((y) => (
+          <path d={`M 53 ${y} H 231 M 361 ${y} H 536`} />
+        ))}
+        <rect class="paper" x="231" y="101" width="130" height="131" rx="14" />
+        <text x="259" y="174">M</text>
+        {rows.map((_, i) => rows.map((_, j) => (
+          <rect x={282 + j * 17} y={134 + i * 17} width="14" height="14" rx="3"
+            fill="currentColor" opacity={i === j ? 0.95 : (i + j) % 2 ? 0.22 : 0.48} />
+        )))}
+      </g>
+      <g class="read">
+        {rows.map((y, i) => (
+          <>
+            <path d={`M ${75 + 29 * i} ${y} V ${83 + i * 8} Q ${75 + 29 * i} 48 ${110 + 23 * i} 48 H 199`} />
+            <circle cx={75 + 29 * i} cy={y} r="4.5" fill="currentColor" />
+          </>
+        ))}
+        <circle class="paper" cx="199" cy="48" r="19" />
+        <text x="199" y="55">Σ</text>
+        <path d="M 218 48 H 264" />
+        <text x="241" y="35">h</text>
+        <rect class="paper" x="264" y="24" width="64" height="48" rx="12" />
+        <text x="296" y="55">F</text>
+      </g>
+      <g class="write">
+        <path d="M 328 48 H 378 Q 407 48 407 77" />
+        <text x="367" y="35">F(h)</text>
+        {rows.map((y, i) => (
+          <>
+            <path d={`M 407 77 V ${y - 30} Q 407 ${y - 17} 420 ${y - 17} H 462 Q 478 ${y - 17} 478 ${y - 10}`} />
+            <text x="440" y={y - 11}>{'w' + subscripts[i]}</text>
+            <circle class="paper" cx="478" cy={y} r="10" />
+            <path d={`M 473 ${y} h 10 M 478 ${y - 5} v 10`} />
+          </>
+        ))}
+      </g>
+      {rows.map((y, i) => (
+        <>
+          <text class="ink" x="30" y={y + 6}>{'x' + subscripts[i]}</text>
+          <text class="ink" x="561" y={y + 6}>{'y' + subscripts[i]}</text>
+          <path class="arrow" d={`M 530 ${y - 5} l 7 5 -7 5`} />
+        </>
+      ))}
+    </svg>
+    <div class="notes" aria-live="polite">
+      {copy.steps.map(([, note], i) => (
+        <div class="note">
+          <span>{formulas[i]}</span>
+          {note}
+        </div>
+      ))}
+    </div>
+  </fieldset>
+</figure>
+
+<style>
+  .flow {
+    --paper: #252a30;
+    --line: #434c56;
+    --read: #eea4a4;
+    --mix: #a5bfdc;
+    --muted: #b0beca;
+    --control: #333b44;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 1.2rem;
+    padding: clamp(1rem, 4%, 1.75rem);
+    color: var(--sl-color-white);
+    container-type: inline-size;
+  }
+  :global([data-theme='light']) .flow {
+    --paper: #fff;
+    --line: #dce3e9;
+    --read: #a8515a;
+    --mix: #506e8c;
+    --muted: #5f6b79;
+    --control: #f0f4f8;
+    color: #343b42;
+  }
+  .flow :where(fieldset, label, span, div, svg, strong) { margin: 0; }
+  figcaption { display: flex; align-items: baseline; flex-wrap: wrap; gap: .1rem 1rem; justify-content: space-between; }
+  figcaption span { color: var(--muted); font-size: .85rem; }
+  .flow fieldset { min-inline-size: 0; padding: 0; border: 0; margin-top: 1rem; }
+  .switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; }
+  label { position: relative; cursor: pointer; }
+  label span {
+    display: block; padding: .42rem .35rem; border-radius: .65rem;
+    text-align: center; font-size: .93rem; font-weight: 600;
+    color: var(--muted); background: var(--control); border: 1px solid transparent;
+  }
+  input, .sr-only { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  label:hover span, input:checked + span {
+    color: var(--read); border-color: var(--read);
+    background: color-mix(in srgb, var(--read) 8%, var(--paper));
+  }
+  input:focus-visible + span { outline: 2px solid var(--mix); outline-offset: 3px; }
+  svg { display: block; width: 100%; height: auto; }
+  path, .paper { stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .paper { fill: var(--paper); }
+  .mix, .arrow { color: var(--mix); }
+  .read, .write { color: var(--read); }
+  text { font-size: 20px; font-weight: 600; text-anchor: middle; fill: currentColor; }
+  .write text { font-size: 18px; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; }
+  .ink { font-size: 22px; }
+  .flow:has(input[value="0"]:checked) :is(.mix, .write),
+  .flow:has(input[value="1"]:checked) :is(.read, .write),
+  .flow:has(input[value="2"]:checked) .read { opacity: .5; }
+  .notes { padding-top: .85rem; border-top: 1px solid var(--line); font-size: .93rem; }
+  .note { display: grid; gap: 1rem; align-items: center; grid-template-columns: 10rem 1fr; }
+  .note span { font: 600 1.05rem/1.45 var(--sl-font); color: var(--mix); }
+  .flow:has(input[value="0"]:checked) .note:not(:nth-child(1)),
+  .flow:has(input[value="1"]:checked) .note:not(:nth-child(2)),
+  .flow:has(input[value="2"]:checked) .note:not(:nth-child(3)) { display: none; }
+  @container (max-width: 32rem) {
+    .note { grid-template-columns: 1fr; gap: .35rem; }
+    .flow svg { margin-block: .45rem; }
+    .ink { font-size: 26px; }
+    .write text { font-size: 20px; }
+  }
+  @media print {
+    .switch { display: none; }
+    .flow .notes .note { display: grid !important; }
+    .flow svg g { opacity: 1 !important; }
+  }
+</style>
