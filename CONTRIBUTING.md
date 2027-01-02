@@ -2,6 +2,11 @@
 
 Choose a track from the [Contribute page](https://interactive-active-ai.github.io/NextTransformer/#contribute). The Dense 49B benchmark, [4K MoE comparison](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) and 2K scaling study each have their own protocol.
 
+## Contribute a residual operator
+
+Follow the [Flash Residuals submission protocol](flash_residuals/CONTRIBUTING.md) for a reference implementation,
+a fused kernel or a paired timing. A standalone operator submission does not require a formal architecture run.
+
 ## Join the 2K scaling study
 
 Pick a T3 cell on the [Contribute page](https://interactive-active-ai.github.io/NextTransformer/#contribute) to find its reference code, outstanding work and coordination issue form. Consult the [T3 contribution guide](https://interactive-active-ai.github.io/NextTransformer/docs/scaling/contribute/) for all four families. The [T3 manifest](configs/scaling/t3.json) is a design specification. Formal training needs a corresponding verified implementation and cost proof.

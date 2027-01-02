@@ -7,6 +7,16 @@ export const onRequest = defineRouteMiddleware(({ locals, site }) => {
 
   const chinese = lang === 'zh-CN';
   const home = id === (locale ?? '');
+
+  // Keep direct links to original run notes clear as the leaderboard evolves.
+  if (/(^|\/)results\/runs(\/|$)/.test(id) && !entry.data.banner) {
+    const scoring = id.endsWith('/runs') ? '../scoring/' : '../../scoring/';
+    entry.data.banner = {
+      content: chinese
+        ? `运行记录保留等权 CORE。<a href="${scoring}">查看主榜 Final BPB 与加权 CORE-22 的计分方式</a>`
+        : `Run records retain equal-weight CORE. <a href="${scoring}">How the board uses Final BPB and weighted CORE-22</a>`,
+    };
+  }
   const docsTitle = chinese ? `${siteTitle} 文档` : `${siteTitle} Docs`;
   const title = home ? docsTitle : `${entry.data.title} · ${siteTitle}`;
   const image = new URL(cover.src, site).href;

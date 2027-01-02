@@ -16,6 +16,7 @@ QB 路由、上下文、batch 和更新步数。
 
 [NextTransformer 240 TPP](../../../moe/protocol/#240-tpp-comparison) · d768 baseline / HC / mHC / SimpleHC / iHC / MoRE (14.07B tokens) · d1024 baseline / HC / mHC / SimpleHC / iHC / MoRE (34.06B tokens).
 
+- **Final BPB** 取六个验证来源各自全量终评的宏平均值，每个预算内默认按该指标升序排名。比较下游能力时可切换到终评 MoE-CORE。
 - **总分 MoE-CORE**：覆盖四个能力簇共 11 个终点任务的精度加权中心化准确率（先验 `0.25 / 0.35 / 0.30 / 0.10` 经簇精度阻尼后有效权重 `21.1% / 42.7% / 31.1% / 5.1%`；训练中途采用 6 任务直接逆标准误子集，另附 `RULER MK-4K`、`RULER 8K`、`FDA Doc-F1` 与 `WinoGrande` 四个诊断探针）。
   - STEM（21.1%）：MMLU-STEM（18 科 5-shot 完形选择）、ARC-E、ARC-C、SciQ。
   - Knowledge（42.7%）：TriviaQA、MMLU-NonSTEM（39 科 5-shot 完形选择）、Jeopardy。

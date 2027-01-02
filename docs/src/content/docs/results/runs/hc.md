@@ -3,7 +3,7 @@ title: HC
 description: Four training segments with unchanged source, and the comparison across the Residual family.
 ---
 
-At 46,875 updates (49.152B tokens), HC reached **0.664400 periodic validation BPB**, **0.661683 independent final validation BPB** and **35.0943 CORE ×100**, second on CORE after mHC. Compared with Standard Residual, the periodic BPB was 0.00956 lower and CORE was 3.14 points higher. Compared with the full-attention Dense Baseline, BPB was 0.00277 lower and CORE was 2.00 points higher. All comparisons use seed 42, and HC keeps the 6144-wide FFN of both controls.
+At 46,875 updates (49.152B tokens), HC reached **0.664400 periodic validation BPB**, **0.661683 independent final validation BPB** and **35.0943 equal-weight CORE ×100**. Compared with Standard Residual, the periodic BPB was 0.00956 lower and CORE was 3.14 points higher. Compared with the full-attention Dense Baseline, BPB was 0.00277 lower and CORE was 2.00 points higher. All comparisons use seed 42, and HC keeps the 6144-wide FFN of both controls.
 
 | Updates retained | Resumed from | Training source |
 |---|---|---|

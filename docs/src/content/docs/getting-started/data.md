@@ -10,10 +10,10 @@ research.
 
 ## 1. Point the tools at your storage
 
-Paths never go into scientific configurations. Copy the example site file and set the persistent paths:
+From the repository root, copy the [site template](../../site.native.example.json). Set the paths to your persistent storage in `site.local.json`.
 
 ```bash
-cp site.native.example.json site.local.json
+cp docs/public/site.native.example.json site.local.json
 ```
 
 ```json

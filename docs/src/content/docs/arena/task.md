@@ -11,7 +11,7 @@ the [protocol](../../protocol/overview/).
 
 Design **one** language-model architecture that, trained from scratch under the frozen training contract, reaches a
 lower validation bits-per-byte (BPB) or a higher CORE-22 score at update 46,875 than the models already on the
-[leaderboard](../../results/leaderboard/). Both metrics are reported; the leaderboard ranks by either.
+[leaderboard](../../results/leaderboard/). Both metrics are reported. Eligible Arena entries rank on the main board by [CORE only](../rules/#ranking).
 
 ## What is fixed
 

@@ -42,7 +42,7 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
     把竞技场任务交给你的 agent，让它研究出下一代架构。完整的 agent 原生版本 Arena v2 已上线。
   </Card>
   <Card title="Dense 与稀疏" icon="random">
-    MoE 赛道把同一套约定用到 Mixture-of-Experts 模型上：两个 Marin 口径的尺寸，按每激活参数 240 个 token 训练，用 MoE-CORE 计分。
+    MoE 赛道把同一套约定用到 Mixture-of-Experts 模型上：两个 Marin 口径的尺寸，按每激活参数 240 个 token 训练，各预算内分别比较 Final BPB 和 MoE-CORE。
   </Card>
 </CardGrid>
 
@@ -55,5 +55,6 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
   <LinkCard title="协议" description="什么是固定的、什么是对齐的，以及运行如何被审计。" href="protocol/overview/" />
   <LinkCard title="添加方法" description="编写插件、完成校准并获得准入。" href="guides/plugins/" />
   <LinkCard title="MoE 赛道" description="稀疏专家沿用同一套约定，设两个 Marin 口径的尺寸。" href="moe/overview/" />
-  <LinkCard title="排行榜" description="每个完成的运行与 Dense Baseline 的对比。" href="results/leaderboard/" />
+  <LinkCard title="排行榜" description="按 Final BPB 或 CORE-22 比较 Dense 方法。" href="results/leaderboard/" />
+  <LinkCard title="Final BPB 与 CORE" description="选择指标，复算加权分和原始等权分。" href="results/scoring/" />
 </CardGrid>

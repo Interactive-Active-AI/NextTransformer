@@ -18,13 +18,14 @@ test('frozen replay-accounting results use the standard final/replay rankings an
   const differences=bpbDifference([r],dense)[0].val;
   assert.equal(differences.at(-1).value,r.val.at(-1).value-dense.val.at(-1).value);
   const star=constellation([r],[],dense,()=>'')[0];
-  assert.equal(star.dBpb,r.val.at(-1).value-dense.val.at(-1).value);
+  assert.equal(star.dBpb,r.finalBpb-dense.finalBpb);
   assert.ok(Math.abs(star.dCore-(r.core.at(-1).value-dense.core.at(-1).value)*100)<1e-9);
   for(const metric of ['val','core'])for(const mode of ['final','replay']){
    const entry=leaderboardEntries(all,metric,mode,46875).find(e=>e.run.id===r.id);
-   assert.ok(entry.rank>0);assert.equal(entry.value,r[metric].at(-1).value);
-   assert.equal(entry[metric],r[metric].at(-1).value);
-   assert.equal(rankTrajectories(all,metric,[46875]).get(r.id).at(-1).rank,entry.rank);
+   const expected=mode==='final'&&metric==='val'?r.finalBpb:r[metric].at(-1).value;
+   assert.ok(entry.rank>0);assert.equal(entry.value,expected);
+   assert.equal(entry[metric],expected);
+   if(mode==='replay')assert.equal(rankTrajectories(all,metric,[46875]).get(r.id).at(-1).rank,entry.rank);
   }
  }
  const final=leaderboardEntries(all,'core','final',46875);

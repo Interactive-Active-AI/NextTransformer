@@ -9,10 +9,10 @@ description: 下载锁定版本的 ClimbMix，并准备分词器和评测资源�
 
 ## 1. 指定存储路径
 
-科学配置中永远不包含路径。复制示例站点文件并设置持久化路径：
+从仓库根目录复制[配置模板](../../../site.native.example.json)，再在 `site.local.json` 中填写本机的持久化路径。
 
 ```bash
-cp site.native.example.json site.local.json
+cp docs/public/site.native.example.json site.local.json
 ```
 
 ```json

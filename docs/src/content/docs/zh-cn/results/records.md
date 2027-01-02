@@ -18,7 +18,7 @@ results/
 |---|---|
 | `id`、`methodId`、`cohort`、`name` | 运行 ID、注册方法（SSSL 保留 `dense`）、核算分组、显示名称 |
 | `status`、`step`、`complete` | `finished` 或 `partial`、最终步数、是否完成协议并通过验收 |
-| `val`、`core` | 形如 `{step, value}` 的测量点，包括定期验证 BPB，以及使用 0–1 量纲的 CORE |
+| `val`、`core` | 形如 `{step, value}` 的测量点，分别记录周期验证 BPB 和原始等权 CORE（小数） |
 | `taskEvaluations` | 每次 CORE 评测中 22 个任务各自的原始准确率 `raw` 和中心化得分 `centered` |
 | `finalBpb` | 独立测得的最终验证 BPB，与定期曲线分开报告 |
 | `trainingCompute` | 累计训练 FLOPs、每个输入 token 的平均 GFLOPs 及核算口径 |
@@ -26,6 +26,8 @@ results/
 | `source`、`url` | 记录来源及其在仓库中的证据 |
 | `comparisonNote` | 有必要说明来源差异时，连同运行一起展示的说明 |
 | `baselineAcceptance` | 仅出现在已验收的 `dense_full` 基线记录 |
+
+[主榜](../scoring/)使用 `finalBpb`，并从 `taskEvaluations[].centered` 计算加权 CORE-22。保留原始 `val` 和 `core` 供复现。带有 `coreContext` 的记录还注明了提示截断策略及实际评测的最大输入长度。
 
 `cohort` 决定检查采用的核算口径。`reference-v1` 使用算子级账本，`native-v3` 使用历史矩阵 FLOPs 估算，`frozen-replay-20261019` 保留两个运行原有的反向重放核算。这些运行在同一个排行榜展示。文件名默认为模型卡 ID，同一方法的第二次运行可用 `--file NAME` 区分。
 

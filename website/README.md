@@ -11,6 +11,18 @@ The Results, Leaderboard and Model atlas views share a Dense / MoE selector. An 
 A link such as `#leaderboard?track=d768-240tpp` opens a particular MoE budget. The main comparisons are
 `d768-240tpp` and `d1024-240tpp`. The original Marin budgets have separate views.
 
+The leaderboard defaults to **Final BPB** (ascending) within the selected budget. Use
+`#leaderboard?metric=core` or `#leaderboard?track=d768-240tpp&metric=core` for downstream scores.
+Dense also provides `#leaderboard?metric=equal` for the historical mean. Scroll within the rankings
+or focus the list and use Page Up and Page Down. The column labels stay in view.
+
+Dense uses the independent `finalBpb` pass. Missing passes and CORE-only Arena entries have no BPB
+rank. Replay follows the periodic validation series. Weighted CORE-22 uses the 22 centered scores
+at each step and the [fixed percentages](../nexttransformer/evaluation/core-22-weights.json)
+from [Discussion #159](https://github.com/Interactive-Active-AI/NextTransformer/discussions/159).
+The site derives these scores after validating the original baseline. Downloads and Arena scores
+retain the logged equal-weight series.
+
 The MoE atlas reads `moe/configs/`, `moe/methods/` and admitted cost proofs. Rankings read `moe/results/` and
 matching passing run audits. The final score uses `final.moe_core` and `final.val_macro_bpb`. Replay and learning
 curves use `evaluations` and `validation`. All comparisons stay within a budget.

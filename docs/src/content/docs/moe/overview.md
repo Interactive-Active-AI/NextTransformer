@@ -20,7 +20,8 @@ SimpleHC, iHC and MoRE, keeping the global batch of their May reference tracks.
 
 - **Data.** Dolma 3 HQ (300B tokens, shuffled and cleaned), tokenized with the dolma2 tokenizer. Shards are read in a
   fixed order.
-- **Score.** **MoE-CORE** is a precision-weighted centered accuracy benchmark over 11 final tasks across four capability clusters (priors `0.25 / 0.35 / 0.30 / 0.10` dampened by $\mathrm{SE}_d^{-1/2}$ to effective weights `21.1% / 42.7% / 31.1% / 5.1%`, plus a 6-task scheduled subset during training and four unscored probes):
+- **Final BPB.** Within each budget the default is Final BPB (lower is better), the macro average over the six full validation sources. Switch to final MoE-CORE for downstream comparisons.
+- **MoE-CORE** is a precision-weighted centered accuracy benchmark over 11 final tasks across four capability clusters (priors `0.25 / 0.35 / 0.30 / 0.10` dampened by $\mathrm{SE}_d^{-1/2}$ to effective weights `21.1% / 42.7% / 31.1% / 5.1%`, plus a 6-task scheduled subset during training and four unscored probes):
   - STEM (21.1%): MMLU-STEM (18 subjects, 5-shot cloze), ARC-E, ARC-C, SciQ.
   - Knowledge (42.7%): TriviaQA, MMLU-NonSTEM (39 subjects, 5-shot cloze), Jeopardy.
   - General (31.1%): HellaSwag, LAMBADA, PIQA.

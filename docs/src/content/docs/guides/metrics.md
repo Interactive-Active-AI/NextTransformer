@@ -19,6 +19,10 @@ multiplier and the cumulative theoretical FLOPs with their deviation from the ad
 diagnostics (sampled depth, router statistics, sparse selection). Training logs every 10 updates by default
 (`--log-every`), plus the first and the last.
 
+For Dense, `final_bpb/val_bpb` supplies the independent Final BPB. The periodic `validation/val_bpb` traces
+the learning curve. `core/core_metric` retains the equal-weight score. The [weighted leaderboard score](../../results/scoring/)
+is calculated from the 22 recorded task scores.
+
 ## Optional tracking
 
 Weights & Biases logging is off by default (`--wandb-mode disabled`). `offline` and `online` modes log numbers,

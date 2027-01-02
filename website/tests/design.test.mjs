@@ -11,10 +11,10 @@ const final=(run,kind)=>run[kind].find(p=>p.step===FINAL_STEP)?.value;
 test('the constellation places every final run by its exact difference from Dense at the final step',()=>{
  const all=runs(),baseline=fullDenseBaseline(all),pool=preferredRuns(all).filter(r=>r.id!==baseline.id);
  const stars=constellation(pool,methods(),baseline,m=>m?.name??'');
- const measured=pool.filter(r=>final(r,'val')!==undefined&&final(r,'core')!==undefined);
+ const measured=pool.filter(r=>Number.isFinite(r.finalBpb)&&final(r,'core')!==undefined);
  assert.equal(stars.length,measured.length);
  for(const s of stars){
-  assert.equal(s.dBpb,final(s.run,'val')-final(baseline,'val'));
+  assert.equal(s.dBpb,s.run.finalBpb-baseline.finalBpb);
   assert.ok(Math.abs(s.dCore-(final(s.run,'core')-final(baseline,'core'))*100)<1e-9);
  }
  assert.deepEqual(constellation(pool,methods(),undefined,()=>''),[]);
@@ -34,13 +34,13 @@ test('constellation labels never overlap each other or a star, and stay inside t
  assert.ok(labels.size>0&&labels.size<points.length);
 });
 
-test('the rank race uses exact evaluation steps and agrees with the final leaderboard',()=>{
+test('the rank race uses exact evaluation steps and agrees with the replay leaderboard',()=>{
  const pool=preferredRuns(runs());
  assert.deepEqual(rankSteps(pool,'core'),[8000,16000,24000,32000,40000,FINAL_STEP]);
  assert.ok(rankSteps(pool,'val').every(s=>s%4000===0||s===FINAL_STEP));
  for(const metric of ['core','val']){
   const tracks=rankTrajectories(pool,metric,[FINAL_STEP]);
-  for(const entry of leaderboardEntries(pool,metric,'final',undefined))assert.equal(tracks.get(entry.run.id).at(-1)?.rank,entry.rank);
+  for(const entry of leaderboardEntries(pool,metric,'replay',FINAL_STEP))assert.equal(tracks.get(entry.run.id).at(-1)?.rank,entry.rank);
  }
  const tie=[{id:'a',core:[{step:8000,value:.3}]},{id:'b',core:[{step:8000,value:.3}]},{id:'c',core:[{step:8000,value:.2}]}];
  const ranks=rankTrajectories(tie,'core',[8000]);

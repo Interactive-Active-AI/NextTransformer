@@ -98,8 +98,9 @@ MAIN_HINTS: dict[str, dict[str, Any]] = {
 
 
 def sync_from_nextt_runs(data: dict[str, Any], runs_dir: Path) -> int:
-    """Sync official Val BPB, CORE, and GFLOPs/token from NextTransformer runs."""
+    """Refresh the derived quality columns in a checkout, preserving the original fields for consumers."""
     source = data["qualitySource"]
+    weights = None
     updated = 0
     for entry in data.get("entries", []):
         mid = entry["methodId"]
@@ -116,13 +117,27 @@ def sync_from_nextt_runs(data: dict[str, Any], runs_dir: Path) -> int:
             or any(series[-1]["step"] != source["step"] for series in (val_series, core_series))
         ):
             raise ValueError(f"{mid}: expected a complete {source['cohort']} record at step {source['step']}")
+        # Read data only. The standalone package never imports or executes the supplied checkout.
+        if weights is None:
+            path = runs_dir.resolve().parents[1] / "nexttransformer/evaluation/core-22-weights.json"
+            weights = json.loads(path.read_text())
+            if len(weights) != 22 or not math.isclose(math.fsum(weights.values()), 100, abs_tol=1e-6):
+                raise ValueError("Invalid CORE-22 percentages")
+        event = next(e for e in run["taskEvaluations"] if e["step"] == source["step"])
+        scores = event["centered"]
+        if scores.keys() != weights.keys() or not all(map(math.isfinite, scores.values())):
+            raise ValueError(f"{mid}: expected 22 finite centered scores")
         tc = run.get("trainingCompute") or {}
         q = entry.setdefault("quality", {})
+        q["weighted_core"] = math.fsum(w * scores[k] for k, w in weights.items()) / 100
+        q["final_bpb"] = run.get("finalBpb")
         q["val_bpb"] = round(float(val_series[-1]["value"]), 6)
         q["core"] = round(float(core_series[-1]["value"]), 6)
         if "averageGflopsPerInputToken" in tc:
             q["gflops_per_token"] = round(float(tc["averageGflopsPerInputToken"]), 4)
         updated += 1
+    if updated:
+        source["scoring"] = "dense-core-22-v2"
     return updated
 
 
@@ -199,14 +214,23 @@ def compute_pareto_frontier(
     return frontier
 
 
+def quality_fields(data):
+    """Archived reports keep their historical score definitions. Never mix scales within a figure."""
+    if data["qualitySource"].get("scoring") == "dense-core-22-v2":
+        return "weighted_core", "final_bpb", "Weighted CORE-22", "Final BPB"
+    return "core", "val_bpb", "Equal CORE-22", "Periodic BPB"
+
+
 def format_markdown_table(data: dict[str, Any]) -> str:
     """Render a clean Markdown leaderboard table from leaderboard.json."""
     entries = data.get("entries", [])
     dense = next((e for e in entries if e["methodId"] == "dense_full"), None)
-    dense_core = dense["quality"]["core"] * 100.0 if dense else None
+    score, validation, score_label, bpb_label = quality_fields(data)
+    dense_score = dense["quality"].get(score) if dense else None
+    dense_core = dense_score * 100.0 if dense_score is not None else None
 
     lines = [
-        "| Method (`methodId`) | 49B CORE-22 (↑) | 49B Val BPB (↓) | PyTorch overhead | Triton overhead | Triton peak | Implementation |",
+        f"| Method (`methodId`) | {score_label} (↑) | {bpb_label} (↓) | PyTorch overhead | Triton overhead | Triton peak | Implementation |",
         "|---|---:|---:|---:|---:|---:|---|",
     ]
     for e in entries:
@@ -214,8 +238,8 @@ def format_markdown_table(data: dict[str, Any]) -> str:
         name = e["name"]
         q = e.get("quality") or {}
         eff = e.get("efficiency")
-        bpb = q.get("val_bpb")
-        core_pct = q["core"] * 100.0 if q.get("core") is not None else None
+        bpb = q.get(validation)
+        core_pct = q[score] * 100.0 if q.get(score) is not None else None
 
         core_str = f"{core_pct:.2f}" if core_pct is not None else "-"
         if core_pct is not None and dense_core is not None and mid != "dense_full":
@@ -267,10 +291,11 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
+    score, _, score_label, _ = quality_fields(data)
     entries = [
         e
         for e in data.get("entries", [])
-        if e.get("efficiency") is not None and (e.get("quality") or {}).get("core") is not None
+        if e.get("efficiency") is not None and (e.get("quality") or {}).get(score) is not None
     ]
     if not entries:
         raise RuntimeError("No benchmarked entries found in leaderboard.json")
@@ -325,9 +350,9 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
         ax.get_xticklabels()[-1].set_color("#BE123C")
         ax.get_xticklabels()[-1].set_fontweight("bold")
 
-    all_y = [float(e["quality"]["core"]) * 100.0 for e in entries]
-    y_lo = min(32.35, min(all_y) - 0.75)
-    y_hi = max(37.65, max(all_y) + 0.85)
+    all_y = [float(e["quality"][score]) * 100.0 for e in entries]
+    y_lo = min(all_y) - 0.75
+    y_hi = max(all_y) + 0.85
     ax.set_ylim(y_lo, y_hi)
 
     # Neutral soft-indigo/slate <25% zone (unbiased across all method colors)
@@ -365,12 +390,12 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
     # Dense baseline horizontal reference
     dense = next((e for e in entries if e["methodId"] == "dense_full"), None)
     if dense is not None:
-        dense_y = float(dense["quality"]["core"]) * 100.0
+        dense_y = float(dense["quality"][score]) * 100.0
         ax.axhline(dense_y, color="#94A3B8", linewidth=0.95, linestyle="--", alpha=0.60, zorder=1)
 
     # Dynamic Pareto frontier over non-OOM Fast implementations
     fast_pts = [
-        (float(e["efficiency"]["fast_overhead_pct"]), float(e["quality"]["core"]) * 100.0, e["methodId"])
+        (float(e["efficiency"]["fast_overhead_pct"]), float(e["quality"][score]) * 100.0, e["methodId"])
         for e in entries
         if e["efficiency"].get("fast_overhead_pct") is not None
     ]
@@ -398,7 +423,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
         mid = e["methodId"]
         name = e["name"]
         eff = e["efficiency"]
-        y = float(e["quality"]["core"]) * 100.0
+        y = float(e["quality"][score]) * 100.0
         st = get_style(mid, idx)
         c, halo = st["color"], st["halo"]
         hint = MAIN_HINTS.get(mid, {})
@@ -526,7 +551,7 @@ def plot_pareto(data: dict[str, Any], out_path: Path) -> None:
         color="#334155",
     )
 
-    ax.set_ylabel("NextTransformer 49B CORE-22 Score (% ↑)", fontsize=10.3, fontweight="bold", color="#1E293B", labelpad=8)
+    ax.set_ylabel(f"NextTransformer 49B {score_label} (points ↑)", fontsize=10.3, fontweight="bold", color="#1E293B", labelpad=8)
     ax.set_xlabel(
         "Standalone training step overhead vs Dense (% ↓)",
         fontsize=9.7,

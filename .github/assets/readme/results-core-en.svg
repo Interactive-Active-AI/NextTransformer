@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 286" width="612" height="286" font-family="system-ui, sans-serif" font-size="17" fill="#213247">
+<title>CORE-22 ↑ · Loomformer 40.495, Clean-CLB S=4 38.668, Clean-CLB 38.203, Temporal-CLB 38.135, ButterflyRes 38.121</title>
+<rect x="1" y="1" width="610" height="284" rx="15" fill="#fff" stroke="#dbe3eb"/>
+<text x="37" y="28" text-anchor="end" fill="#53687d" font-weight="650" font-size="15">#</text>
+<text x="54" y="28" text-anchor="start" fill="#53687d" font-weight="650" font-size="15">Method</text>
+<text x="356" y="28" text-anchor="end" fill="#6a4895" font-weight="650" font-size="15">CORE-22 ↑</text>
+<text x="480" y="28" text-anchor="end" fill="#53687d" font-weight="650" font-size="15">vs base</text>
+<text x="594" y="28" text-anchor="end" fill="#53687d" font-weight="650" font-size="15">Final BPB</text>
+<rect x="10" y="40" width="592" height="38" rx="6" fill="#f4f0fb"/>
+<text x="37" y="65" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">1</text>
+<text x="54" y="65" text-anchor="start" fill="#213247" font-weight="650" font-size="19">Loomformer</text>
+<text x="356" y="65" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">40.495</text>
+<text x="480" y="65" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+5.280</text>
+<text x="594" y="65" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.649912</text>
+<rect x="10" y="79" width="592" height="38" rx="6" fill="#fff"/>
+<text x="37" y="104" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">2</text>
+<text x="54" y="104" text-anchor="start" fill="#213247" font-weight="500" font-size="19">Clean-CLB S=4</text>
+<text x="356" y="104" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">38.668</text>
+<text x="480" y="104" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+3.452</text>
+<text x="594" y="104" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.653832</text>
+<rect x="10" y="118" width="592" height="38" rx="6" fill="#f7f9fc"/>
+<text x="37" y="143" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">3</text>
+<text x="54" y="143" text-anchor="start" fill="#213247" font-weight="500" font-size="19">Clean-CLB</text>
+<text x="356" y="143" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">38.203</text>
+<text x="480" y="143" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+2.988</text>
+<text x="594" y="143" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.652031</text>
+<rect x="10" y="157" width="592" height="38" rx="6" fill="#fff"/>
+<text x="37" y="182" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">4</text>
+<text x="54" y="182" text-anchor="start" fill="#213247" font-weight="500" font-size="19">Temporal-CLB</text>
+<text x="356" y="182" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">38.135</text>
+<text x="480" y="182" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+2.920</text>
+<text x="594" y="182" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.650941</text>
+<rect x="10" y="196" width="592" height="38" rx="6" fill="#f7f9fc"/>
+<text x="37" y="221" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">5</text>
+<text x="54" y="221" text-anchor="start" fill="#213247" font-weight="500" font-size="19">ButterflyRes</text>
+<text x="356" y="221" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">38.121</text>
+<text x="480" y="221" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+2.905</text>
+<text x="594" y="221" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.652595</text>
+<rect x="10" y="235" width="592" height="38" rx="6" fill="#fbf2f3"/>
+<text x="37" y="260" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">22</text>
+<text x="54" y="260" text-anchor="start" fill="#213247" font-weight="650" font-size="19">Dense Baseline</text>
+<text x="356" y="260" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">35.215</text>
+<text x="480" y="260" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">—</text>
+<text x="594" y="260" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.664460</text>
+</svg>

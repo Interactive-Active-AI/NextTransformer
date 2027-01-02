@@ -39,10 +39,14 @@ python -m nexttransformer.export_run --check
 `export_run` 写出 `results/runs/<method>.json`。它会拒绝：验证或 CORE 时间表不完整、CORE 各任务无法复现汇总值、累计审计不匹配、存在研究模式的分段、分词器不同或协议不同。
 运行需要来源说明时（例如由冻结的源码版本训练），加上 `--note "..."`。
 
+在结果公告和 PR 中注明 CORE 截断策略与准确的 token 上限。完整提示使用 `none` 且无上限，左截断使用 `left` 及 `--core-max-tokens N` 指定的长度。导出程序读取全部六次 CORE 评测，在 `coreContext` 中记录训练长度、截断方式、长度上限和实际评测的最长输入。只有核实原始评测器使用 2,048-token 左截断后，才可为旧日志传入 `--legacy-core-2048`。主榜统一排名，并保留提示设置以供解读。
+
 ## 3. 撰写运行说明
 
 添加 `docs/src/content/docs/results/runs/<method>.md`：运行了什么、有无续训、失败的尝试，以及读者应该知道的局限。保持事实性、简短。
 如果方法还没有模型卡片，添加 `results/methods/<method>.json`；如果是已登记的方法、其卡片带有 `"status": "pending"`，删除该字段。
+
+优先报告独立终评的 Final BPB，周期验证 BPB 单独标明。报告 CORE 时注明加权或等权，可按[计分示例](../../results/scoring/)从运行记录复算加权分。
 
 ## 4. 刷新生成的表格
 

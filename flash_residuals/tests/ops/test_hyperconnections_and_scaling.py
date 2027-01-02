@@ -1,6 +1,4 @@
-"""Unit, gradient, invariance, and CPU-fallback tests for WBS 4 planned ops:
-iHC (Hy4), MoRE (G=64 / G=16 / G=1==iHC), xHC (16->4 sparse write + MSAR temporal conv), ReZero, LayerScale.
-"""
+"""Parity and invariance for iHC, MoRE, xHC, ReZero and LayerScale."""
 
 from __future__ import annotations
 

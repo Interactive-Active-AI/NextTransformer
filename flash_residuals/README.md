@@ -4,190 +4,21 @@ Flash Residuals provides PyTorch reference implementations and fused Triton
 and CUDA kernels for residual connections. The [standalone benchmark](benchmarks/README.md)
 compares them on the same Transformer backbone. All reference paths run on CPU.
 
-[Single A800 timings](#training-on-one-a800-sm_80) · [50-step comparisons](#numerical-agreement) · [Operator coverage](#operator-coverage)
+[Start in PyTorch](#quick-usage) · [Operator coverage](#operator-coverage) · [Submit an operator](CONTRIBUTING.md) · [Training results](benchmarks/reports/sm80.md)
 
-## Hardware and training speed
+## Find an implementation
 
-### Single-GPU training on `sm_90`
+| Goal | Directory |
+|---|---|
+| Call a function or inspect its reference | [ops/](ops/) by family, with shared building blocks in [ops/common/](ops/common/) |
+| Add a trainable connection | [modules/](modules/) and [public exports](__init__.py) |
+| Try a Dense or MoE plugin | [examples/plugins/](examples/plugins/) |
+| Verify a change | [tests/](tests/) for operators, dispatch, depth reads and benchmark checks |
+| Reproduce a figure or timing | [benchmarks/](benchmarks/) for commands, [measurements](benchmarks/measurements/) for inputs and [reports](benchmarks/reports/) for scope |
 
-The [benchmark](benchmarks/bench_e2e.py) follows the training-step protocol
-from [PR #135](https://github.com/Interactive-Active-AI/NextTransformer/pull/135).
-All methods use the [same Transformer backbone](benchmarks/model.py) on one
-80 GB `sm_90` GPU with D=1536, L=23, T=2048 and B=8.
-
-HC, mHC, SimpleHC and Block MSAR use four streams. ButterflyRes uses eight.
-SimpleHC groups up to four sublayers. Block AttnRes and Block MSAR use
-blocks of up to three Transformer layers.
-
-Each step clears gradients, runs the forward pass with BF16 autocast, runs
-backward and updates FP32 weights with fused AdamW. Timings are the mean of
-six steps after three warmups in eager mode. The [49B quality scores](benchmarks/leaderboard.json)
-come from separate official training runs. Implementations of the same
-method share its scores.
-
-![CORE-22 versus step overhead at B=8 on sm_90. Arrows compare naive PyTorch and optimized implementations. The OOM column marks runs without a timing.](assets/leaderboard_pareto_sm90.png)
-
-| Method | 49B CORE-22 ↑ | 49B Val BPB ↓ | Naive → Optimized (ms) | Speedup | Overhead | Peak (GiB) |
-|---|---:|---:|---:|---:|---:|---:|
-| Dense | 33.10 | 0.6672 | 215.36 | — | 0.00% | 40.88 |
-| mHC | 35.33 | 0.6617 | 677.87 → 250.22 | 2.71× | +16.19% | 49.72 |
-| SimpleHC | 35.11 | 0.6628 | 361.14 → 226.26 | 1.60× | +5.06% | 43.06 |
-| HC | 35.09 | 0.6644 | 507.58 → 485.58 | 1.05× | +125.47% | 51.92 |
-| Block AttnRes | 34.00 | 0.6630 | 328.21 → 235.81 | 1.39× | +9.50% | 43.48 |
-| Block MSAR Fast | 36.75 | 0.6610 | OOM → 265.18 | — | +23.13% | 54.93 |
-| Block MSAR Recompute | 36.75 | 0.6610 | OOM → 274.16 | — | +27.30% | 43.45 |
-| ButterflyRes | 36.76 | 0.6554 | OOM → 508.92 | — | +136.31% | 70.46 |
-
-**Speedup** is the naive PyTorch step time divided by the optimized step
-time. **Overhead** is the percentage change in step time from Dense.
-**Peak** reports the maximum GPU memory allocated by PyTorch for the
-optimized run, including warmup. OOM means the run exhausted GPU memory
-before timing completed. A dash indicates that no paired speedup is available.
-
-#### Batch sweep on `sm_90`
-
-The [batch sweep](benchmarks/measurements/batch_sm90.json) uses B=1, 2, 4, 6
-and 8 with all other settings fixed. Each panel compares Dense, the naive
-PyTorch reference and one optimized implementation. Labels above the hollow
-bars give naive step times in ms.
-
-![Dense, naive and optimized step times for six residual families at batch sizes 1, 2, 4, 6 and 8 on sm_90. OOM marks runs that exhausted GPU memory.](assets/batch_scaling_sm90.png)
-
-<details>
-<summary>Step time (ms) / peak allocated memory (GiB) for each implementation</summary>
-
-| Method | Implementation | B=1 | B=2 | B=4 | B=6 | B=8 |
-|---|---|---:|---:|---:|---:|---:|
-| Dense | Baseline | 43.47 / 13.72 | 67.61 / 17.57 | 116.46 / 25.34 | 166.52 / 33.11 | 215.36 / 40.88 |
-| mHC | Naive | 255.29 / 16.54 | 250.78 / 23.12 | 385.57 / 36.36 | 531.85 / 49.61 | 677.87 / 62.84 |
-| mHC | Optimized | 51.89 / 14.89 | 80.16 / 19.83 | 136.78 / 29.79 | 194.72 / 39.77 | 250.22 / 49.72 |
-| SimpleHC | Naive | 62.92 / 15.00 | 108.66 / 20.09 | 193.58 / 30.35 | 277.60 / 40.61 | 361.14 / 50.87 |
-| SimpleHC | Optimized | 46.15 / 14.02 | 71.26 / 18.13 | 122.69 / 26.44 | 175.22 / 34.75 | 226.26 / 43.06 |
-| HC | Naive | 89.83 / 17.22 | 151.80 / 24.61 | 269.22 / 39.41 | 389.11 / 54.22 | 507.58 / 69.04 |
-| HC | Optimized | 80.63 / 15.10 | 143.63 / 20.32 | 257.87 / 30.85 | 373.09 / 41.39 | 485.58 / 51.92 |
-| Block AttnRes | Naive | 66.77 / 14.28 | 103.46 / 18.68 | 179.24 / 27.55 | 254.78 / 36.43 | 328.21 / 45.31 |
-| Block AttnRes | Optimized | 49.48 / 14.05 | 75.19 / 18.22 | 128.64 / 26.64 | 182.12 / 35.06 | 235.81 / 43.48 |
-| Block MSAR | Naive | 203.67 / 25.74 | 365.13 / 41.65 | 690.22 / 73.47 | OOM | OOM |
-| Block MSAR | Fast | 56.94 / 15.50 | 84.20 / 21.11 | 142.95 / 32.38 | 204.95 / 43.66 | 265.18 / 54.93 |
-| Block MSAR | Recompute | 55.01 / 14.08 | 85.52 / 18.24 | 146.45 / 26.64 | 209.59 / 35.05 | 274.16 / 43.45 |
-| ButterflyRes | Naive | 534.80 / 55.72 | OOM | OOM | OOM | OOM |
-| ButterflyRes | Optimized | 120.59 / 17.55 | 162.78 / 25.05 | 272.56 / 40.19 | 398.27 / 55.38 | 508.92 / 70.46 |
-
-</details>
-
-<details>
-<summary>Reproduce the batch sweep and 50-step training checks</summary>
-
-Run from the repository root on a single GPU. This sweep used PyTorch 2.9.1,
-CUDA 12.8 and Triton 3.5.1. The Dense model has 751,828,992 parameters.
-The [benchmark](benchmarks/bench_e2e.py) uses CUDA events for timing and
-`torch.cuda.max_memory_allocated()` for peak memory, including warmup.
-
-```bash
-methods=dense,mhc_torch,mhc_fast,simplehc_torch,simplehc_fast
-methods+=,hc_torch,hc_fast,attnres_torch,attnres_fast
-methods+=,msar_torch,msar_fast,msar_recompute_fast,butterfly_res_torch,butterfly_res_fast
-python -m flash_residuals.benchmarks.bench_e2e --sweep batch --methods "$methods" --out-json sm90.json
-python -m flash_residuals.benchmarks.plot_overhead --batch-json sm90.json
-python -m flash_residuals.benchmarks.verify_parity --methods attnres,msar,msar_recompute --steps 50
-```
-
-To [regenerate the figures](benchmarks/README.md#reproduce-the-batch-figures)
-without a GPU, use the bundled measurements. See [numerical agreement](#numerical-agreement)
-for the training configuration and results.
-
-</details>
-
-<details>
-<summary>Earlier reports on <code>sm_90</code> and <code>sm_80</code></summary>
-
-The [original `sm_90` report](benchmarks/reports/sm90.md) and the
-[maintainer's `sm_80` run](benchmarks/measurements/single.json) used
-D=1536, L=23, B=8 and T=2048. The original width sweep used a 1.36B
-Dense model (156.7 ms). The `sm_80` run used the 0.75B standalone model
-(468.51 ms). Each speedup uses the reference in its own report.
-
-The earlier standalone MSAR implementation copied the same running sum to all four streams.
-The current benchmark applies each writer's causal filters to that sum,
-matching the [training plugin](../nexttransformer/methods/msar/ops.py).
-
-| Family | `sm_90` reported · Torch → Triton | Speedup | `sm_80` measured · Torch → Triton | Speedup |
-|---|---:|---:|---:|---:|
-| mHC | 643.2 → 188.2 | **3.42×** | 1048.42 → 558.03 | **1.88×** |
-| SimpleHC | 373.7 → 163.9 | **2.28×** | 656.48 → 493.69 | **1.33×** |
-| HC | OOM → 384.0 | — | 1083.32 → 819.63 | 1.32× |
-| AttnRes | 420.93 → 315.83 | 1.33× | 652.21 → 571.29 | 1.14× |
-| MSAR | OOM → OOM | — | OOM → OOM | — |
-| ButterflyRes | OOM → OOM | — | OOM → 960.99 | — |
-
-**Smaller batches on `sm_80`**. At D=1536, L=23 and T=2048, reducing the batch
-let both MSAR implementations fit. Dense was not measured at B=6. Times are
-milliseconds per step and the peak is PyTorch's allocated memory for the Triton run.
-
-| Batch | Dense | Method | Torch → Triton | Speedup | Triton peak |
-|---|---:|---|---:|---:|---:|
-| [B=4](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | 238.28 | MSAR (Phase II deepened) | 1049.81 → **627.54** | **1.67×** | **43.7 GiB** |
-| [B=6](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | — | MSAR (Phase II deepened) | OOM → **921.35** | — | **61.1 GiB** |
-| [B=4](benchmarks/measurements/batch4.json) | 249.15 | ButterflyRes | OOM → 513.44 | — | 40.3 GiB |
-| [B=2](benchmarks/measurements/batch2.json) | 140.01 | MSAR | 556.99 → 464.80 | 1.20× | 38.9 GiB |
-| [B=2](benchmarks/measurements/batch2.json) | 140.01 | ButterflyRes | OOM → 284.41 | — | 25.1 GiB |
-| [B=1](benchmarks/measurements/batch1.json) | 84.13 | MSAR | 304.93 → 256.79 | 1.19× | 24.3 GiB |
-| [B=1](benchmarks/measurements/batch1.json) | 84.13 | ButterflyRes | 857.66 → 170.88 | 5.02× | 17.6 GiB |
-
-</details>
-
-## Reference quality and `sm_80` training cost
-
-The [earlier measurements](benchmarks/measurements/single.json) use a single
-80 GB `sm_80` GPU at D=1536, L=23, B=8 and T=2048.
-
-<details>
-<summary>View the earlier <code>sm_80</code> quality and cost comparison</summary>
-
-![Earlier sm_80 reference quality and standalone training overhead by residual family](assets/leaderboard_pareto.png)
-
-| Method (`methodId`) | 49B CORE-22 (↑) | 49B Val BPB (↓) | PyTorch overhead | Triton overhead | Triton peak | Implementation |
-|---|---:|---:|---:|---:|---:|---|
-| Dense (`dense_full`) | 33.10 | 0.6672 | 0.00% | 0.00% | 40.8 GiB | Baseline |
-| mHC (`mhc`) | 35.33 (+2.23) | 0.6617 | +123.78% | **+19.11%** | 49.7 GiB | Fused BF16 |
-| SimpleHC (`simplehc`) | 35.11 (+2.02) | 0.6628 | +40.12% | **+5.37%** | 43.0 GiB | Fused BF16 |
-| HC (`hc`) | 35.09 (+2.00) | 0.6644 | +131.23% | **+74.94%** | 51.9 GiB | Fused BF16 |
-| iHC (Hy4) (`ihc`) | - | - | - | - | - | Pending benchmark |
-| AttnRes (`attnres`) | 34.00 (+0.90) | 0.6630 | +39.21% | **+21.94%** | 45.3 GiB | Optimized |
-| MSAR (`msar`) | 36.75 (+3.65) | 0.6610 | OOM | OOM | - | Optimized |
-| ButterflyRes (`butterfly_res`) | 36.76 (+3.66) | 0.6554 | OOM | **+105.12%** | 70.4 GiB | Optimized |
-
-The two axes come from **separate experiments** joined by `methodId`.
-
-- **Quality** comes from [NextTransformer's official runs](../results/runs/) at step 46,875
-  (49.152B tokens, `reference-v1`). These scores describe the original methods.
-- **Overhead** is `100 × (method_ms / dense_ms − 1)` within one benchmark run.
-  Peak memory is the maximum allocated by PyTorch. OOM means that run exhausted available
-  GPU memory. A dash means no measurement is available.
-
-The [benchmark guide](benchmarks/README.md) explains how to refresh the
-[leaderboard](benchmarks/leaderboard.json) and reproduce the figures.
-
-</details>
-
-### Training on one A800 (`sm_80`)
-
-Fast ran faster and used less peak memory in [all nine timed configurations](benchmarks/reports/sm80.md).
-Each row below compares the same optimizer, model and microbatch. The examples use fused AdamW.
-Both time and memory cover a full training step, including the optimizer update.
-
-| Method | Tokens / step | ms / step | Speedup | Peak GiB |
-|---|---:|---:|---:|---:|
-| mHC | 2 × 1,024 | 358.8 → 136.3 | **2.63×** | 16.54 → 15.17 |
-| iHC | 2 × 1,024 | 147.5 → 122.6 | **1.20×** | 16.19 → 15.09 |
-| Dense Gated | 2 × 2,048 | 460.5 → 280.0 | **1.64×** | 38.12 → 27.11 |
-| MoE Gated | 4 × 4,096 | 1,596.3 → 1,470.8 | **1.09×** | 68.88 → 60.93 |
-| Dense Single-Pass mHC (`fuse_all`) | 2 × 2,048 | 461.8 → 258.5 | **1.79×** | 25.49 → 22.76 |
-
-The [full measurements](benchmarks/measurements/training_sm80.json) include the second
-Single-Pass fusion mode, Muon + AdamW runs and all 23 [numerical comparisons](#numerical-agreement).
-The [eight-GPU measurements](benchmarks/reports/sm80.md#4-other-hardware-and-archived-experiments)
-use a separate distributed training setup.
+[23 short training comparisons](#numerical-agreement) passed the numerical checks.
+[All nine paired timings](#training-on-one-a800-sm_80) on one SM80 GPU showed
+lower step time and peak memory. Each result applies to the recorded setup.
 
 ## Operator coverage
 
@@ -336,6 +167,191 @@ ihc_layers = [IdentityHyperConnection(width=1536, streams=4).cuda() for _ in ran
 # `sublayers` is a flat list of callables `fn(rms_norm(h)) -> out` (without internal pre-RMSNorm)
 hidden = apply_ihc_prenormed(ihc_layers, x, sublayers)  # x: [B, T, D] -> hidden: [B, T, D]
 ```
+
+## Hardware and training speed
+
+### Single-GPU training on `sm_90`
+
+The [benchmark](benchmarks/bench_e2e.py) follows the training-step protocol
+from [PR #135](https://github.com/Interactive-Active-AI/NextTransformer/pull/135).
+All methods use the [same Transformer backbone](benchmarks/model.py) on one
+80 GB `sm_90` GPU with D=1536, L=23, T=2048 and B=8.
+
+HC, mHC, SimpleHC and Block MSAR use four streams. ButterflyRes uses eight.
+SimpleHC groups up to four sublayers. Block AttnRes and Block MSAR use
+blocks of up to three Transformer layers.
+
+Each step clears gradients, runs the forward pass with BF16 autocast, runs
+backward and updates FP32 weights with fused AdamW. Timings are the mean of
+six steps after three warmups in eager mode. Each method’s [quality scores](benchmarks/leaderboard.json) come from separate
+49.152B-token runs. All implementations of a method share its independent Final BPB
+and [weighted CORE-22](https://interactive-active-ai.github.io/NextTransformer/docs/results/scoring/).
+A faster kernel earns no new model score.
+
+![CORE-22 versus step overhead at B=8 on sm_90. Arrows compare naive PyTorch and optimized implementations. The OOM column marks runs without a timing.](assets/leaderboard_pareto_sm90.png)
+
+| Method | Final BPB ↓ | Weighted CORE-22 ↑ | Naive → Optimized (ms) | Speedup | Overhead | Peak (GiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 0.664460 | 35.215 | 215.36 | — | 0.00% | 40.88 |
+| mHC | 0.658908 | 36.848 | 677.87 → 250.22 | 2.71× | +16.19% | 49.72 |
+| SimpleHC | 0.660070 | 36.680 | 361.14 → 226.26 | 1.60× | +5.06% | 43.06 |
+| HC | 0.661683 | 36.710 | 507.58 → 485.58 | 1.05× | +125.47% | 51.92 |
+| Block AttnRes | 0.660217 | 35.670 | 328.21 → 235.81 | 1.39× | +9.50% | 43.48 |
+| Block MSAR Fast | 0.658278 | 37.726 | OOM → 265.18 | — | +23.13% | 54.93 |
+| Block MSAR Recompute | 0.658278 | 37.726 | OOM → 274.16 | — | +27.30% | 43.45 |
+| ButterflyRes | 0.652595 | 38.121 | OOM → 508.92 | — | +136.31% | 70.46 |
+
+
+**Speedup** is the naive PyTorch step time divided by the optimized step
+time. **Overhead** is the percentage change in step time from Dense.
+**Peak** reports the maximum GPU memory allocated by PyTorch for the
+optimized run, including warmup. OOM means the run exhausted GPU memory
+before timing completed. A dash indicates that no paired speedup is available.
+
+#### Batch sweep on `sm_90`
+
+The [batch sweep](benchmarks/measurements/batch_sm90.json) uses B=1, 2, 4, 6
+and 8 with all other settings fixed. Each panel compares Dense, the naive
+PyTorch reference and one optimized implementation. Labels above the hollow
+bars give naive step times in ms.
+
+![Dense, naive and optimized step times for six residual families at batch sizes 1, 2, 4, 6 and 8 on sm_90. OOM marks runs that exhausted GPU memory.](assets/batch_scaling_sm90.png)
+
+<details>
+<summary>Step time (ms) / peak allocated memory (GiB) for each implementation</summary>
+
+| Method | Implementation | B=1 | B=2 | B=4 | B=6 | B=8 |
+|---|---|---:|---:|---:|---:|---:|
+| Dense | Baseline | 43.47 / 13.72 | 67.61 / 17.57 | 116.46 / 25.34 | 166.52 / 33.11 | 215.36 / 40.88 |
+| mHC | Naive | 255.29 / 16.54 | 250.78 / 23.12 | 385.57 / 36.36 | 531.85 / 49.61 | 677.87 / 62.84 |
+| mHC | Optimized | 51.89 / 14.89 | 80.16 / 19.83 | 136.78 / 29.79 | 194.72 / 39.77 | 250.22 / 49.72 |
+| SimpleHC | Naive | 62.92 / 15.00 | 108.66 / 20.09 | 193.58 / 30.35 | 277.60 / 40.61 | 361.14 / 50.87 |
+| SimpleHC | Optimized | 46.15 / 14.02 | 71.26 / 18.13 | 122.69 / 26.44 | 175.22 / 34.75 | 226.26 / 43.06 |
+| HC | Naive | 89.83 / 17.22 | 151.80 / 24.61 | 269.22 / 39.41 | 389.11 / 54.22 | 507.58 / 69.04 |
+| HC | Optimized | 80.63 / 15.10 | 143.63 / 20.32 | 257.87 / 30.85 | 373.09 / 41.39 | 485.58 / 51.92 |
+| Block AttnRes | Naive | 66.77 / 14.28 | 103.46 / 18.68 | 179.24 / 27.55 | 254.78 / 36.43 | 328.21 / 45.31 |
+| Block AttnRes | Optimized | 49.48 / 14.05 | 75.19 / 18.22 | 128.64 / 26.64 | 182.12 / 35.06 | 235.81 / 43.48 |
+| Block MSAR | Naive | 203.67 / 25.74 | 365.13 / 41.65 | 690.22 / 73.47 | OOM | OOM |
+| Block MSAR | Fast | 56.94 / 15.50 | 84.20 / 21.11 | 142.95 / 32.38 | 204.95 / 43.66 | 265.18 / 54.93 |
+| Block MSAR | Recompute | 55.01 / 14.08 | 85.52 / 18.24 | 146.45 / 26.64 | 209.59 / 35.05 | 274.16 / 43.45 |
+| ButterflyRes | Naive | 534.80 / 55.72 | OOM | OOM | OOM | OOM |
+| ButterflyRes | Optimized | 120.59 / 17.55 | 162.78 / 25.05 | 272.56 / 40.19 | 398.27 / 55.38 | 508.92 / 70.46 |
+
+</details>
+
+<details>
+<summary>Reproduce the batch sweep and 50-step training checks</summary>
+
+Run from the repository root on a single GPU. This sweep used PyTorch 2.9.1,
+CUDA 12.8 and Triton 3.5.1. The Dense model has 751,828,992 parameters.
+The [benchmark](benchmarks/bench_e2e.py) uses CUDA events for timing and
+`torch.cuda.max_memory_allocated()` for peak memory, including warmup.
+
+```bash
+methods=dense,mhc_torch,mhc_fast,simplehc_torch,simplehc_fast
+methods+=,hc_torch,hc_fast,attnres_torch,attnres_fast
+methods+=,msar_torch,msar_fast,msar_recompute_fast,butterfly_res_torch,butterfly_res_fast
+python -m flash_residuals.benchmarks.bench_e2e --sweep batch --methods "$methods" --out-json sm90.json
+python -m flash_residuals.benchmarks.plot_overhead --batch-json sm90.json
+python -m flash_residuals.benchmarks.verify_parity --methods attnres,msar,msar_recompute --steps 50
+```
+
+To [regenerate the figures](benchmarks/README.md#reproduce-the-batch-figures)
+without a GPU, use the bundled measurements. See [numerical agreement](#numerical-agreement)
+for the training configuration and results.
+
+</details>
+
+<details>
+<summary>Earlier reports on <code>sm_90</code> and <code>sm_80</code></summary>
+
+The [original `sm_90` report](benchmarks/reports/sm90.md) and the
+[maintainer's `sm_80` run](benchmarks/measurements/single.json) used
+D=1536, L=23, B=8 and T=2048. The original width sweep used a 1.36B
+Dense model (156.7 ms). The `sm_80` run used the 0.75B standalone model
+(468.51 ms). Each speedup uses the reference in its own report.
+
+The earlier standalone MSAR implementation copied the same running sum to all four streams.
+The current benchmark applies each writer's causal filters to that sum,
+matching the [training plugin](../nexttransformer/methods/msar/ops.py).
+
+| Family | `sm_90` reported · Torch → Triton | Speedup | `sm_80` measured · Torch → Triton | Speedup |
+|---|---:|---:|---:|---:|
+| mHC | 643.2 → 188.2 | **3.42×** | 1048.42 → 558.03 | **1.88×** |
+| SimpleHC | 373.7 → 163.9 | **2.28×** | 656.48 → 493.69 | **1.33×** |
+| HC | OOM → 384.0 | — | 1083.32 → 819.63 | 1.32× |
+| AttnRes | 420.93 → 315.83 | 1.33× | 652.21 → 571.29 | 1.14× |
+| MSAR | OOM → OOM | — | OOM → OOM | — |
+| ButterflyRes | OOM → OOM | — | OOM → 960.99 | — |
+
+**Smaller batches on `sm_80`**. At D=1536, L=23 and T=2048, reducing the batch
+let both MSAR implementations fit. Dense was not measured at B=6. Times are
+milliseconds per step and the peak is PyTorch's allocated memory for the Triton run.
+
+| Batch | Dense | Method | Torch → Triton | Speedup | Triton peak |
+|---|---:|---|---:|---:|---:|
+| [B=4](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | 238.28 | MSAR (Phase II deepened) | 1049.81 → **627.54** | **1.67×** | **43.7 GiB** |
+| [B=6](benchmarks/measurements/wbs4_deepened_kernels_sm80.json) | — | MSAR (Phase II deepened) | OOM → **921.35** | — | **61.1 GiB** |
+| [B=4](benchmarks/measurements/batch4.json) | 249.15 | ButterflyRes | OOM → 513.44 | — | 40.3 GiB |
+| [B=2](benchmarks/measurements/batch2.json) | 140.01 | MSAR | 556.99 → 464.80 | 1.20× | 38.9 GiB |
+| [B=2](benchmarks/measurements/batch2.json) | 140.01 | ButterflyRes | OOM → 284.41 | — | 25.1 GiB |
+| [B=1](benchmarks/measurements/batch1.json) | 84.13 | MSAR | 304.93 → 256.79 | 1.19× | 24.3 GiB |
+| [B=1](benchmarks/measurements/batch1.json) | 84.13 | ButterflyRes | 857.66 → 170.88 | 5.02× | 17.6 GiB |
+
+</details>
+
+## Reference quality and `sm_80` training cost
+
+The [earlier measurements](benchmarks/measurements/single.json) use a single
+80 GB `sm_80` GPU at D=1536, L=23, B=8 and T=2048.
+
+<details>
+<summary>View the earlier <code>sm_80</code> quality and cost comparison</summary>
+
+![Earlier sm_80 reference quality and standalone training overhead by residual family](assets/leaderboard_pareto.png)
+
+| Method (`methodId`) | Weighted CORE-22 (↑) | Final BPB (↓) | PyTorch overhead | Triton overhead | Triton peak | Implementation |
+|---|---:|---:|---:|---:|---:|---|
+| Dense (`dense_full`) | 35.22 | 0.6645 | 0.00% | 0.00% | 40.8 GiB | Baseline |
+| mHC (`mhc`) | 36.85 (+1.63) | 0.6589 | +123.78% | **+19.11%** | 49.7 GiB | Fused BF16 |
+| SimpleHC (`simplehc`) | 36.68 (+1.46) | 0.6601 | +40.12% | **+5.37%** | 43.0 GiB | Fused BF16 |
+| HC (`hc`) | 36.71 (+1.50) | 0.6617 | +131.23% | **+74.94%** | 51.9 GiB | Fused BF16 |
+| iHC (Hy4) (`ihc`) | - | - | - | - | - | Pending benchmark |
+| AttnRes (`attnres`) | 35.67 (+0.45) | 0.6602 | +39.21% | **+21.94%** | 45.3 GiB | Optimized |
+| MSAR (`msar`) | 37.73 (+2.51) | 0.6583 | OOM | OOM | - | Optimized |
+| ButterflyRes (`butterfly_res`) | 38.12 (+2.91) | 0.6526 | OOM | **+105.12%** | 70.4 GiB | Optimized |
+
+The two axes come from **separate experiments** joined by `methodId`.
+
+- **Quality** comes from [NextTransformer's official runs](../results/runs/) at step 46,875
+  (49.152B tokens, `reference-v1`). These scores describe the original methods.
+- **Overhead** is `100 × (method_ms / dense_ms − 1)` within one benchmark run.
+  Peak memory is the maximum allocated by PyTorch. OOM means that run exhausted available
+  GPU memory. A dash means no measurement is available.
+
+The [benchmark guide](benchmarks/README.md) explains how to refresh the
+[leaderboard](benchmarks/leaderboard.json) and reproduce the figures.
+
+</details>
+
+### Training on one A800 (`sm_80`)
+
+Fast ran faster and used less peak memory in [all nine timed configurations](benchmarks/reports/sm80.md).
+Each row below compares the same optimizer, model and microbatch. The examples use fused AdamW.
+Both time and memory cover a full training step, including the optimizer update.
+
+| Method | Tokens / step | ms / step | Speedup | Peak GiB |
+|---|---:|---:|---:|---:|
+| mHC | 2 × 1,024 | 358.8 → 136.3 | **2.63×** | 16.54 → 15.17 |
+| iHC | 2 × 1,024 | 147.5 → 122.6 | **1.20×** | 16.19 → 15.09 |
+| Dense Gated | 2 × 2,048 | 460.5 → 280.0 | **1.64×** | 38.12 → 27.11 |
+| MoE Gated | 4 × 4,096 | 1,596.3 → 1,470.8 | **1.09×** | 68.88 → 60.93 |
+| Dense Single-Pass mHC (`fuse_all`) | 2 × 2,048 | 461.8 → 258.5 | **1.79×** | 25.49 → 22.76 |
+
+The [full measurements](benchmarks/measurements/training_sm80.json) include the second
+Single-Pass fusion mode, Muon + AdamW runs and all 23 [numerical comparisons](#numerical-agreement).
+The [eight-GPU measurements](benchmarks/reports/sm80.md#4-other-hardware-and-archived-experiments)
+use a separate distributed training setup.
 
 ## Scaling with width and depth
 

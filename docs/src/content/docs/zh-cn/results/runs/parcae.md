@@ -67,5 +67,5 @@ tokens）。
 
 [运行数据](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/parcae.json) ·
 [累计审计](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/parcae.json) ·
-[方法来源](../../methods/sources/) ·
+[方法来源](../../../methods/sources/) ·
 [插件](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/parcae/__init__.py)

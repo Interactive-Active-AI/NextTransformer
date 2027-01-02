@@ -45,7 +45,7 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
   </Card>
   <Card title="Dense and sparse" icon="random">
     The MoE track applies the same contract to Mixture-of-Experts models: two Marin-derived sizes at 240 tokens per
-    active parameter, scored by MoE-CORE.
+    active parameter. Compare Final BPB and MoE-CORE within each budget.
   </Card>
 </CardGrid>
 
@@ -58,5 +58,6 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
   <LinkCard title="Protocol" description="What is fixed, what is matched, and how runs are audited." href="protocol/overview/" />
   <LinkCard title="Add a method" description="Write a plugin, calibrate it, and get it admitted." href="guides/plugins/" />
   <LinkCard title="MoE track" description="Sparse experts under the same contract, at two Marin-derived sizes." href="moe/overview/" />
-  <LinkCard title="Leaderboard" description="Every finished run against the Dense Baseline." href="results/leaderboard/" />
+  <LinkCard title="Leaderboard" description="Compare Dense runs by Final BPB or CORE-22." href="results/leaderboard/" />
+  <LinkCard title="Final BPB and CORE" description="Choose a metric and reproduce the weighted and original scores." href="results/scoring/" />
 </CardGrid>

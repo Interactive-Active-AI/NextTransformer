@@ -39,9 +39,13 @@ A pilot can never supply pretrained weights to a run labelled "from scratch".
 | Independent final BPB | Training and validation splits of **20,971,520 tokens** each, reported separately from periodic validation |
 | Logging axis | The optimizer step, in local logs and in optional tracking |
 
-**Validation BPB** is bits per byte on the held-out shard: lower is better. **CORE** is the mean centered accuracy
-over 22 tasks (scored on a 0–1 scale and shown ×100): higher is better. Leaderboard comparisons use the values
-measured at update 46,875; nothing is interpolated.
+For architecture comparisons, the leaderboard defaults to **Final BPB** (bits per byte, lower is better) from the
+independent validation pass at update 46,875. The periodic curve uses a separate sample.
+
+For downstream comparisons, the Dense main board reports **weighted CORE-22** (higher is better). It applies
+[fixed weights](../../results/scoring/) to all 22 centered task scores from that checkpoint, retaining negative scores.
+The evaluator and audit keep the original arithmetic mean, also available in the equal-weight view. Both CORE
+aggregates are displayed ×100. All endpoint scores use measurements at update 46,875 without interpolation.
 
 CORE uses the full prompt by default. Pass `--core-max-tokens N` to left-truncate each overlong candidate to its
 last N tokens, including the scored answer. Full CORE requires N ≥ 225 to keep every answer and its preceding token.

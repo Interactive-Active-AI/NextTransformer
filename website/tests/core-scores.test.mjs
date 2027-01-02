@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {runs} from './results.mjs';
-import {CORE_TASKS,trackingTaskEvaluations,sharedTaskSteps,sharedTaskStep,taskEvaluation,mergeTaskEvaluations} from '../app/lib/core-scores.ts';
+import {weightedCore,weightedDenseRun,CORE_TASKS,trackingTaskEvaluations,sharedTaskSteps,sharedTaskStep,taskEvaluation,mergeTaskEvaluations} from '../app/lib/core-scores.ts';
 
 const data=runs();
 
@@ -43,4 +43,21 @@ test('comparison uses exact shared checkpoints and never future or undated task 
  assert.deepEqual(merged.map(e=>e.step),[8000,16000]);
  assert.equal(merged[0].centered.arc_easy,.45);
  assert.equal(a.taskEvaluations[0].centered.arc_easy,.4);
+});
+
+test('Dense weighted CORE is derived at each complete event, leaving the historical series intact',()=>{
+ const raw=data.find(r=>r.methodId==='dense_full'),original=structuredClone(raw);
+ const view=weightedDenseRun(raw);
+ assert.deepEqual(raw,original);
+ assert.equal((raw.core.at(-1).value*100).toFixed(4),'33.0952');
+ assert.deepEqual(view.core.map(p=>p.step),raw.core.map(p=>p.step));
+ for(const event of raw.taskEvaluations)assert.equal(view.core.find(p=>p.step===event.step).value,weightedCore(event.centered));
+ const scores=Object.fromEntries(CORE_TASKS.map(({id})=>[id,0]));
+ scores.boolq=-.5;
+ assert.ok(Math.abs(weightedCore(scores)+.5*2.49290072/100)<1e-12);
+ assert.equal(weightedCore({...scores,piqa:NaN}),undefined);
+ assert.equal(weightedCore({...scores,extra:0}),undefined);
+ delete scores.piqa;
+ assert.equal(weightedCore(scores),undefined);
+ assert.deepEqual(weightedDenseRun({...raw,taskEvaluations:[{centered:scores,step:46875}]}).core,[]);
 });

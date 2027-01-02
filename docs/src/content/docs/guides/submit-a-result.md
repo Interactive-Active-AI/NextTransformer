@@ -50,13 +50,16 @@ Declare the CORE truncation setting and exact token limit in the result announce
 The exporter reads the measurements from all six CORE events. It writes a `coreContext` object containing
 `trainingTokens`, `truncation`, `maxTokens` (null for full prompts), and `maxEvaluatedTokens`. For logs from the
 original evaluator, pass `--legacy-core-2048` only after verifying the original 2,048-token left crop.
-The leaderboard groups methods by the longest input actually scored.
+The main board compares methods together and retains the prompt settings for interpretation.
 
 ## 3. Write run notes
 
 Add `docs/src/content/docs/results/runs/<method>.md`: what was run, any resumes, failed attempts, and the limitations a
 reader should know. Keep it factual and short. If the method has no model card yet, add `results/methods/<method>.json`;
 for a registered method whose card has `"status": "pending"`, remove that field.
+
+Lead with independent Final BPB and label any periodic BPB separately. Identify CORE as weighted or equal-weight
+when reporting scores. Use the [scoring example](../../results/scoring/) to derive the weighted value from the record.
 
 ## 4. Refresh the generated tables
 

@@ -1,7 +1,7 @@
 """Time clean steps first, then capture a training step with Nsight Systems or Compute.
 
 Only the tracing process installs NVTX wrappers. Use cudaProfilerApi capture
-and CUDA/NVTX tracing for Nsight Systems. See msar_profile.md for commands.
+and CUDA/NVTX tracing for Nsight Systems. Pass --trace 0 for timings only.
 """
 
 import argparse
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import torch
 
-from flash_residuals.benchmarks import model
+from .. import model
 from flash_residuals.ops.attnres import fast as attnres
 from flash_residuals.ops.msar import fast_read, fused
 

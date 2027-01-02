@@ -73,3 +73,20 @@ def test_contributor_report_is_separate_from_the_standalone_timings():
             pair = entries[key]
             assert pair["speedup_vs_torch"] == round(pair["torch_ms"] / pair["fast_ms"], 2)
     assert "OOM | OOM" in format_markdown_table(reported)
+
+
+def test_current_quality_can_be_reproduced_without_changing_timings():
+    board = json.loads(DEFAULT_JSON.read_text())
+    runs = DEFAULT_JSON.parents[2] / "results/runs"
+    if not runs.is_dir():
+        pytest.skip("Quality synchronization requires a full checkout")
+    assert sync_from_nextt_runs(board, runs) > 0
+    assert board == json.loads(DEFAULT_JSON.read_text())
+    dense = next(e["quality"] for e in board["entries"] if e["methodId"] == "dense_full")
+    assert dense["weighted_core"] == pytest.approx(0.35215367)
+    assert dense["final_bpb"] == pytest.approx(0.66446018)
+    assert dense["val_bpb"] == pytest.approx(0.667172)
+    assert dense["core"] == pytest.approx(0.330952)
+    assert "Final BPB" in format_markdown_table(board)
+    historical = json.loads((DEFAULT_JSON.parent / "reports/sm90.json").read_text())
+    assert "Periodic BPB" in format_markdown_table(historical)

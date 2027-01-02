@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "flash_residuals/benchmarks/measurements/**"
       - "docs/**"
       - "results/**"
       - "moe/results/**"
@@ -13,6 +14,7 @@ on:
       - "moe/evidence/costs/**"
       - "moe/evidence/audits/**"
       - "nexttransformer/evaluation/core-lengths.json"
+      - "nexttransformer/evaluation/core-22-weights.json"
       - "configs/scaling/t3.json"
       - "configs/scaling/t4.json"
       - "nexttransformer/scaling/reference_blocks.py"

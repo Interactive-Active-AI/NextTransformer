@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {LEVELS,arenaOnlyRuns,arenaRows,coreOnly,listed,originOf,provenance,researcherName,researchers} from '../app/lib/arena.ts';
 import {ARENA_POST_URL,ARENA_TRACE_URL,BLOG_URL,arenaPublication} from '../app/lib/links.ts';
+import {weightedDenseRun} from '../app/lib/core-scores.ts';
 import {fullDenseBaseline} from '../app/lib/baseline.ts';
 import {FINAL_STEP,leaderboardEntries,preferredRuns} from '../app/lib/leaderboard.ts';
 import {arena,methods,runs} from './results.mjs';
 
-const ranks=(pool,metric)=>new Map(leaderboardEntries(pool,metric,'final',undefined,run=>coreOnly(run.methodId,arena())).flatMap(e=>e.rank===undefined?[]:[[e.run.id,e.rank]]));
+const ranks=(pool,metric)=>new Map(leaderboardEntries(pool.map(weightedDenseRun),metric,'final',undefined,run=>coreOnly(run.methodId,arena())).flatMap(e=>e.rank===undefined?[]:[[e.run.id,e.rank]]));
 // The arena ranks from the leaderboard's runs: arena-only runs are left out, as in arena.tsx.
 const published=()=>{const all=runs(),pool=preferredRuns(listed(all,methods(),arena()).runs);return {all,pool,baseline:fullDenseBaseline(all),ranks:{core:ranks(pool,'core'),val:ranks(pool,'val')}};};
 
@@ -74,10 +75,10 @@ test('arena entries rank on CORE only and keep their measured validation BPB',()
   assert.equal(row.rankVal,undefined);
   assert.equal(row.val,row.run.val.find(p=>p.step===FINAL_STEP).value);
   const val=leaderboardEntries(pool,'val','final',undefined,run=>coreOnly(run.methodId,cards)).find(e=>e.run.id===row.run.id);
-  assert.ok(val.coreOnly&&val.rank===undefined&&val.val===row.val);
+  assert.ok(val.coreOnly&&val.rank===undefined&&val.val===row.run.finalBpb);
  }
  assert.equal(coreOnly('circle',cards),false);
- assert.notEqual(r.val.get('circle'),undefined);
+ assert.equal(r.val.get('circle'),undefined); // Circle has no separate Final BPB.
 });
 
 test('an arena-only entry shows its scores in the arena but leaves the leaderboard, the charts and the atlas',()=>{

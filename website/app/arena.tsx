@@ -7,6 +7,7 @@ import {sharedChartDomain} from './lib/chart-series';
 import {arenaEntries} from './lib/results';
 import {FINAL_STEP,LEVELS,STATUS,VERIFICATION,arenaRows,coreOnly,listed,researchers} from './lib/arena';
 import type {ArenaRow} from './lib/arena';
+import {weightedDenseRun} from './lib/core-scores';
 import {leaderboardEntries,preferredRuns} from './lib/leaderboard';
 import type {ArenaEntry,Method,Run} from './lib/types';
 import {protocolLabel} from './lib/labels';
@@ -80,7 +81,7 @@ export default function Arena({runs,methods,baseline,onModel,onDetails,onCompare
  useEffect(()=>{if(!open)return;const previous=document.body.style.overflow;document.body.style.overflow='hidden';const close=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(null);};window.addEventListener('keydown',close);return()=>{document.body.style.overflow=previous;window.removeEventListener('keydown',close);};},[open]);
  if(new URLSearchParams(window.location.search).get('arena-example')==='1')return <ArenaExample/>;
  // Ranks come from the leaderboard's runs, so arena-only entries stay unranked here too.
- const pool=preferredRuns(listed(runs,methods,arenaEntries).runs);
+ const pool=preferredRuns(listed(runs,methods,arenaEntries).runs).map(weightedDenseRun);
  const ranks=(metric:'core'|'val')=>new Map(leaderboardEntries(pool,metric,'final',undefined,run=>coreOnly(run.methodId,arenaEntries)).flatMap(e=>e.rank===undefined?[]:[[e.run.id,e.rank] as [string,number]]));
  const coreRanks=ranks('core'),rows=arenaRows(arenaEntries,runs,methods,baseline,{core:coreRanks,val:ranks('val')}),groups=researchers(rows);
  const dense=(kind:'core'|'val')=>baseline?.[kind].find(p=>p.step===FINAL_STEP)?.value;
@@ -106,7 +107,7 @@ export default function Arena({runs,methods,baseline,onModel,onDetails,onCompare
   </div>
   <div className="arena-surface">
    <div className="arena-surface-heading"><div><h3>Entries</h3><span>{rows.length} {rows.length===1?'entry':'entries'} · {rows.filter(r=>r.entry.status==='complete').length} ranked as arena entries · {[...new Set(rows.map(r=>r.entry.arenaProtocol))].sort().map(protocolLabel).join(' · ')}</span></div><span className="arena-reference">{baseline?<>Dense Baseline · CORE {fixed(dense('core'),2,100)} · val BPB {fixed(dense('val'),4)}</>:'Dense Baseline pending'}</span></div>
-   <div className="arena-columns" aria-hidden="true"><span>ENTRY</span><span>RESEARCHER</span><span>INVOLVEMENT</span><span>FINAL CORE ↑</span><span>FINAL VAL BPB ↓</span><span>LEADERBOARD</span><span/></div>
+   <div className="arena-columns" aria-hidden="true"><span>ENTRY</span><span>RESEARCHER</span><span>INVOLVEMENT</span><span>FINAL CORE ↑</span><span>PERIODIC BPB ↓</span><span>LEADERBOARD</span><span/></div>
    <div className="arena-rows" role="list" aria-label="Arena entries">{rows.map(row=>{
     const {entry}=row,level=entry.researcher.involvement;
     return <article role="listitem" key={entry.id} className={'arena-row '+entry.status} aria-label={`${entry.name}, ${STATUS[entry.status]}, involvement ${level}`}>
@@ -114,14 +115,14 @@ export default function Arena({runs,methods,baseline,onModel,onDetails,onCompare
      <div className="arena-researcher"><b>{llmNames(entry)}</b><small>{entry.researcher.framework.name==='none'?'No auto-research framework':'Framework · '+entry.researcher.framework.name}</small><EntryLinks entry={entry}/></div>
      <div className="arena-level"><span className="arena-level-pill" title={LEVELS[level].note}>{level}</span><small>{LEVELS[level].name}</small></div>
      <div className="arena-score"><span className="arena-mobile-label">Final CORE ↑</span><b>{fixed(row.core,2,100)}</b>{row.coreDelta!==undefined&&<small>{signed(row.coreDelta,2,100)} vs Dense</small>}</div>
-     <div className="arena-score"><span className="arena-mobile-label">Final val BPB ↓</span><b>{fixed(row.val,4)}</b>{row.valDelta!==undefined&&<small>{signed(row.valDelta,4)} vs Dense</small>}</div>
-     <div className="arena-rank"><span className="arena-mobile-label">Leaderboard</span>{row.rankCore?<><b>#{row.rankCore}</b><small>of {coreRanks.size} by CORE</small>{row.rankVal!==undefined&&<small>#{row.rankVal} by val BPB</small>}</>:<small>{entry.status==='admitted'?'Formal run pending':entry.status==='arena-only'?'Arena only · not on the leaderboard':'Not ranked'}</small>}</div>
+     <div className="arena-score"><span className="arena-mobile-label">Periodic BPB ↓</span><b>{fixed(row.val,4)}</b>{row.valDelta!==undefined&&<small>{signed(row.valDelta,4)} vs Dense</small>}</div>
+     <div className="arena-rank"><span className="arena-mobile-label">Leaderboard</span>{row.rankCore?<><b>#{row.rankCore}</b><small>of {coreRanks.size} by weighted CORE</small>{row.rankVal!==undefined&&<small>#{row.rankVal} by Final BPB</small>}</>:<small>{entry.status==='admitted'?'Formal run pending':entry.status==='arena-only'?'Arena only · not on the leaderboard':'Not ranked'}</small>}</div>
      <button className="arena-open" onClick={()=>setOpen(row)} aria-label={'Disclosure for '+entry.name}>Disclosure <ArrowRight size={15}/></button>
      {entry.statusNote&&<p className="arena-note">{entry.statusNote}</p>}
     </article>;})}
    </div>
    {!rows.length&&<p className="arena-empty">No entries yet. The first appears when its formal result is merged.</p>}
-   <div className="arena-caption"><span>Scores are measured at update {FINAL_STEP.toLocaleString('en-US')}. Arena entries rank on CORE only; their validation BPB is shown, not ranked. An arena-only entry is shown here with its scores and stays off the leaderboard (including pre-policy entries exceeding dense-conservation-v1, preserved with a status note). A legacy example predates the arena protocol or does not meet it; it keeps its leaderboard place as an ordinary experiment.</span><span>Single-seed results · disclosures are self-reported unless marked otherwise</span></div>
+   <div className="arena-caption"><span>Arena scores use equal-weight CORE and periodic validation at update {FINAL_STEP.toLocaleString('en-US')}. The leaderboard column shows the corresponding Dense ranks under weighted CORE-22 and independent Final BPB. Arena entries qualify for CORE ranks only. An arena-only entry is shown here with its scores and stays off the leaderboard (including pre-policy entries exceeding dense-conservation-v1, preserved with a status note). A legacy example predates the arena protocol or does not meet it; it keeps its leaderboard place as an ordinary experiment.</span><span>Single-seed results · disclosures are self-reported unless marked otherwise</span></div>
   </div>
   <div className="arena-lower">
    <div className="arena-panel"><h3>Researchers</h3><p>Research budgets are disclosed, not controlled, so this grouping describes rather than ranks.</p><div className="arena-table" role="table" aria-label="Arena researchers"><div role="row"><span>LLMS · FRAMEWORK</span><span>ENTRIES</span><span>LEVELS</span><span>BEST CORE</span></div>{groups.map(g=><div role="row" key={g.name}><b>{g.name}</b><span>{g.rows.length}</span><span>{g.levels.join(' · ')}</span><span>{Number.isFinite(g.bestCore)?(g.bestCore*100).toFixed(2):'—'}</span></div>)}</div></div>

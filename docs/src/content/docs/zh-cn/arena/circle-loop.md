@@ -22,7 +22,7 @@ Circle Loop 是竞技场的第一个案例，对应历史原生训练的 `circle
 
 ## 结果
 
-第 46,875 次更新时，Circle Loop 的验证 BPB 为 **0.6912**、CORE 为 **28.97**。SSSL 对应 0.6671 和 33.78，Dense Baseline 为 0.6672 和 33.10。按历史核算口径，Circle Loop 每个输入 token 用 4.977 GFLOPs，比同口径的 SSSL 高 4.2%。它未超过这两条基线；其研究过程记录完整，因此适合作为披露案例。
+第 46,875 次更新时，Circle Loop 的周期验证 BPB 为 **0.6912**、等权 CORE 为 **28.97**。SSSL 对应 0.6671 和 33.78，Dense Baseline 为 0.6672 和 33.10。按历史核算口径，Circle Loop 每个输入 token 用 4.977 GFLOPs，比同口径的 SSSL 高 4.2%。它未超过这两条基线；其研究过程记录完整，因此适合作为披露案例。
 
 ## 为何标为历史条目
 

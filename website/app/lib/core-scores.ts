@@ -1,7 +1,23 @@
 import specification from '../../data/core-tasks.json' with {type:'json'};
+import weightPercent from '../../../nexttransformer/evaluation/core-22-weights.json' with {type:'json'};
 import type {CoreEvaluation, Run} from './types';
 
 export const CORE_TASKS = specification.tasks;
+// Dense 49.152B only. Keep the logged equal-weight series for audits, downloads and the historical view.
+const weights = Object.entries(weightPercent);
+export function weightedCore(centered: Record<string, number>): number | undefined {
+ if (Object.keys(centered).length !== weights.length || !weights.every(([id]) => Number.isFinite(centered[id]))) return;
+ return weights.reduce((sum, [id, percent]) => sum + percent * centered[id], 0) / 100;
+}
+
+export function weightedDenseRun(run: Run): Run {
+ const core = (run.taskEvaluations ?? []).flatMap(({step, centered}) => {
+  const value = weightedCore(centered);
+  return value === undefined ? [] : [{step, value}];
+ });
+ return {...run, core};
+}
+
 export type ScoreKind = 'centered' | 'raw';
 
 export function trackingTaskEvaluations(rows:Record<string,any>[],axis:string):CoreEvaluation[]{

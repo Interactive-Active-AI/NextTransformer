@@ -41,6 +41,7 @@ and every configuration and run record carries the protocol's fingerprint.
 | Compute | **4.67239832544785 GFLOPs per input token** (the SSSL anchor); ≤ 1% at admission, ≤ 2% cumulative |
 | Optimizer | Muon for block matrices, AdamW for embeddings, head and scalars; one shared schedule |
 | Evaluation | Validation BPB at step 0, every 250 updates and the final update (**189 events**); full CORE-22 at 8K, 16K, 24K, 32K, 40K and 46,875 (**6 events**) |
+| [Main ranking](../../results/scoring/) | Independent Final BPB ↓ at 46,875 by default. Switch to weighted CORE-22 ↑ or the original equal-weight score. |
 
 Throughput and GPU-hours are **outcomes**, not controls, and nothing assumes a sparse model must be faster at a 2K
 context. To prevent oversized lookup tables or hidden sparse capacity from bypassing the FLOPs anchor, additive

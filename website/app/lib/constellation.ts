@@ -1,10 +1,11 @@
 import type {Method,Run} from './types';
 
-export const FINAL_STEP=46875;
+import {FINAL_STEP, scoreAt} from './leaderboard.ts';
+export {FINAL_STEP};
 export type Star={id:string;methodId:string;family:string;name:string;params:number;dBpb:number;dCore:number;run:Run;method?:Method};
-const final=(run:Run|undefined,kind:'val'|'core')=>run?.[kind].find(p=>p.step===FINAL_STEP&&Number.isFinite(p.value))?.value;
+const final=(run:Run|undefined,kind:'val'|'core')=>run && scoreAt(run,kind,'final',FINAL_STEP);
 
-// Every run measured at the final step, placed by its difference from the accepted Dense baseline
+// Only runs with both a final pass and CORE, relative to the accepted Dense baseline
 // at that same step: BPB in bits per byte, CORE ×100. Nothing is interpolated or inferred.
 export function constellation(runs:Run[],methods:Method[],baseline:Run|undefined,name:(m:Method|undefined)=>string):Star[]{
  const val=final(baseline,'val'),core=final(baseline,'core');

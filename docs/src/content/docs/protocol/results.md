@@ -5,9 +5,9 @@ description: What a published run contains, and the statuses a method or run can
 
 ## What a published run contains
 
-A run joins the leaderboard when it is **complete and matched**: 46,875 updates and 49.152B input tokens, all 189
-validation events, all six full CORE-22 events, and a cumulative compute audit within 2% of the anchor. Every segment
-must have been trained in formal mode with the admitted configuration.
+New submissions must be **complete and matched** to join the leaderboard. This requires 46,875 updates, 49.152B input
+tokens, all 189 validation events, all six full CORE-22 events and a cumulative compute audit within 2% of the anchor.
+Every segment must have been trained in formal mode with the admitted configuration.
 
 The record (`results/runs/<method>.json`) publishes:
 
@@ -41,6 +41,10 @@ preserved without rewriting their scores or fingerprints.
 
 ## Reading comparisons
 
-All runs are single-seed and were trained on different machines and rank counts; orderings are observations, not
-statistical results. Compute values are comparable only under the same accounting: the leaderboard marks the
-historical matrix-FLOPs estimate and the frozen replay accounting separately.
+The [Dense leaderboard](../../results/leaderboard/) defaults to independent Final BPB. For downstream comparisons,
+use [weighted CORE-22](../../results/scoring/) and inspect the individual tasks. Historical records marked
+`complete=false` keep their audit status. A missing Final BPB or a CORE-only Arena entry has no BPB rank.
+
+Each run uses one seed. Machines, rank counts and historical CORE prompt lengths can differ. A small lead alone
+does not establish statistical significance. Compare compute only under the same accounting. The leaderboard
+marks the historical matrix-FLOPs estimate and the frozen replay accounting separately.

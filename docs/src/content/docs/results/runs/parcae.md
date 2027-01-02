@@ -76,5 +76,5 @@ operator counts and model hash.
 
 [Run record](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/parcae.json) ·
 [Cumulative audit](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/parcae.json) ·
-[Source notes](../../methods/sources/) ·
+[Source notes](../../../methods/sources/) ·
 [Plugin](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/nexttransformer/methods/parcae/__init__.py)

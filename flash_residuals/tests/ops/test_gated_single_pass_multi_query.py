@@ -1,8 +1,4 @@
-"""Unit, gradient, memory, and checkpointing tests for WBS 3 focal experiments:
-1. Gated Residual (Qwen3.8-Flash-Next / Qwen4 GR)
-2. DeepSeek V4.1 Single-Pass mHC
-3. Inkling 2 Multi-Query Block AttnRes
-"""
+"""Gated residuals, Single-Pass mHC and multi-query AttnRes gradients and checkpointing."""
 
 from __future__ import annotations
 

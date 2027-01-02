@@ -12,6 +12,7 @@ CORE token limit (none / number):
 
 <!-- For a new method, complete both the New method and Result items and link the proposal issue. For Arena entries, link the preregistration in that issue and include the completed disclosure card. -->
 - [ ] The training contract is unchanged: data, tokenizer, token budget, batch, schedule, seed and evaluation points.
+- [ ] **Flash Residuals:** include the [operator checklist](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/flash_residuals/CONTRIBUTING.md#4-open-the-pull-request) with the reference, supported shapes, test results and evidence for any speed or numerical claims.
 - [ ] **Result:** audit from `python -m nexttransformer.audit_run` in `evidence/audits/`, record written by `python -m nexttransformer.export_run`, a run-notes page, and tables refreshed with `python docs/scripts/generate.py`.
 - [ ] **New method:** plugin under `nexttransformer/methods/<method>/`, calibrated configuration and cost proof, tests, model card, and a source-notes entry.
 - [ ] **Shared code:** agreed in an issue first; `python -m nexttransformer.checks.golden --base origin/main` reports no difference, or this pull request explains why one is intended.

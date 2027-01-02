@@ -6,7 +6,8 @@
     "protocol": "nextt-reference-50b-v1",
     "tokens": 49152000000,
     "step": 46875,
-    "notes": "Official 49.15B-token formal runs calibrated to ~4.67 GFLOPs/token."
+    "notes": "Official 49.15B-token formal runs calibrated to ~4.67 GFLOPs/token.",
+    "scoring": "dense-core-22-v2"
   },
   "efficiencyProtocol": {
     "hardware": "1x 79 GiB GPU (sm_80)",
@@ -40,7 +41,9 @@
       "quality": {
         "val_bpb": 0.667172,
         "core": 0.330952,
-        "gflops_per_token": 4.6747
+        "gflops_per_token": 4.6747,
+        "weighted_core": 0.3521536726286402,
+        "final_bpb": 0.6644601775656058
       },
       "efficiency": {
         "torch_ms": 468.51,
@@ -61,7 +64,9 @@
       "quality": {
         "val_bpb": 0.661665,
         "core": 0.353278,
-        "gflops_per_token": 4.6744
+        "gflops_per_token": 4.6744,
+        "weighted_core": 0.3684770734995666,
+        "final_bpb": 0.6589075206113524
       },
       "efficiency": {
         "torch_ms": 1048.42,
@@ -82,7 +87,9 @@
       "quality": {
         "val_bpb": 0.662833,
         "core": 0.351129,
-        "gflops_per_token": 4.693
+        "gflops_per_token": 4.693,
+        "weighted_core": 0.36679766933203667,
+        "final_bpb": 0.6600697843976326
       },
       "efficiency": {
         "torch_ms": 656.48,
@@ -103,7 +110,9 @@
       "quality": {
         "val_bpb": 0.6644,
         "core": 0.350943,
-        "gflops_per_token": 4.6985
+        "gflops_per_token": 4.6985,
+        "weighted_core": 0.3671049732505152,
+        "final_bpb": 0.6616827444407907
       },
       "efficiency": {
         "torch_ms": 1083.32,
@@ -136,7 +145,9 @@
       "quality": {
         "val_bpb": 0.662963,
         "core": 0.339971,
-        "gflops_per_token": 4.6799
+        "gflops_per_token": 4.6799,
+        "weighted_core": 0.3567025387090407,
+        "final_bpb": 0.6602173420730655
       },
       "efficiency": {
         "torch_ms": 652.21,
@@ -157,7 +168,9 @@
       "quality": {
         "val_bpb": 0.661044,
         "core": 0.367452,
-        "gflops_per_token": 4.7163
+        "gflops_per_token": 4.7163,
+        "weighted_core": 0.3772587679223661,
+        "final_bpb": 0.6582776970108934
       },
       "efficiency": {
         "torch_ms": null,
@@ -178,7 +191,9 @@
       "quality": {
         "val_bpb": 0.655432,
         "core": 0.36757,
-        "gflops_per_token": 4.7134
+        "gflops_per_token": 4.7134,
+        "weighted_core": 0.38120850361738506,
+        "final_bpb": 0.65259509860487
       },
       "efficiency": {
         "torch_ms": null,

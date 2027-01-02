@@ -1,6 +1,4 @@
-"""Unit tests for WBS 4c: 6 Research Residual Operators
-(mHC-lite, MHAR, Delta AttnRes, Dual AttnRes / DAR, M3Former, TPHC).
-"""
+"""Residual operator tests for mHC-lite, MHAR, Delta AttnRes, DAR, M3Former and TPHC."""
 
 from __future__ import annotations
 

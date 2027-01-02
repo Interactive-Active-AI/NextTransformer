@@ -25,7 +25,7 @@ launched every version. It is a `legacy` entry: it predates Arena Protocol v1 an
 
 ## Result
 
-At update 46,875: validation BPB **0.6912** and CORE **28.97**, against 0.6671 and 33.78 for SSSL and 0.6672 and 33.10 for
+At update 46,875, periodic validation BPB was **0.6912** and equal-weight CORE was **28.97**, against 0.6671 and 33.78 for SSSL and 0.6672 and 33.10 for
 the Dense Baseline. Its historical training estimate is 4.977 GFLOPs per input token, 4.2% above SSSL's estimate under
 the same accounting. Circle Loop did not beat the baselines; it is the example because its research process is fully
 known.

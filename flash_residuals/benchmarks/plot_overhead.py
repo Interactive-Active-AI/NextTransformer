@@ -80,7 +80,10 @@ def batch_points(run: dict, leaderboard: dict) -> tuple[list[dict], list[tuple[f
             ms = sample.get("ms")
             if sample.get("oom") or ms is None or not math.isfinite(ms) or ms <= 0:
                 raise ValueError(f"Invalid {key} timing at batch {row['batch_size']}")
-    quality = {e["methodId"]: (e.get("quality") or {}).get("core") for e in leaderboard["entries"]}
+    from flash_residuals.benchmarks.plot_leaderboard import quality_fields
+
+    score, _, _, _ = quality_fields(leaderboard)
+    quality = {e["methodId"]: (e.get("quality") or {}).get(score) for e in leaderboard["entries"]}
     points = []
     for method, (mid, *_) in _PATHS.items():
         if method in results and quality.get(mid) is not None:
@@ -98,9 +101,10 @@ def plot_batch(run: dict, out_dir: Path) -> None:
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
-    from flash_residuals.benchmarks.plot_leaderboard import DEFAULT_JSON, compute_pareto_frontier
+    from flash_residuals.benchmarks.plot_leaderboard import DEFAULT_JSON, compute_pareto_frontier, quality_fields
 
     board = json.loads(DEFAULT_JSON.read_text())
+    _, _, score_label, _ = quality_fields(board)
     rows, points = batch_points(run, board)
     last = rows[-1]
     families = batch_families(last["results"])
@@ -156,7 +160,7 @@ def plot_batch(run: dict, out_dir: Path) -> None:
         ax.get_xticklabels()[-1].set_color(red)
         ax.get_xticklabels()[-1].set_weight("bold")
     ax.margins(y=.29)
-    ax.set_ylabel("CORE-22 score (%)", color=ink, labelpad=8, fontsize=12)
+    ax.set_ylabel(f"{score_label} (points)", color=ink, labelpad=8, fontsize=12)
     ax.set_xlabel("Training step overhead vs Dense", color=ink, labelpad=9, fontsize=12)
     offsets = {"dense": (10, -5), "simplehc_fast": (3, -15), "mhc_fast": (14, 15),
                "attnres_fast": (2, -17), "msar_fast": (-56, 27), "msar_recompute_fast": (9, -17),
@@ -177,11 +181,10 @@ def plot_batch(run: dict, out_dir: Path) -> None:
             else:
                 label = f"{results[ref]['ms']:.2f} ms"
                 dy = 15 if mid in ("mhc", "attnres") else -16
-            # The two OOM references have nearly identical scores. Separate their arrows.
-            arc = .115 if ref_oom and mid == "msar" else 0
+
             ax.annotate("", (x, y), (cost, y), arrowprops=dict(
-                arrowstyle="-|>", color=color, alpha=.60, shrinkA=5, shrinkB=18 if arc else 6, lw=1.4,
-                connectionstyle=f"arc3,rad={arc}"))
+                arrowstyle="-|>", color=color, alpha=.60, shrinkA=5, shrinkB=6, lw=1.4,
+                connectionstyle="arc3"))
             ax.scatter(cost, y, s=123 if marker == "*" else 67, marker=marker, facecolor="white",
                        edgecolor=color, lw=1.6, zorder=3)
             ax.annotate(label, (oom if ref_oom else cost, y), xytext=(0, dy), ha="center", va="center",
@@ -194,7 +197,7 @@ def plot_batch(run: dict, out_dir: Path) -> None:
     keys = [Line2D([], [], lw=0, marker="o", mfc=fill, mec=ink, mew=1.4, ms=7, label=label)
             for fill, label in [("white", "Naive PyTorch (ms)"), (ink, "Optimized / Dense (%)")]]
     save(fig, "leaderboard_pareto", "Reference quality and training cost",
-         f"49B CORE-22   ·   B={batch}    {shape}", [*keys, boundary])
+         f"49B {score_label}   ·   B={batch}    {shape}", [*keys, boundary])
 
     batches = [row["batch_size"] for row in rows]
     # Use a shared scale so equal bar heights have the same meaning in all panels.

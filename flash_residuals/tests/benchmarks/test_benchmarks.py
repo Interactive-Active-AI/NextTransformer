@@ -74,7 +74,7 @@ def test_batch_figures_use_paired_timings_and_one_msar_score():
     rows, points = batch_points(run, board)
     assert [r["batch_size"] for r in rows] == [1, 2, 4, 6, 8]
     latest = rows[-1]["results"]
-    scores = {e["methodId"]: e["quality"]["core"] for e in board["entries"]}
+    scores = {e["methodId"]: e["quality"].get("weighted_core") for e in board["entries"]}
     by_path = {name: (x, y) for x, y, name in points}
     for path in ("msar_fast", "msar_recompute_fast"):
         cost = 100 * (latest[path]["ms"] / latest["dense"]["ms"] - 1)
@@ -177,7 +177,7 @@ def test_shared_weights_follow_reference_updates(monkeypatch):
 
 
 def test_concurrent_profile_keeps_host_order_and_counts_each_interval_once(tmp_path):
-    from flash_residuals.benchmarks.summarize_depth_profile import counters, summarize
+    from flash_residuals.benchmarks.profiling.summarize_depth_profile import counters, summarize
 
     def event(cid, stream, name, start, stop):
         return dict(

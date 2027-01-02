@@ -40,7 +40,7 @@ for(const [code,methodId,audit] of RECORDS){
   const all=runs(),dense=all.find(r=>r.baselineAcceptance),run=all.find(r=>r.methodId===methodId);
   for(const metric of ['val','core'])for(const mode of ['final','replay']){
    const entry=leaderboardEntries(all,metric,mode,46875).find(e=>e.run.id===run.id);
-   assert.ok(entry.rank>0);assert.equal(entry.value,run[metric].at(-1).value);
+   assert.ok(entry.rank>0);assert.equal(entry.value,mode==='final'&&metric==='val'?run.finalBpb:run[metric].at(-1).value);
   }
   assert.equal(bpbDifference([run],dense)[0].val.at(-1).value,run.val.at(-1).value-dense.val.at(-1).value);
   for(const [peer,comparison] of Object.entries(audit.comparisons)){

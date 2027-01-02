@@ -98,3 +98,21 @@
   color: #74638C; font-weight: 700; font-size: 0.8rem;
 }
 :root:not([data-theme='light']) .nt-frosted { background: linear-gradient(135deg, #2C2836, #33282C 55%, #262D35); border-color: #3A3445; }
+
+/* Keep the long Dense table navigable, including on small screens and with a keyboard. */
+.sl-markdown-content .nt-ranking {
+  max-height: min(65vh, 36rem);
+  overflow: auto;
+}
+.sl-markdown-content .nt-ranking table {
+  display: table;
+  overflow: visible;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sl-markdown-content .nt-ranking th { position: sticky; top: 0; z-index: 1; }
+@media print {
+  .sl-markdown-content .nt-ranking { max-height: none; overflow: visible; }
+  .sl-markdown-content .nt-ranking table { white-space: normal; }
+  .sl-markdown-content .nt-ranking th { position: static; }
+}

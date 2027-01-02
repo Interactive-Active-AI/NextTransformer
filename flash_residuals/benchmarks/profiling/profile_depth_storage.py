@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 from torch.multiprocessing.reductions import StorageWeakRef
 
-from flash_residuals.benchmarks.model import BenchmarkTransformerLM
+from ..model import BenchmarkTransformerLM
 from flash_residuals.ops.attnres import fast
 from flash_residuals.ops.msar import fast_read, fused
 

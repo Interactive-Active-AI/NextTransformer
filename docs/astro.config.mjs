@@ -37,7 +37,8 @@ export default defineConfig({
           'getting-started/data', 'getting-started/models', 'getting-started/repository',
         ]),
         { slug: 'guides/flash-residuals', label: 'Flash Residuals', badge: { text: 'API', variant: 'note' } },
-        group('Protocol', '协议', [
+        { slug: 'guides/flash-residuals-submissions', label: 'Submit an operator', translations: { 'zh-CN': '提交残差算子' } },
+      group('Protocol', '协议', [
           'protocol/overview', 'protocol/data-and-evaluation', 'protocol/model-shell', 'protocol/training',
           'protocol/compute', 'protocol/admission', 'protocol/validation', 'protocol/results', 'protocol/versions',
           'protocol/faq',
@@ -48,7 +49,7 @@ export default defineConfig({
           'guides/metrics', 'guides/changing-shared-code',
         ]),
         group('Results', '结果', [
-          'results/leaderboard', 'results/records', 'results/evidence',
+          'results/leaderboard', 'results/scoring', 'results/records', 'results/evidence',
           { slug: 'results/runs', label: 'Run notes', translations: { 'zh-CN': '运行说明' } },
         ]),
         group('Scaling', '规模扩展', ['scaling/overview', 'scaling/protocol', 'scaling/contribute']),

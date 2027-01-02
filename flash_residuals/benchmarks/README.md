@@ -4,6 +4,8 @@ Run these commands from a checkout or install the standalone package with
 `pip install './flash_residuals[triton,plots]'`. The benchmark model only imports PyTorch
 and Flash Residuals. Plotting uses Matplotlib. CUDA is required for timings and training parity.
 
+[Submission protocol](../CONTRIBUTING.md) · [Profiling tools](profiling/) · [Raw measurements](measurements/) · [Hardware reports](reports/)
+
 ## Block AttnRes and Block MSAR
 
 Block AttnRes groups the queries that read the same completed sources.
@@ -37,7 +39,7 @@ the residual stack without the optimizer.
 - The [`sm_80` report](reports/sm80.md) covers 23 independent training comparisons
   and nine paired timings on one A800. [Download the loss traces and timings](measurements/training_sm80.json)
   or [inspect each step](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/#training).
-  The December 2026 [standalone benchmark](measurements/single_phase2_sm80.json) and
+  The December 2026 [standalone benchmark](measurements/single.json) and
   [eight-GPU trainer runs](measurements/wbs5_level3_e2e_timing_sm80.json) use separate setups.
 
 Keep hardware profiles separate. Use each method's own PyTorch timing for speedup.
@@ -116,7 +118,11 @@ python -m flash_residuals.benchmarks.plot_leaderboard --sync-benchmark single.js
 `--sync-benchmark` replaces timing entries together. Missing methods lose old timings so
 different Dense baselines cannot get mixed. The plot pairs these times with the
 independent quality measurements in [leaderboard.json](leaderboard.json).
-To refresh quality in a checkout, add `--sync-nextt-results results/runs`. Only complete,
+The current board uses independent `final_bpb` and `weighted_core` from [Dense scoring](https://interactive-active-ai.github.io/NextTransformer/docs/results/scoring/).
+It keeps `val_bpb` (periodic) and `core` (equal weight) for historical comparisons.
+Archived reports retain their original definitions. Bundled plots work standalone.
+To refresh quality from the NextTransformer checkout, run from its root with
+`--sync-nextt-results results/runs` to read the frozen weight file. Only complete,
 matching protocol records at the expected step are accepted. Use `--write-json` to persist
 changes to a writable leaderboard file selected with `--leaderboard`.
 
@@ -164,6 +170,8 @@ python -m flash_residuals.benchmarks.plot_overhead --hidden-json hidden.json \
 ```
 
 ## Add a residual family
+
+Follow the [operator submission protocol](../CONTRIBUTING.md) for the evidence each claim needs.
 
 1. Register both backends in `BenchmarkTransformerLM` and the pair in `verify_parity.PARITY_PAIRS`.
 2. Check CPU fallback, CUDA forward and backward, graph replay and short-run training.

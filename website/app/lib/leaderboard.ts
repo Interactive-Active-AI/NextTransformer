@@ -2,14 +2,25 @@ import type {Point,Run} from './types';
 
 export const FINAL_STEP=46875;
 export type RankingMetric='core'|'val';
+export type RankingChoice = 'bpb' | 'core' | 'equal';
+export function rankingChoice(metric: string | null, moe: boolean): RankingChoice {
+ return metric === 'core' || (!moe && metric === 'equal') ? metric : 'bpb';
+}
+
 export type RankingMode='final'|'replay';
 export type RankingRules = {finalStep: number; separateFinalEvaluation?: boolean};
 const denseRules: RankingRules = {finalStep: FINAL_STEP};
 
-export function scoreAt(run: Run, metric: RankingMetric, mode: RankingMode, step: number | undefined, rules: RankingRules): number | undefined {
- const value = mode === 'final' && rules.separateFinalEvaluation
-  ? run.finalEvaluation?.[metric] : run[metric].find(p => p.step === step && Number.isFinite(p.value))?.value;
- return Number.isFinite(value) ? value : undefined;
+export function scoreAt(run: Run, metric: RankingMetric, mode: RankingMode, step: number | undefined, rules: RankingRules = denseRules): number | undefined {
+ if (mode === 'final') {
+  if (rules.separateFinalEvaluation) {
+   const value = run.finalEvaluation?.[metric];
+   return Number.isFinite(value) ? value : undefined;
+  }
+  // No periodic checkpoint can substitute for the independent Dense final pass.
+  if (metric === 'val') return run.step === rules.finalStep && Number.isFinite(run.finalBpb) ? run.finalBpb : undefined;
+ }
+ return run[metric].find(p => p.step === step && Number.isFinite(p.value))?.value;
 }
 export type LeaderboardEntry={run:Run;rank?:number;value?:number;core?:number;val?:number;latestCore?:Point;latestVal?:Point;differentBudget:boolean;coreOnly:boolean};
 

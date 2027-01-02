@@ -21,6 +21,11 @@ and a formal export under `moe/results/<track>/`. MoE admission (`moe-conservati
 persistent training state (`<= 1.60x` baseline). Run `python -m moe.audit --check`. The observatory reads these
 artifacts directly. Each Dense or MoE budget has its own metric definitions and comparison baseline.
 
+For architecture comparisons, rank independent Final BPB within each budget. Never substitute periodic validation
+for a missing final measurement. For Dense 49.152B downstream comparisons, use the [weighted CORE-22 score](https://interactive-active-ai.github.io/NextTransformer/docs/results/scoring/)
+from the 22 centered task scores. Preserve the original equal-weight aggregate in run records and audits.
+Keep MoE-CORE and Arena eligibility rules separate.
+
 ## Adding a Dense method
 
 - Add it as a plugin under `nexttransformer/methods/<method>/` ([plugin guide](https://interactive-active-ai.github.io/NextTransformer/docs/guides/plugins/)).

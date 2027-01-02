@@ -1,6 +1,4 @@
-"""Unit, causality, orthogonality, and memory tests for WBS 4 deepened kernels:
-HC fast (deferred mix+write), AttnRes (Block/Full cached vs recompute), MSAR (key-stack-free + causality), ButterflyRes (SO(8) norm + fused readout).
-"""
+"""HC deferred writes, MSAR causality and ButterflyRes orthogonality."""
 
 from __future__ import annotations
 

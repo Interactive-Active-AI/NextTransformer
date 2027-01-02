@@ -625,7 +625,7 @@ def test_msar_deferred_key_schedule(recompute):
 
 @cuda
 def test_msar_projection_tensor_core_matches_gemm():
-    from flash_residuals.benchmarks.check_msar_projection import projection
+    from flash_residuals.benchmarks.profiling.check_msar_projection import projection
 
     if torch.cuda.get_device_capability()[0] < 8:
         pytest.skip("BF16 mma.sync requires an Ampere or later GPU")

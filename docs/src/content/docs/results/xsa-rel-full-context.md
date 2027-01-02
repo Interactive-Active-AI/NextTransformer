@@ -10,6 +10,8 @@ measurement evaluates each same final checkpoint once with the current default
 full prompts, retaining BOS and all few-shot examples. It does not retrain,
 select a checkpoint or replace the original training records and audits.
 
+Both columns use the original [equal-weight CORE-22](../scoring/) for a like-for-like prompt comparison.
+
 | Method | Historical CORE ×100 | Full-prompt CORE ×100 | Change | Historical SQuAD % | Full-prompt SQuAD % |
 |---|---:|---:|---:|---:|---:|
 | XSA | 31.7346 | 31.8072 | +0.0726 | 18.0416 | 18.7417 |

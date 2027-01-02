@@ -241,37 +241,87 @@ def method_labels():
     return json.loads(path.read_text()) if path.is_file() else {}
 
 
-def summary(root=RESULTS):
-    """Markdown table of the finished runs, for the README, with differences from the accepted Dense baseline.
-    Runs of arena-only entries stay off it (arena rules); the arena shows them."""
+def leaderboard_rows(root=RESULTS, metric="bpb"):
+    """One row per listed Dense method, matching the observatory's latest-attempt view."""
     from nexttransformer.arena import arena_only_runs
+    from nexttransformer.evaluation.scoring import weighted_core
+
+    if metric not in ("bpb", "core", "equal"):
+        raise ValueError(f"Unknown ranking metric: {metric}")
     hidden = arena_only_runs(root)
+    disclosures = (json.loads(p.read_text()) for p in (root/"arena").glob("*.json"))
+    core_only = {c["methodId"] for c in disclosures if c["status"] in ("admitted", "complete")}
     labels = method_labels()
-    cards = {json.loads(p.read_text())["id"]: json.loads(p.read_text()) for p in (root/"methods").glob("*.json")}
-    records = [(path, json.loads(path.read_text())) for path in sorted((root/"runs").glob("*.json"))]
-    base = next((r for _, r in records if r.get("baselineAcceptance")), None)
+    cards = {card["id"]: card for card in (json.loads(p.read_text()) for p in (root/"methods").glob("*.json"))}
+    def priority(run):
+        # A later baseline repeat must not replace the accepted comparison point.
+        return bool(run.get("baselineAcceptance")), run.get("lastRecordedAt") or 0
+
+    latest = {}
+    for path in sorted((root/"runs").glob("*.json")):
+        run = json.loads(path.read_text())
+        if run["status"] != "finished" or run["id"] in hidden:
+            continue
+        method = run["methodId"]
+        if method not in latest or priority(run) > priority(latest[method][1]):
+            latest[method] = path, run
+
     rows = []
-    for path, r in records:
-        if r["status"] != "finished" or r["id"] in hidden: continue
-        card = cards[CARD_ALIASES.get(r["methodId"], r["methodId"])]
-        bpb = r["val"][-1]["value"]  # periodic validation at the final update, as ranked on the site
-        c = r.get("trainingCompute") or {}
-        name = labels.get(card["id"], card["name"])
-        rows.append((r is not base, -r["core"][-1]["value"], name, card["family"], bpb, r["core"][-1]["value"],
-                     c.get("averageGflopsPerInputToken"), ledger_mark(c.get("accounting", "")),
-                     path.relative_to(root.parent).as_posix()))
-    head, rule = ["Model", "Family", "Val BPB ↓", "CORE ↑", "Training GFLOPs / token"], ["---", "---", "---:", "---:", "---:"]
-    if base:
-        head[3:3], rule[3:3] = ["Δ BPB"], ["---:"]
-        head[5:5], rule[5:5] = ["Δ CORE"], ["---:"]
-    signed = lambda value, digits: f"{value:+.{digits}f}".replace("-0."+"0"*digits, "±0."+"0"*digits).replace("+0."+"0"*digits, "±0."+"0"*digits)
-    out = ["| "+" | ".join(head)+" |", "|"+"|".join(rule)+"|"]
-    for other, _, name, family, bpb, core, flops, mark, record in sorted(rows):
-        cells = [f"[{name}]({record})" if other else f"**[{name}]({record})**", family, f"{bpb:.4f}", f"{100*core:.2f}"]
-        if base:
-            cells.insert(3, signed(bpb-base["val"][-1]["value"], 4) if other else "—")
-            cells.insert(5, signed(100*(core-base["core"][-1]["value"]), 2) if other else "—")
-        out.append("| "+" | ".join(cells+[f"{flops:.3f}{mark}" if flops else "—"])+" |")
+    for method, (path, run) in latest.items():
+        card = cards[CARD_ALIASES.get(method, method)]
+        event = next(e for e in run["taskEvaluations"] if e["step"] == P.steps)
+        equal = next(e["value"] for e in run["core"] if e["step"] == P.steps)
+        compute = run.get("trainingCompute") or {}
+        rows.append(dict(method=method, id=run["id"], name=labels.get(card["id"], card["name"]),
+                         family=card["family"], base=bool(run.get("baselineAcceptance")),
+                         core=100 * weighted_core(event["centered"]), equal=100 * equal,
+                         bpb=run.get("finalBpb"), core_only=method in core_only, complete=run["complete"],
+                         flops=compute.get("averageGflopsPerInputToken"), mark=ledger_mark(compute.get("accounting", "")),
+                         record=path.relative_to(root.parent).as_posix()))
+    return ranked(rows, metric)
+
+
+def ranked(rows, metric):
+    """Use unrounded values, competition ranks for ties and no rank for missing or ineligible measurements."""
+    def key(row):
+        value = row[metric]
+        if value is None or (metric == "bpb" and row.get("core_only")):
+            return math.inf, row["method"]
+        return (value if metric == "bpb" else -value), row["method"]
+
+    result = []
+    previous = rank = None
+    for position, row in enumerate(sorted(rows, key=key), 1):
+        score, _ = key(row)
+        if not math.isfinite(score):
+            rank = None
+        elif previous is None or abs(previous - score) > (1e-12 if metric == "bpb" else 1e-10):
+            rank = position
+        result.append(dict(row, rank=rank))
+        previous = score
+    return result
+
+
+def summary(root=RESULTS, metric="bpb"):
+    """Generate the Dense results table with deltas from the accepted baseline."""
+    rows = leaderboard_rows(root, metric)
+    base = next((row for row in rows if row["base"]), None)
+
+    def delta(row, key, digits):
+        if row["base"] or not base or row[key] is None or base[key] is None:
+            return "—"
+        return f"{row[key] - base[key]:+.{digits}f}"
+
+    out = ["| Rank | Model | Family | Final BPB ↓ | Δ BPB | CORE-22 ↑ | Δ CORE | Equal ↑ | GFLOPs/token |",
+           "|---:|---|---|---:|---:|---:|---:|---:|---:|"]
+    for row in rows:
+        link = f"[{row['name']}]({row['record']})"
+        flags = ("†" if not row["complete"] else "") + ("‡" if row["core_only"] else "")
+        cells = [str(row["rank"] or "—"), (f"**{link}**" if row["base"] else link) + flags, row["family"],
+                 f"{row['bpb']:.6f}" if row["bpb"] is not None else "—", delta(row, "bpb", 6),
+                 f"{row['core']:.3f}", delta(row, "core", 3), f"{row['equal']:.3f}",
+                 f"{row['flops']:.3f}{row['mark']}" if row["flops"] else "—"]
+        out.append("| " + " | ".join(cells) + " |")
     return "\n".join(out)
 
 
@@ -279,7 +329,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_dir", nargs="?", type=Path)
     ap.add_argument("--check", action="store_true", help="validate every record under results/ and exit")
-    ap.add_argument("--summary", action="store_true", help="print the README table of finished runs and exit")
+    ap.add_argument("--summary", action="store_true", help="print the Dense leaderboard and exit")
+    ap.add_argument("--metric", choices=("bpb", "core", "equal"), default="bpb", help="rank --summary by Final BPB, weighted CORE-22 or historical equal CORE")
     ap.add_argument("--method"); ap.add_argument("--name")
     ap.add_argument("--legacy-core-2048", action="store_true",
                     help="declare the original 2048-token left crop for old logs lacking CORE context")
@@ -292,7 +343,7 @@ def main(argv=None):
                     help=f"record the maintainer's acceptance of this {BASELINE} run as the Dense baseline (needs --audit)")
     args = ap.parse_args(argv)
     if args.summary:
-        print(summary()); return
+        print(summary(metric=args.metric)); return
     if args.check:
         problems = check()
         print("\n".join(problems) if problems else "results/: all records valid")

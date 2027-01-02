@@ -42,6 +42,7 @@ token、相同的每 token 理论训练 FLOPs，并在相同的检查点上评�
 | 算力 | **每输入 token 4.67239832544785 GFLOPs**（SSSL 锚点）；准入时 ≤ 1%，累计 ≤ 2% |
 | 优化器 | 块内矩阵用 Muon，嵌入、输出头和标量用 AdamW；共用一套调度 |
 | 评测 | 验证 BPB：第 0 步、每 250 次更新以及最后一次更新（**189 次**）；完整 CORE-22：8K、16K、24K、32K、40K 和 46,875（**6 次**） |
+| [主榜排名](../../results/scoring/) | 默认按第 46,875 步独立终评的 Final BPB 升序，可切换至加权 CORE-22 或原始等权分降序。 |
 
 吞吐和 GPU 小时都是**结果**，而不是控制项，也不假设稀疏模型在 2K 上下文下一定更快。为防止超大查表或隐蔽稀疏容量绕过算力锚点，叠加准入规则（[`dense-conservation-v1`](../admission/)）约束图追踪查表参数（`<= 704.6M`）、静态缓冲（`<= 64 MiB`）、计算参数密度（`>= 3.0 FLOPs/param/token`）与持久训练状态（`<= 32 GiB`）。正式开训前可运行 `python -m nexttransformer.checks.preflight --config <config> --control-flow` 快速预检，`--formal` 也会自动强制执行。
 

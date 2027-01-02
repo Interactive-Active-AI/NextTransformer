@@ -437,3 +437,6 @@
 @media (max-width: 790px) {
   .fr-scale-note { grid-template-columns: minmax(0, 1fr); gap: 18px; }
 }
+.fr-submission { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--fr-line); }
+.fr-submission h3 { margin: 0 0 10px; font-size: 1.3rem; }
+.fr-submission a { margin: 0 18px 8px 0; }

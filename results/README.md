@@ -12,6 +12,15 @@ results/
   arena/<entry>.json    one disclosure card per arena entry (arena/README.md)
 ```
 
+## Reading the leaderboard
+
+Use `python -m nexttransformer.export_run --summary` for independent Final BPB (ascending).
+Use `--summary --metric core` for weighted CORE-22 or `--summary --metric equal` for historical CORE
+(both descending). The [scoring guide](https://interactive-active-ai.github.io/NextTransformer/docs/results/scoring/)
+explains the fixed weights. The presentation layer derives weighted scores from `taskEvaluations`.
+The original `core`, periodic `val` curve, audits and method proofs stay intact. Missing `finalBpb`
+never falls back to `val`. Arena eligibility applies before ranking.
+
 ## Run records
 
 `python -m nexttransformer.export_run RUN_DIR --method <id> --name "<display name>" --audit evidence/audits/<id>.json`
@@ -30,7 +39,7 @@ not select a separate leaderboard.
 |---|---|
 | `id`, `methodId`, `cohort`, `name` | Run id, registered method (SSSL keeps `dense`), accounting group for the checks, display name |
 | `status`, `step`, `complete` | `finished` or `partial`; last update; whether the full protocol was met and accepted |
-| `val`, `core` | `{step, value}` points: validation BPB at every scheduled step; CORE on its 0–1 scale |
+| `val`, `core` | `{step, value}` points: validation BPB at every scheduled step; original equal-weight CORE on the fractional scale |
 | `coreContext` | Required for new records. Training length, truncation (`none` or `left`), configured cap (null or a token count), and longest evaluated input. The original records are identified by file hash in `core-context.json` and used a 2,048-token left crop. |
 | `taskEvaluations` | Per CORE event: `raw` accuracy and `centered` score for each of the 22 tasks |
 | `finalBpb` | Independent final validation BPB, reported separately from the curve |

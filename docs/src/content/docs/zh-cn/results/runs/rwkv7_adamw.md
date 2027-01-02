@@ -16,7 +16,7 @@ WKV7 逐头 N×N 状态时间混合（CUDA 上使用 FLA 融合分块 DPLR Trito
 
 验证 BPB 接近已发布的 Dense 基线（`dense_full`：周期验证 BPB 0.667172、独立最终 BPB
 0.664460、CORE ×100 33.0952）：周期验证 BPB 高 0.0038。CORE 仍低于基线（−0.33 ×100），
-但高于所有已发布的循环方法——最好的是 Fixed Recursive（32.4469 ×100）与
+但高于当时所有已发布的循环方法——最好的是 Fixed Recursive（32.4469 ×100）与
 LoopFormer-Fixed2（32.0341 ×100）——也高于已发布的 [Hyperloop 结果](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json)（32.1385 ×100）。相对早先默认 Muon 配方下的一次失败尝试（因配方失配严重不稳定未收入榜单；周期验证 BPB 0.816696、CORE ×100 13.6613），配方变更挽回了 19.10 CORE ×100 与 0.1457 验证 BPB。所有比较都是单种子观测，
 不是统计结论。
 
