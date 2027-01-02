@@ -333,38 +333,53 @@ def chart(rows, metric, label, zh):
     return "\n".join(out + ["</svg>", ""])
 
 
-def snapshot(rows, track, zh, images):
-    """GitHub keeps named disclosure groups. Older readers can expand both panels separately."""
+def leaderboard_board(tracks_data, zh, images):
+    """Single unified bidirectional-scroll leaderboard across Dense and MoE tracks."""
     lang = "zh" if zh else "en"
-    name = track["name"] if track else "dense"
-    model = f"MoE · d{track['width']} · 240 TPP" if track else "Dense · 49.152B"
-    label = "MoE-CORE" if track else "CORE-22"
-    url = SITE + "#leaderboard?" + (f"track={name}&" if track else "")
-    suffix = f"-moe-{name}" if track else ""
-    count = f"{len(rows)} 个方法" if zh else f"{len(rows)} methods"
-    out = ['<details name="nt-track"' + ('' if track else ' open') + '>',
-           f'<summary><strong>{model}</strong> · {count}</summary>', '']
-    for metric, title in [("bpb", "Final BPB ↓"), ("core", label + " ↑")]:
-        ordered = ranked(rows, metric)
-        path = ASSETS / f"results{suffix}{'-core' if metric == 'core' else ''}-{lang}.svg"
-        images[path] = chart(ordered, metric, label, zh)
-        eligible = [r for r in ordered if r["rank"]]
-        length = f"{len(eligible)} 项上榜" if zh else f"{len(eligible)} ranked"
-        link = url + "metric=" + metric
-        alt = ", ".join(f"{r['name']} {r[metric]:.{6 if metric == 'bpb' else 3}f}" for r in eligible[:5])
-        # GitHub preserves the HTML height and gives Markdown tables overflow:auto.
-        height = 106 + 32 * min(7, max(3, len(rows) - 1))
-        out.extend([f'<details name="nt-{name}"' + (' open' if metric == "bpb" else '') + '>',
-                    f'<summary><b>{title}</b> · {length}</summary>', '',
-                    f'<table height="{height}"><tr><td>',
-                    f'<a href="{html.escape(link)}"><img width="980" src="{path.relative_to(ROOT)}" '
-                    f'alt="{html.escape(title + " · " + alt)}"></a>',
-                    '</td></tr></table>', '', '</details>', ''])
-    if not track:
-        note = ("† 历史记录不完整　‡ 仅参与 CORE 排名　" if zh else
-                "† Partial record　‡ CORE rank only　")
-        out.extend([note + f"[{'等权 CORE' if zh else 'Equal-weight CORE'} ↗]({url}metric=equal)", ""])
-    out.append("</details>")
+    headers, cells = [], []
+    # Show all default Final BPB rankings side-by-side first (Dense -> MoE), then CORE rankings.
+    for metric in ("bpb", "core"):
+        for track, rows in tracks_data:
+            name = track["name"] if track else "dense"
+            model = f"MoE · d{track['width']} · 240 TPP" if track else "Dense · 49.152B"
+            label = "MoE-CORE" if track else "CORE-22"
+            title = "Final BPB ↓" if metric == "bpb" else f"{label} ↑"
+            url = SITE + "#leaderboard?" + (f"track={name}&" if track else "")
+            suffix = f"-moe-{name}" if track else ""
+            ordered = ranked(rows, metric)
+            path = ASSETS / f"results{suffix}{'-core' if metric == 'core' else ''}-{lang}.svg"
+            images[path] = chart(ordered, metric, label, zh)
+            eligible = [r for r in ordered if r["rank"]]
+            length = f"{len(eligible)} 项上榜" if zh else f"{len(eligible)} ranked"
+            link = url + "metric=" + metric
+            alt = ", ".join(f"{r['name']} {r[metric]:.{6 if metric == 'bpb' else 3}f}" for r in eligible[:5])
+            headers.append(f'<th align="left"><kbd>{model}</kbd> &nbsp;{title} <sub>({length})</sub></th>')
+            # GitHub preserves HTML table height and gives Markdown tables overflow:auto.
+            # Uniform 352px viewport height keeps every track aligned horizontally while scrolling vertically.
+            cells.append(
+                f'<td valign="top"><table height="352"><tr><td>'
+                f'<a href="{html.escape(link)}"><img width="720" src="{path.relative_to(ROOT)}" '
+                f'alt="{html.escape(model + " · " + title + " · " + alt)}"></a>'
+                f'</td></tr></table></td>'
+            )
+    equal_url = SITE + "#leaderboard?metric=equal"
+    note = (
+        f'<sub>† 历史记录不完整 · ‡ 仅参与 CORE 排名 · <a href="{equal_url}">等权 CORE ↗</a></sub>'
+        if zh else
+        f'<sub>† Partial record · ‡ CORE rank only · <a href="{equal_url}">Equal-weight CORE ↗</a></sub>'
+    )
+    out = [
+        "<table>",
+        "<thead><tr>",
+        *headers,
+        "</tr></thead>",
+        "<tbody><tr>",
+        *cells,
+        "</tr></tbody>",
+        "</table>",
+        "",
+        note,
+    ]
     return "\n".join(out)
 
 
@@ -487,9 +502,8 @@ def readme_sections(path, chinese, images):
         names = [METHOD_LABELS.get(card["id"], card["name"]) + (r"\*" if card.get("status") == "pending" else "")
                  for card in cards if card["family"] == family]
         table.append(f"| {badge} | {' · '.join(names)} |")
-    panels = [snapshot(leaderboard_rows(), None, chinese, images)]
-    panels.extend(snapshot(rows, track, chinese, images) for track, rows in moe_leaderboard_tracks())
-    text = splice(path.read_text(), "\n\n".join(panels))
+    tracks_data = [(None, leaderboard_rows()), *moe_leaderboard_tracks()]
+    text = splice(path.read_text(), leaderboard_board(tracks_data, chinese, images))
     text = splice(text, "\n".join(table), "<!-- generated:model-zoo -->", "<!-- /generated:model-zoo -->")
     return splice(text, moe_snapshot(chinese), MOE_START, MOE_END)
 

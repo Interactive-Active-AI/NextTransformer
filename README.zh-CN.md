@@ -26,20 +26,60 @@
 <a href="README.md"><img alt="English" src="https://img.shields.io/badge/English-E9EFF6?style=flat" height="19"></a>&nbsp;<img alt="简体中文（当前语言）" src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-A9C7EB?style=flat" height="19">
 </p>
 
-<p align="center"><a href="#结果"><b>排行榜</b></a>　·　<a href="#dense-与-moe-的统一架构接口">PyTorch 与 Hugging Face</a>　·　<a href="#模型库">模型库</a>　·　<a href="#添加你的方法">添加方法</a>　·　<a href="#自动研究竞技场">竞技场</a></p>
+<p><strong>相同数据、相同 Token、相同算力。</strong><br>
+NextTransformer 在同一套经过审计的训练协议下评测 <b>65 种 Dense 与 MoE 架构</b>，同时面向人类研究者与自主 AI Agent。</p>
 
 </div>
 
-<br>
+## 亮点
 
-**在训练预算固定时，语言模型应该如何分配它的计算？** NextTransformer 让循环深度、稀疏与线性注意力、残差流变体和混合架构在相同的数据上、
-用相同的 49.152B tokens、相同的每 token 理论训练 FLOPs 进行训练，并在相同的检查点上评测。每个结果都是经过审计、以文件形式保存的记录；
-AI agent 也可以在完全相同的规则下研究新架构。
+<table><tr><td nowrap>
+<a href="https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/methods/zoo/"><img src=".github/assets/readme/card-framework-zh.webp" alt="一个框架，集成前沿架构：注意力、稀疏、线性、循环、残差和混合架构，例如 GQA、NSA、MoBA、GDN、KDA、Ouro、AttnRes 和 GDN+SWA，都接入同一套训练器、数据和评测。" width="760"></a>&nbsp;&nbsp;&nbsp;<a href="https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/protocol/overview/"><img src=".github/assets/readme/card-protocol-zh.webp" alt="公平、明确的协议：每个模型使用相同的数据、token、优化器、调度和评测；训练算力对齐到 1% 以内，并对整个运行做审计。" width="760"></a>&nbsp;&nbsp;&nbsp;<a href="https://interactive-active-ai.github.io/NextTransformer/#scaling"><img src=".github/assets/readme/card-scale-zh.webp" alt="固定算力下的 2K Scaling 研究：Dense、MoE、KDA–DSA 和 Fixed Recursive 四个架构家族各扫四个深度，共 16 个 T3 配置，每次训练 10²⁰ FLOPs、2,048 上下文。先做 T3，再到 T4、T5 和留出的 C200 盲测。" width="760"></a>&nbsp;&nbsp;&nbsp;<a href="https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/arena/task/"><img src=".github/assets/readme/card-agent-zh.webp" alt="Agent 原生研究：把竞技场任务交给你的 agent；完整版本 Arena v2 已于 2026 年 11 月 14 日上线。" width="760"></a>&nbsp;&nbsp;&nbsp;<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp"><img src=".github/assets/readme/card-moe-zh.webp" alt="MoE 赛道：稀疏专家，同一套约定。两个 Marin 口径的尺寸，d768 训练 14.07B tokens、d1024 训练 34.06B tokens，都是 256 个专家选 4，按每激活参数 240 个 token 训练，用 MoE-CORE 计分。" width="760"></a>
+</td></tr></table>
+
+<sub>← 左右滑动浏览全部 5 张亮点卡片 · 点击任意卡片查看详情 →</sub>
+
+<a name="dense"></a><a name="moe240-tpp"></a>
+
+## 结果
+
+在下方大榜单中**左右滑动**切换 **Dense / MoE** 与 **Final BPB ↓ / CORE ↑**，在图表内**上下滑动**查看全部方法。[计分说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/scoring/) · [Discussion #159](https://github.com/Interactive-Active-AI/NextTransformer/discussions/159)
+
+<!-- generated:leaderboard -->
+<table>
+<thead><tr>
+<th align="left"><kbd>Dense · 49.152B</kbd> &nbsp;Final BPB ↓ <sub>(53 项上榜)</sub></th>
+<th align="left"><kbd>MoE · d768 · 240 TPP</kbd> &nbsp;Final BPB ↓ <sub>(13 项上榜)</sub></th>
+<th align="left"><kbd>MoE · d1024 · 240 TPP</kbd> &nbsp;Final BPB ↓ <sub>(6 项上榜)</sub></th>
+<th align="left"><kbd>Dense · 49.152B</kbd> &nbsp;CORE-22 ↑ <sub>(58 项上榜)</sub></th>
+<th align="left"><kbd>MoE · d768 · 240 TPP</kbd> &nbsp;MoE-CORE ↑ <sub>(13 项上榜)</sub></th>
+<th align="left"><kbd>MoE · d1024 · 240 TPP</kbd> &nbsp;MoE-CORE ↑ <sub>(6 项上榜)</sub></th>
+</tr></thead>
+<tbody><tr>
+<td valign="top"><table height="352"><tr><td><a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?metric=bpb"><img width="720" src=".github/assets/readme/results-zh.svg" alt="Dense · 49.152B · Final BPB ↓ · Loomformer 0.649912, Temporal-CLB 0.650941, Clean-CLB 0.652031, ButterflyRes 0.652595, Clean-CLB S=4 0.653832"></a></td></tr></table></td>
+<td valign="top"><table height="352"><tr><td><a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp&amp;metric=bpb"><img width="720" src=".github/assets/readme/results-moe-d768-240tpp-zh.svg" alt="MoE · d768 · 240 TPP · Final BPB ↓ · MoRE 0.761122, iHC 0.762042, mHC 0.762873, KDA+ 0.763752, GDN-2 0.764353"></a></td></tr></table></td>
+<td valign="top"><table height="352"><tr><td><a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp&amp;metric=bpb"><img width="720" src=".github/assets/readme/results-moe-d1024-240tpp-zh.svg" alt="MoE · d1024 · 240 TPP · Final BPB ↓ · MoRE 0.690196, mHC 0.690317, iHC 0.690883, SimpleHC 0.691212, HC 0.693229"></a></td></tr></table></td>
+<td valign="top"><table height="352"><tr><td><a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?metric=core"><img width="720" src=".github/assets/readme/results-core-zh.svg" alt="Dense · 49.152B · CORE-22 ↑ · Loomformer 40.495, Clean-CLB S=4 38.668, Clean-CLB 38.203, Temporal-CLB 38.135, ButterflyRes 38.121"></a></td></tr></table></td>
+<td valign="top"><table height="352"><tr><td><a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp&amp;metric=core"><img width="720" src=".github/assets/readme/results-moe-d768-240tpp-core-zh.svg" alt="MoE · d768 · 240 TPP · MoE-CORE ↑ · KDA+ 25.384, GDN-2 25.296, MoRE 25.122, iHC 24.758, GDN 24.722"></a></td></tr></table></td>
+<td valign="top"><table height="352"><tr><td><a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp&amp;metric=core"><img width="720" src=".github/assets/readme/results-moe-d1024-240tpp-core-zh.svg" alt="MoE · d1024 · 240 TPP · MoE-CORE ↑ · MoRE 35.995, mHC 35.988, iHC 35.533, SimpleHC 35.326, HC 34.632"></a></td></tr></table></td>
+</tr></tbody>
+</table>
+
+<sub>† 历史记录不完整 · ‡ 仅参与 CORE 排名 · <a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?metric=equal">等权 CORE ↗</a></sub>
+<!-- /generated:leaderboard -->
+
+[完整排行榜](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/leaderboard/) · [训练回放](https://interactive-active-ai.github.io/NextTransformer/#leaderboard) · [MoE d768](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) · [MoE d1024](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) · [MoE 结果](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/results/) · [MoE 协议](#moe-赛道)
+
+## 观测站
+
+<a href="https://interactive-active-ai.github.io/NextTransformer/"><img src=".github/assets/readme/observatory.webp" alt="NextTransformer 观测站：学习曲线、排行榜、模型图谱和竞技场" width="100%"></a>
+
+在浏览器中直接交互查看全部运行的学习曲线、可回放排行榜、22 项 CORE 任务细项、架构图与模型卡片。
 
 ## 新闻
 
-- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2027-01-02** · **[排行榜](#结果)** 默认按 Final BPB 排序。Dense 可切换到加权 CORE-22，两个 MoE 预算可分别查看 MoE-CORE。[计分说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/scoring/)
-- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2027-01-01** · **[Flash Residuals](#flash-residuals)** 提供 20 种可在 PyTorch 中试用的残差设计。[打开交互演示](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals)，看看模型加深、加宽后，哪些方法能省时间、少占显存。
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2027-01-02** · **[排行榜](#结果)** 默认按独立 Final BPB 排序，支持切换 Dense 加权 CORE-22 与各档位 MoE-CORE。[计分说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/scoring/)
+- <img src="https://img.shields.io/badge/NEW-E5607E?style=flat-square" alt="New" height="18"> **2027-01-01** · **[Flash Residuals](#flash-residuals)** 上线 20 种 PyTorch 残差设计与融合算子。[打开交互演示](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals)
 
 <details>
 <summary><b>往期动态 · 2026 年 10 月至 12 月</b></summary>
@@ -59,123 +99,21 @@ AI agent 也可以在完全相同的规则下研究新架构。
 
 </details>
 
-## 亮点
-
-<a href="https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/methods/zoo/"><img src=".github/assets/readme/card-framework-zh.webp" alt="一个框架，集成前沿架构：注意力、稀疏、线性、循环、残差和混合架构，例如 GQA、NSA、MoBA、GDN、KDA、Ouro、AttnRes 和 GDN+SWA，都接入同一套训练器、数据和评测。" width="100%"></a>
-
-<a href="https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/protocol/overview/"><img src=".github/assets/readme/card-protocol-zh.webp" alt="公平、明确的协议：每个模型使用相同的数据、token、优化器、调度和评测；训练算力对齐到 1% 以内，并对整个运行做审计。" width="100%"></a>
-
-<a href="https://interactive-active-ai.github.io/NextTransformer/#scaling"><img src=".github/assets/readme/card-scale-zh.webp" alt="固定算力下的 2K Scaling 研究：Dense、MoE、KDA–DSA 和 Fixed Recursive 四个架构家族各扫四个深度，共 16 个 T3 配置，每次训练 10²⁰ FLOPs、2,048 上下文。先做 T3，再到 T4、T5 和留出的 C200 盲测。" width="100%"></a>
-
-<a href="https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/arena/task/"><img src=".github/assets/readme/card-agent-zh.webp" alt="Agent 原生研究：把竞技场任务交给你的 agent；完整版本 Arena v2 已于 2026 年 11 月 14 日上线。" width="100%"></a>
-
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp"><img src=".github/assets/readme/card-moe-zh.webp" alt="MoE 赛道：稀疏专家，同一套约定。两个 Marin 口径的尺寸，d768 训练 14.07B tokens、d1024 训练 34.06B tokens，都是 256 个专家选 4，按每激活参数 240 个 token 训练，用 MoE-CORE 计分。" width="100%"></a>
-
-## 观测站
-
-<a href="https://interactive-active-ai.github.io/NextTransformer/"><img src=".github/assets/readme/observatory.webp" alt="NextTransformer 观测站：学习曲线、排行榜、模型图谱和竞技场" width="100%"></a>
-
-每个运行的学习曲线、可回放的排行榜、全部 22 个 CORE 任务、架构图和模型卡片，都可以在浏览器中查看。
-
-## 结果
-
-点选赛道和指标，在**图表内上下滑动**查看全部方法。比较架构看 **Final BPB ↓**，比较下游表现看 **CORE ↑**。 [计分说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/scoring/) · [Discussion #159](https://github.com/Interactive-Active-AI/NextTransformer/discussions/159)
-
-<a name="dense"></a>
-<a name="moe240-tpp"></a>
-
-<!-- generated:leaderboard -->
-<details name="nt-track" open>
-<summary><strong>Dense · 49.152B</strong> · 58 个方法</summary>
-
-<details name="nt-dense" open>
-<summary><b>Final BPB ↓</b> · 53 项上榜</summary>
-
-<table height="330"><tr><td>
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?metric=bpb"><img width="980" src=".github/assets/readme/results-zh.svg" alt="Final BPB ↓ · Loomformer 0.649912, Temporal-CLB 0.650941, Clean-CLB 0.652031, ButterflyRes 0.652595, Clean-CLB S=4 0.653832"></a>
-</td></tr></table>
-
-</details>
-
-<details name="nt-dense">
-<summary><b>CORE-22 ↑</b> · 58 项上榜</summary>
-
-<table height="330"><tr><td>
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?metric=core"><img width="980" src=".github/assets/readme/results-core-zh.svg" alt="CORE-22 ↑ · Loomformer 40.495, Clean-CLB S=4 38.668, Clean-CLB 38.203, Temporal-CLB 38.135, ButterflyRes 38.121"></a>
-</td></tr></table>
-
-</details>
-
-† 历史记录不完整　‡ 仅参与 CORE 排名　[等权 CORE ↗](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?metric=equal)
-
-</details>
-
-<details name="nt-track">
-<summary><strong>MoE · d768 · 240 TPP</strong> · 13 个方法</summary>
-
-<details name="nt-d768-240tpp" open>
-<summary><b>Final BPB ↓</b> · 13 项上榜</summary>
-
-<table height="330"><tr><td>
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp&amp;metric=bpb"><img width="980" src=".github/assets/readme/results-moe-d768-240tpp-zh.svg" alt="Final BPB ↓ · MoRE 0.761122, iHC 0.762042, mHC 0.762873, KDA+ 0.763752, GDN-2 0.764353"></a>
-</td></tr></table>
-
-</details>
-
-<details name="nt-d768-240tpp">
-<summary><b>MoE-CORE ↑</b> · 13 项上榜</summary>
-
-<table height="330"><tr><td>
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp&amp;metric=core"><img width="980" src=".github/assets/readme/results-moe-d768-240tpp-core-zh.svg" alt="MoE-CORE ↑ · KDA+ 25.384, GDN-2 25.296, MoRE 25.122, iHC 24.758, GDN 24.722"></a>
-</td></tr></table>
-
-</details>
-
-</details>
-
-<details name="nt-track">
-<summary><strong>MoE · d1024 · 240 TPP</strong> · 6 个方法</summary>
-
-<details name="nt-d1024-240tpp" open>
-<summary><b>Final BPB ↓</b> · 6 项上榜</summary>
-
-<table height="266"><tr><td>
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp&amp;metric=bpb"><img width="980" src=".github/assets/readme/results-moe-d1024-240tpp-zh.svg" alt="Final BPB ↓ · MoRE 0.690196, mHC 0.690317, iHC 0.690883, SimpleHC 0.691212, HC 0.693229"></a>
-</td></tr></table>
-
-</details>
-
-<details name="nt-d1024-240tpp">
-<summary><b>MoE-CORE ↑</b> · 6 项上榜</summary>
-
-<table height="266"><tr><td>
-<a href="https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp&amp;metric=core"><img width="980" src=".github/assets/readme/results-moe-d1024-240tpp-core-zh.svg" alt="MoE-CORE ↑ · MoRE 35.995, mHC 35.988, iHC 35.533, SimpleHC 35.326, HC 34.632"></a>
-</td></tr></table>
-
-</details>
-
-</details>
-<!-- /generated:leaderboard -->
-
-[完整排行榜](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/leaderboard/) · [训练回放](https://interactive-active-ai.github.io/NextTransformer/#leaderboard)
-
-[d768 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp) · [d1024 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) · [MoE 结果](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/results/) · [MoE 协议](#moe-赛道)
-
 <a name="pypi-与-hugging-face"></a>
 
 ## Dense 与 MoE 的统一架构接口
 
-[PyPI 上的 NextTransformer 0.2.0](https://pypi.org/project/nexttransformer/0.2.0/) 提供 **65 个方法**（52 个 Dense、13 个 MoE）。**PyTorch** 和 **Hugging Face Transformers** 共用同一套方法名。下面的示例在 CPU 上随机初始化小模型，无需克隆仓库或下载权重。NextTransformer 已[注册为 Hugging Face Hub 第三方模型库](https://github.com/huggingface/huggingface.js/pull/3066)。
+[PyPI 上的 NextTransformer 0.2.0](https://pypi.org/project/nexttransformer/0.2.0/) 提供 **65 个方法**（52 Dense、13 MoE），在 **PyTorch** 与 **Hugging Face Transformers**（[已注册为 Hub 第三方库](https://github.com/huggingface/huggingface.js/pull/3066)）中共用同一套方法名。以下示例可在 CPU 直接运行，无需克隆仓库或下载权重。
 
-| 在独立的 Python 3.10–3.13 环境中安装 | 用途 |
+| 安装（Python 3.10–3.13） | 用途 |
 | --- | --- |
-| `pip install nexttransformer` | 构建 [PyTorch 模型](nexttransformer/library/README.md)，或在自己的模型中复用 [HC、mHC、AttnRes 和因果自注意力](nexttransformer/layers/README.md) |
-| `pip install 'nexttransformer[transformers]'` | 通过 [Transformers 的 AutoClass](nexttransformer/hf/README.md) 构建模型，用 `Trainer` 在单个设备上从头训练 |
-| `pip install 'nexttransformer[hf]'` | 在 Python 中用 `nt.list_models(source="hub")` 查询 [Hugging Face Hub 方法目录](https://huggingface.co/spaces/NextTransformer/Methods) |
+| `pip install nexttransformer` | 构建 [PyTorch 模型](nexttransformer/library/README.md)，或复用 [HC、mHC、AttnRes 与因果自注意力](nexttransformer/layers/README.md) |
+| `pip install 'nexttransformer[transformers]'` | 通过 [Transformers AutoClass](nexttransformer/hf/README.md) 构建模型并用 `Trainer` 从头训练 |
+| `pip install 'nexttransformer[hf]'` | 使用 `nt.list_models(source="hub")` 查询 [Hugging Face Hub 方法目录](https://huggingface.co/spaces/NextTransformer/Methods) |
 
 ### PyTorch
 
-先跑 Dense 版和 MoE 版 mHC，再切换到 MoRE。三个模型使用相同的输入、词表大小和随机种子。用 PyTorch 接口时，将目标序列向前移一位，让每个输入预测下一个 token。
+用相同 batch、词表和随机种子初始化 Dense mHC、MoE mHC 与 MoRE（PyTorch 接口需将目标序列前移一位以预测下一个 token）：
 
 ```python
 import torch
@@ -189,16 +127,12 @@ for method in ("dense/mhc", "moe/mhc", "moe/more"):
     print(method, loss.item())
 ```
 
-这段代码检查随机初始化模型的前向和反向传播。训练后的表现见[排行榜](#结果)。
-
-Dense 的 `tiny` 预设和自定义尺寸默认关闭标准值嵌入（VE）。传入 `value_embeddings="native"` 可沿用该方法原有的 VE 策略。参考配置保留原实验的设置。
+<sub>Dense 的 <code>tiny</code> 预设与自定义尺寸默认关闭值嵌入（VE）；传入 <code>value_embeddings="native"</code> 可沿用原策略（参考配置自动保留原始 VE 设置）。</sub>
 
 <details>
 <summary><b>Hugging Face Transformers · AutoClasses 与 Trainer</b></summary>
 
-### Hugging Face Transformers
-
-导入 `nexttransformer.hf` 时，NextTransformer 会在当前 Python 进程中注册适配器。用同一个 MoRE 配置训练时，直接传入**未移位的标签**，`AutoModelForCausalLM` 会在内部对齐输入和下一个 token。
+导入 `nexttransformer.hf` 即在当前进程注册适配器；直接传入**未移位的标签**，`AutoModelForCausalLM` 会在内部对齐：
 
 ```python
 import torch
@@ -213,12 +147,12 @@ output.loss.backward()
 print(output.logits.shape)  # torch.Size([1, 8, 1024])
 ```
 
-提取隐藏状态可以用 `AutoModel`。用 [`Trainer` 训练](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/#用-trainer-训练一步)时，传入 `NextTransformerCallback()`，使 Dense 的训练阶段和 MoE 的路由更新与优化器步数保持同步。
+提取隐藏状态可用 `AutoModel`。使用 [`Trainer`](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/#用-trainer-训练一步) 时传入 `NextTransformerCallback()`，保持 Dense 训练阶段与 MoE 路由更新与优化器步数同步。
 
 </details>
 
 <details>
-<summary><b>无需分配权重内存，查看两个 MoRE 参考配置的总参数量</b></summary>
+<summary><b>在 meta 设备上统计完整 MoRE 参数量（零显存占用）</b></summary>
 
 ```python
 from nexttransformer import library as nt
@@ -234,18 +168,18 @@ d768-240tpp 1,997,701,062
 d1024-240tpp 4,709,672,526
 ```
 
-这里统计的是包含**全部专家**的总参数量。[MoE 协议](moe/PROTOCOL.md#240-tpp-comparison)按相应宽度下基线模型的激活参数量确定训练的 token 预算，计算预算时排除词嵌入和输出头。保存 `config.to_dict()` 和 `config.fingerprint` 可以记录这次使用的架构和初始化设置。
+总计包含**全部专家**（[MoE 协议](moe/PROTOCOL.md#240-tpp-comparison)按基线激活主干参数量排除词嵌入与输出头计算 token 预算）。可保存 `config.to_dict()` 与 `config.fingerprint` 记录架构设置。
 
 </details>
 
-[验证两个接口的 logits 是否一致](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/#对比两个接口的-logits) · [浏览全部方法](https://huggingface.co/spaces/NextTransformer/Methods) · [安装和升级](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/)
+[验证两个接口的 logits 一致性](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/#对比两个接口的-logits) · [浏览全部方法](https://huggingface.co/spaces/NextTransformer/Methods) · [安装与升级](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/library/)
 
 ## 快速开始
 
-以下步骤使用仓库中的参考配置进行 GPU 训练。在 CPU 上试用架构可直接跳到 [Dense 与 MoE 的统一架构接口](#dense-与-moe-的统一架构接口)。
+使用参考配置在 NVIDIA GPU 上训练（CPU 体验见[统一架构接口](#dense-与-moe-的统一架构接口)）。
 
 <details>
-<summary><b>安装环境、准备数据并在单机 8 卡上训练</b></summary>
+<summary><b>单机 8 卡 · 安装环境、准备 ClimbMix 数据并启动训练</b></summary>
 
 **1. 安装**（Linux、NVIDIA GPU、[uv](https://docs.astral.sh/uv/)）：
 
@@ -255,7 +189,7 @@ uv sync --frozen --extra gpu --extra upstream && source .venv/bin/activate
 uv pip install --no-deps --require-hashes -r requirements/linear.txt   # 线性注意力 kernel
 ```
 
-**2. 准备数据**（锁定版本的 ClimbMix，约 600 GB，以及分词器和 CORE 评测包）：
+**2. 准备数据**（锁定版本的 ClimbMix，约 600 GB，加分词器与 CORE 评测集）：
 
 ```bash
 cp docs/public/site.native.example.json site.local.json        # 设置 runtime_dir、resources 和 data_dir
@@ -275,11 +209,9 @@ launch/train.sh --config configs/baseline/dense_full.json --site-config site.loc
 </details>
 
 <details>
-<summary><b>使用 Accelerate 或 Slurm 进行多机训练</b></summary>
+<summary><b>多机训练 · Accelerate 或 Slurm（2 节点 × 8 卡）</b></summary>
 
-**4. 多机训练（2 节点 × 8 卡）**
-
-在训练环境中安装 `uv pip install accelerate==1.15.0`。创建一个每节点执行一次入口命令的分布式作业，在作业配置中把平台提供的节点编号、主节点地址和端口映射到下面三个变量：
+安装 `uv pip install accelerate==1.15.0`，并将平台提供的节点编号、主节点地址和端口映射到以下三个变量后启动分布式作业：
 
 ```bash
 export FLA_DISABLE_BACKEND_DISPATCH=1   # 线性与混合方法走注册的 FLA Triton 路径
@@ -289,19 +221,67 @@ accelerate launch --config_file launch/accelerate.yaml \
   --output runs/gdn --micro-batch 16 --formal
 ```
 
-在 Slurm 上，直接提交 `sbatch launch/slurm.sbatch` 即可运行同一示例，脚本会从资源分配中取得这些参数。[集群配置与其他节点数](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/quick-start/#multi-node)
+Slurm 环境可直接提交 `sbatch launch/slurm.sbatch`。[集群配置与其他节点数](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/quick-start/#multi-node)
 
 </details>
 
-评测会在训练过程中按计划自动运行。[快速开始指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/quick-start/)介绍了冒烟测试、评测、审计和导出结果。
+评测会在训练中按计划自动执行。冒烟测试、审计与导出见[快速开始指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/quick-start/)。
+
+## Flash Residuals
+
+独立可安装的 PyTorch + Triton/CUDA 残差连接库，集成 **20 种残差设计**与 **[37 组算子和工具](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#operators)**——可直接接入你的模型，对照参考实现校验数值，并在相同输入下实测融合算子的耗时与显存。
+
+[视频与交互演示](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) · [独立包](flash_residuals/README.md) · [基准测试](flash_residuals/benchmarks/README.md) · [使用指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/flash-residuals/) · [博客（中文](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/) / [EN）](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/) · [提交新算子](flash_residuals/CONTRIBUTING.md) · [评审规范](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/flash-residuals-submissions/)
+
+<a href="https://interactive-active-ai.github.io/NextTransformer/#flash-residuals"><img src="website/public/flash-residuals/poster.webp" alt="观看 Flash Residuals 视频，浏览 PyTorch 残差连接库" width="100%"></a>
+
+- **训练一致性（SM80，50 步）：** [全部 23 组 Fast 对照实验](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#training)均通过，其中 **22 组每一步 loss 与全局梯度范数完全一致**（含 mHC 与 iHC 各 6 组随机种子）。
+- **端到端提速与省显存：** [全部 9 组 SM80 计时配置](flash_residuals/benchmarks/reports/sm80.md)均更快更省——**mHC** 提速 **2.63×**（358.8 → 136.3 ms/step），**Dense Gated** 峰值节省 **11.02 GiB** 显存。
+
+<details>
+<summary><b>20 种设计、通用组件与安装方法</b></summary>
+
+| 想改什么 | [残差设计](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#methods)与[通用组件](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#operators) |
+|---|---|
+| 调整写回强度 | ReZero、LayerScale、Gated Residual |
+| 在层间传递多条流 | HC、mHC、SimpleHC、Single-Pass mHC、iHC、MoRE、xHC、ButterflyRes |
+| 从之前的层读取 | AttnRes（逐层或分块）、Multi-Query Block AttnRes、Block MSAR |
+| 探索新的读写方式 | mHC-lite、TPHC、MHAR、Delta AttnRes、DAR、M3Former |
+| 组合自己的残差连接 | RMSNorm、ResidualMix、AddNorm、MixNorm、AddMixNorm、ValueResidual、GradSum（反向梯度累加器） |
+
+- **PyTorch 独立使用：** 仓库根目录运行 `python -m pip install './flash_residuals[triton]'`（无需安装 NextTransformer）；支持 `fused=False` 在 CPU/GPU 运行参考实现。
+- **在 NextTransformer 中训练：** 在配置选择残差方法并用 `--speedups` 切换实现（正式训练仅允许 `exact`；BF16 快速路径仅用于研究）。
+- **自定义插件：** 参考 [Gated Residual 与 Single-Pass mHC 插件](flash_residuals/examples/plugins/README.md)。
+
+</details>
+
+<details>
+<summary><b>性能实测表 · SM90 单步耗时、峰值显存、深度与宽度扩展</b></summary>
+
+**单卡配对加速**（[batch_sm90.json](flash_residuals/benchmarks/measurements/batch_sm90.json)，单张 80 GB SM90，23 层，宽度 1,536，长度 2,048，含前向+反向+AdamW；普通 Dense 为 215.36 ms/step；[交互图](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#step)）：
+
+| 残差连接 | 批大小 | 每步耗时（毫秒） | 加速比 | 峰值显存（GiB） |
+|---|---:|---:|---:|---:|
+| ButterflyRes | 1 | 534.80 → 120.59 | **4.43×** | 55.72 → 17.55 |
+| Block MSAR | 4 | 690.22 → 142.95 | **4.83×** | 73.47 → 32.38 |
+| Block AttnRes | 8 | 328.21 → 235.81 | **1.39×** | 45.31 → 43.48 |
+| SimpleHC | 8 | 361.14 → 226.26 | **1.60×** | 50.87 → 43.06 |
+| mHC | 8 | 677.87 → 250.22 | **2.71×** | 62.84 → 49.72 |
+| HC | 8 | 507.58 → 485.58 | **1.05×** | 69.04 → 51.92 |
+
+**深度与宽度扫描**（每批 4 条 × 2,048 tokens；PyTorch → 优化实现耗时 · 优化峰值显存；[扩展曲线](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#scaling)）：
+
+| 单卡实验 | 48 层，宽度 1,536 | 23 层，宽度 3,072 |
+|---|---:|---:|
+| [mHC · SM90 · #135](https://github.com/Interactive-Active-AI/NextTransformer/blob/bff587ae742feb4cb482121be90d2f8a2555e872/flash_residuals/README.md#L165-L192) | OOM → 265.3 ms · 57.9 GiB | OOM → 300.5 ms · 72.7 GiB |
+| iHC · SM90 · #148 | [OOM → 253.77 ms · 57.71 GiB](flash_residuals/benchmarks/measurements/ihc_depth_sm90.json) | [OOM → 351.46 ms · 73.66 GiB](flash_residuals/benchmarks/measurements/ihc_hidden_sm90.json) |
+| SimpleHC · SM80 | [703.76 → 539.48 ms · 50.89 GiB](flash_residuals/benchmarks/measurements/depth.json) | [941.61 → 785.76 ms · 67.18 GiB](flash_residuals/benchmarks/measurements/hidden.json) |
+
+</details>
 
 ## 模型库
 
-模型权重的发布入口是 [NextTransformer 的 Hugging Face 主页](https://huggingface.co/NextTransformer)。在 **Models** 栏可以查看当前可下载的权重。[排行榜](https://interactive-active-ai.github.io/NextTransformer/#leaderboard) 收录的是已完成评测的模型，其中也包括尚未发布权重的模型。
-
-Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collections/NextTransformer/arena-6b0d485dda28faaa08f44998) 中。
-
-贡献者已发布的权重：[Dense（200B tokens 扩展实验）](https://huggingface.co/Enderfga/nextt-scaling-dense-200b-4k)。
+已公开的模型权重托管在 [NextTransformer Hugging Face 主页](https://huggingface.co/NextTransformer)（**Models** 栏），涵盖 [Arena collection](https://huggingface.co/collections/NextTransformer/arena-6b0d485dda28faaa08f44998) 与贡献者发布的 [Dense（200B tokens 扩展实验）](https://huggingface.co/Enderfga/nextt-scaling-dense-200b-4k)。[排行榜](https://interactive-active-ai.github.io/NextTransformer/#leaderboard)收录全部已完成评测的模型。
 
 <details>
 <summary><b>按模型族浏览架构</b></summary>
@@ -318,29 +298,31 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 | <img src="https://img.shields.io/badge/Others-D99A2B?style=flat-square" alt="其他"> | SSSL · MQA · GQA · MLA-QK · MLA-NoPE-QK · Gated Attn (elem) · Gated Attn (head) · XSA · Inkling REL · Static SConv · Dynamic-KV SConv · Canon A–D |
 <!-- /generated:model-zoo -->
 
-\* 结果即将发布。论文、调整和配置见[模型库](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/methods/zoo/)。
+\* 结果即将发布。论文、调整和配置见[模型库文档](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/methods/zoo/)。
 
 </details>
 
 ## 协议速览
 
-| | |
+| | Dense 49.152B 协议 |
 |---|---|
-| **数据** | 锁定版本的 ClimbMix · 一个 32,768-token 分词器 · 2,048-token 上下文 · 一个全局样本顺序 |
-| **预算** | 49.152B 输入 token · 46,875 次更新，每次 1,048,576 tokens · seed 42 |
-| **算力** | 每输入 token 4.672 GFLOPs（前向、反向、辅助和优化器计算）；准入时 ±1%，整个运行 ±2% |
-| **评测** | 189 个点的验证 BPB · 6 个检查点上的完整 CORE-22 · 独立的最终 BPB |
-| **基线** | Dense：每层都是完整因果注意力，在同一预算下训练 |
+| **数据** | 锁定版本 ClimbMix · 32,768 分词器 · 2,048 上下文 · 全局一致样本顺序 |
+| **预算** | 49.152B 输入 token · 46,875 次更新 × 1,048,576 tokens · seed 42 |
+| **算力** | 每输入 token 4.672 GFLOPs（前向、反向、辅助与优化器）；准入 ±1%，全程 ±2% |
+| **评测** | 189 个验证 BPB 检查点 · 6 次完整 CORE-22 · 独立 Final BPB |
+| **基线** | Dense：每层完整因果注意力，在同一预算下训练 |
 
-参数量、显存和速度是结果，而不是控制项。[协议](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/protocol/overview/)解释了每条规则，[算力核算](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/protocol/compute/)说明了哪些计算被计入。
+参数量、显存和速度是结果而非控制项。详见[协议说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/protocol/overview/)与[算力核算](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/protocol/compute/)。
 
 ## MoE 赛道
 
-稀疏模型用的是同一套做法，只是另有一份约定：相同的数据和数据顺序、相同的每 token 训练 FLOPs、相同的评测。两个骨干网络复现 Marin 的 compute-optimal Grug MoE 配置，[240 TPP 对照](moe/PROTOCOL.md#240-tpp-comparison)按基线每个激活主干参数（不含输入嵌入和输出头）240 个 token 训练它们。
-
-训练数据是 Dolma 3 HQ，优化器为 MuonH，用 **MoE-CORE** 计分：终点覆盖 STEM、Knowledge、General、Long-context 四个能力簇共 11 个公开任务的精度加权中心化准确率，训练中途采用 6 任务计划内评测子集。每个结果还会报告验证 BPB，以及在同一节点上相对 baseline 的吞吐；每份配置在准入时对齐到赛道锚点的 1% 以内，整个运行的累计偏差控制在 2% 以内。
-
-在观测站切换赛道即可查看[模型榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp)、[训练曲线和逐任务结果](https://interactive-active-ai.github.io/NextTransformer/#results?track=d768-240tpp)。
+| | MoE 240 TPP 协议 |
+|---|---|
+| **骨干网络** | 两档 Marin compute-optimal Grug MoE（`d768` 与 `d1024`），256 专家选 4 |
+| **数据与优化器** | 全局一致顺序的 Dolma 3 HQ · MuonH 优化器 |
+| **Token 预算** | 按基线每个激活主干参数（不含词嵌入与输出头）训练 [240 TPP](moe/PROTOCOL.md#240-tpp-comparison) |
+| **评测指标** | 独立六源宏平均 **Final BPB ↓**、11 任务 **MoE-CORE ↑**（中途 6 任务子集）及相对吞吐 |
+| **准入与审计** | 准入算力 ±1%，全程累计审计 ±2% · `moe-conservation-v1`（禁用 VE 及额外查表） |
 
 <!-- generated:moe-results -->
 | 240 TPP 榜单 | 更新步数 | 输入 tokens | 观测站入口 |
@@ -349,17 +331,15 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 | [d1024](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d1024-240tpp) | 64,973 | 34.06B | [模型配置](https://interactive-active-ai.github.io/NextTransformer/#atlas?track=d1024-240tpp) · [曲线与评测](https://interactive-active-ai.github.io/NextTransformer/#results?track=d1024-240tpp) |
 <!-- /generated:moe-results -->
 
-[MoE 总览](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/overview/) ·
-[MoE 协议](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/protocol/) ·
-[`moe/`](moe/README.zh-CN.md) · [提交流程](moe/README.md#submitting-a-method)
+[MoE 总览](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/overview/) · [MoE 协议](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/moe/protocol/) · [`moe/`](moe/README.zh-CN.md) · [提交流程](moe/README.md#submitting-a-method)
 
 ## 添加你的方法
 
-新方法和竞技场参赛项目采用相同的提交流程。
+新方法与竞技场参赛项目共用同一套 3 步提交流程：
 
-1. 先[开提案 issue](https://github.com/Interactive-Active-AI/NextTransformer/issues/new/choose)，讨论方法和实验计划。
+1. [开提案 issue](https://github.com/Interactive-Active-AI/NextTransformer/issues/new/choose) 讨论方法和实验计划。
 2. 在自己的 fork 上实现插件，按统一算力预算完成校准，并用 `--formal` 完成正式训练。
-3. 审计并导出结果后，再向上游 `main` 提交**一个 PR**，同时包含方法实现和正式结果，并关联提案 issue。
+3. 审计并导出结果后，向上游 `main` 提交**一个 PR**，并关联提案 issue。
 
 从[插件指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/plugins/)和 [CONTRIBUTING.md](CONTRIBUTING.md) 开始。
 
@@ -368,70 +348,11 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 <a href="https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/arena/overview/"><img src=".github/assets/readme/arena-zh.webp" alt="Arena v2：Agent 原生研究，端到端" width="100%"></a>
 
 > [!NOTE]
-> **Arena v2 已上线。** agent 自主研究已端到端打通：带 MCP 工具的[研究 gym](gym/README.zh-CN.md)、算力计量和研究轨迹。
-
-现在任何 LLM（无论是否借助研究框架）就已经可以提交架构参赛：它在相同的协议下训练、在同一个排行榜上排名，并披露它是如何被发现的。见[竞技场](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/arena/overview/)。
-
-## Flash Residuals
-
-[观看视频与交互演示](https://interactive-active-ai.github.io/NextTransformer/#flash-residuals) · [独立包](flash_residuals/README.md) · [基准测试](flash_residuals/benchmarks/README.md) · [使用指南](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/flash-residuals/) · [中文博客](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/) · [English blog](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/)
-
-[提交新算子](flash_residuals/CONTRIBUTING.md) · [正确性、性能测试与评审规范](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/guides/flash-residuals-submissions/)
-
-每一层应该写回多少信息？更新哪几条残差流？又该从之前哪些层读取？Flash Residuals 提供 **20 种设计**（14 种主要方法与变体、6 个研究方向），还有 **[37 组算子和工具](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#operators)**，其中包含 7 个通用组件。你可以直接接入自己的 PyTorch 模型，先对照参考实现检查结果，再用相同的输入测量融合算子的耗时和显存。
-
-<a href="https://interactive-active-ai.github.io/NextTransformer/#flash-residuals"><img src="website/public/flash-residuals/poster.webp" alt="观看 Flash Residuals 视频，浏览 PyTorch 残差连接库" width="100%"></a>
-
-<details>
-<summary><b>20 种设计、通用组件与安装方法</b></summary>
-
-| 想改什么 | [残差设计](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#methods)与[通用组件](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#operators) |
-|---|---|
-| 调整写回强度 | ReZero、LayerScale、Gated Residual |
-| 在层间传递多条流 | HC、mHC、SimpleHC、Single-Pass mHC、iHC、MoRE、xHC、ButterflyRes |
-| 从之前的层读取 | AttnRes（逐层或分块）、Multi-Query Block AttnRes、Block MSAR |
-| 探索新的读写方式 | mHC-lite、TPHC、MHAR、Delta AttnRes、DAR、M3Former |
-| 组合自己的残差连接 | RMSNorm、ResidualMix、AddNorm、MixNorm、AddMixNorm、ValueResidual、GradSum（反向传播时的梯度累加器） |
-
-- **在 PyTorch 中使用。** 在仓库根目录运行 `python -m pip install './flash_residuals[triton]'` 即可单独安装，无需安装 NextTransformer。支持 `fused` 参数的算子可以用 `fused=False` 在 CPU 或 GPU 上运行参考实现。
-- **在 NextTransformer 中训练。** Dense 和 MoE 训练器已接入其中一些方法。在模型配置里选残差连接，用 `--speedups` 选实现。正式训练只允许 `exact` 范围内的加速项，完整训练回放仍可能出现数值差异。BF16 快速实现仅用于研究。
-- **试验新设计。** [Gated Residual 和 Single-Pass mHC 插件](flash_residuals/examples/plugins/README.md)演示了如何在保留原有训练循环的情况下接入新方法。
-
-</details>
-
-<details>
-<summary><b>性能实测表 · 单步时间、峰值显存、深度和宽度</b></summary>
-
-**能省多少时间和显存？** [这组单卡实验](flash_residuals/benchmarks/measurements/batch_sm90.json)对比了六种残差连接。每一行都在同一批大小下比较同一方法的 PyTorch 参考实现和优化版。切换到[交互图](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#step)可以查看其他批大小和显存不足的情况。
-
-| 残差连接 | 批大小 | 每步耗时（毫秒） | 加速比 | 峰值显存（GiB） |
-|---|---:|---:|---:|---:|
-| ButterflyRes | 1 | 534.80 → 120.59 | **4.43×** | 55.72 → 17.55 |
-| Block MSAR | 4 | 690.22 → 142.95 | **4.83×** | 73.47 → 32.38 |
-| Block AttnRes | 8 | 328.21 → 235.81 | **1.39×** | 45.31 → 43.48 |
-| SimpleHC | 8 | 361.14 → 226.26 | **1.60×** | 50.87 → 43.06 |
-| mHC | 8 | 677.87 → 250.22 | **2.71×** | 62.84 → 49.72 |
-| HC | 8 | 507.58 → 485.58 | **1.05×** | 69.04 → 51.92 |
-
-2026 年 12 月实测，单张 80 GB SM90 GPU，23 层，宽度 1,536，序列长度 2,048。每步包括前向、反向和 AdamW 更新，预热 3 步后取 6 步平均。批大小为 8 时，mHC 峰值少了 13.12 GiB，普通 Dense 模型每步耗时 215.36 毫秒。
-
-**加深或加宽后，显存还够吗？** [深度和宽度实验](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#scaling)里，下表两种尺寸都用每批 4 条序列，每条 2,048 个 token。每格先列每步耗时（PyTorch 参考实现 → 优化实现），再列优化实现的峰值显存。各组实验的硬件、软件和模型主干有所不同。OOM 表示参考实现显存不足，此时无法计算加速比。
-
-| 单卡实验 | 48 层，宽度 1,536 | 23 层，宽度 3,072 |
-|---|---:|---:|
-| [mHC · SM90 · #135](https://github.com/Interactive-Active-AI/NextTransformer/blob/bff587ae742feb4cb482121be90d2f8a2555e872/flash_residuals/README.md#L165-L192) | OOM → 265.3 ms · 57.9 GiB | OOM → 300.5 ms · 72.7 GiB |
-| iHC · SM90 · #148 | [OOM → 253.77 ms · 57.71 GiB](flash_residuals/benchmarks/measurements/ihc_depth_sm90.json) | [OOM → 351.46 ms · 73.66 GiB](flash_residuals/benchmarks/measurements/ihc_hidden_sm90.json) |
-| SimpleHC · SM80 | [703.76 → 539.48 ms · 50.89 GiB](flash_residuals/benchmarks/measurements/depth.json) | [941.61 → 785.76 ms · 67.18 GiB](flash_residuals/benchmarks/measurements/hidden.json) |
-
-</details>
-
-**换成 Fast，训练曲线还一样吗？** 在一张 80 GB 的 SM80 GPU 上，我们让 Fast 和原生实现从相同权重出发，用相同数据各自训练 50 步。[23 组对照](https://interactive-active-ai.github.io/NextT-Blogs/flash-residuals/zh/#training)全部通过，其中 **22 组每一步的 loss 和全局梯度范数都完全一致**。mHC 和 iHC 各测了 6 个随机种子，结果都逐步吻合。
-
-另有 [9 组计时](flash_residuals/benchmarks/reports/sm80.md)，Fast 每步都更快，峰值显存也更低。mHC 每步从 358.8 ms 降到 136.3 ms（**2.63×**），Dense Gated 搭配 AdamW 节省 **11.02 GiB** 峰值显存。
+> **Arena v2 已上线。** 自主 LLM Agent 可通过带 MCP 工具、算力计量与研究轨迹的[研究 gym](gym/README.zh-CN.md)完成端到端研究，在同一协议下训练、同榜排名，并附披露卡片说明发现过程。[了解竞技场](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/arena/overview/)
 
 ## 基于 NextTransformer 的项目
 
-扩展 NextTransformer 的社区项目。
+扩展 NextTransformer 的社区项目：
 
 <table>
 <tr>
@@ -439,42 +360,40 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 <a href="https://github.com/Enderfga/NextTransformer-V"><img src="https://raw.githubusercontent.com/Enderfga/NextTransformer-V/8cd729800cea4ab23fdc5c083e8e2c68f2e654f7/docs/assets/banner.webp" alt="NextTransformer-V：NextTransformer 的多模态版本" width="100%"></a>
 <h3><a href="https://github.com/Enderfga/NextTransformer-V">NextTransformer-V</a></h3>
 <p><img src="https://img.shields.io/badge/Multimodal-1BAF7A?style=flat-square" alt="多模态"> 作者 <a href="https://github.com/Enderfga">@Enderfga</a></p>
-<p>冻结的 SigLIP2 图像 token 与文本交错排进 8,192 长度的上下文，NextTransformer 的每种方法都不用改动就能直接训练，训练算力对齐到 1% 以内。第一项研究经过预注册，探讨混合架构从哪里读取图像的二维布局。</p>
+<p>在 8,192 上下文中将冻结的 SigLIP2 图像 token 与文本交错训练，所有 NextTransformer 方法免改动接入且算力对齐在 1% 以内；首项预注册研究探讨混合架构如何读取图像二维布局。</p>
 </td>
 <td width="50%" valign="top">
 <a href="https://github.com/DAGroup-PKU/ResearchBoost-Agent"><img src="https://raw.githubusercontent.com/DAGroup-PKU/ResearchBoost-Agent/600043885d7eb3e9326725b47e966e273712dfe2/docs/assets/readme/banner-zh.jpg" alt="ResearchBoost-Agent：用 AI 加速推动 AI 进步的研究" width="100%"></a>
 <h3><a href="https://github.com/DAGroup-PKU/ResearchBoost-Agent">ResearchBoost-Agent</a></h3>
 <p><img src="https://img.shields.io/badge/%E8%AE%AD%E7%BB%83%E5%8A%A0%E9%80%9F-8C0000?style=flat-square" alt="训练加速"> 作者 <a href="https://github.com/AI4AI-for-Anything">AI4AI for Anything</a>，贡献者 <a href="https://github.com/henry-y">@henry-y</a></p>
-<p>自动分析、优化并验证 AI 训练代码的 agent。它为 NextTransformer 贡献了可选的 <code>--speedups</code>（<a href="https://github.com/Interactive-Active-AI/NextTransformer/pull/26">#26</a>），把所有方法共用的外壳融合成更少的 kernel。其中 <code>exact</code> 模式与默认路径逐位一致，可用于正式运行，在单机 8 卡上把 <code>dense_full</code> 的训练提速 1.38 倍。</p>
+<p>自动分析、优化并验证 AI 训练代码的 agent；为 NextTransformer 贡献可选的 <code>--speedups</code>（<a href="https://github.com/Interactive-Active-AI/NextTransformer/pull/26">#26</a>），其中正式训练可用的 <code>exact</code> 模式逐位一致，单机 8 卡 <code>dense_full</code> 训练提速 1.38 倍。</p>
 </td>
 </tr>
 <tr>
 <td colspan="2" align="center">
 <h3>你的项目</h3>
-<p>做了基于 NextTransformer 代码或协议的项目？欢迎在 <a href="https://github.com/Interactive-Active-AI/NextTransformer/discussions/categories/show-and-tell">Show and tell</a> 分享，或提交 pull request 加一张卡片，并附一张宽幅横幅图。</p>
-<sub>收录的项目需公开，并在 README 中注明基于 NextTransformer。</sub>
+<p>基于 NextTransformer 代码或协议做了新项目？欢迎在 <a href="https://github.com/Interactive-Active-AI/NextTransformer/discussions/categories/show-and-tell">Show and tell</a> 分享，或提 PR 添加带横幅图的卡片。</p>
+<sub>收录项目需公开，并在 README 中注明基于 NextTransformer。</sub>
 </td>
 </tr>
 </table>
 
 ## 路线图
 
-- **2K Scaling**：先做 [T3 尺寸扫描](https://interactive-active-ai.github.io/NextTransformer/#scaling)，再完善拟合、校验预测，最终在 C200 盲测。
-- **MoE 赛道**：[240 TPP 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp)随正式记录更新。
-- **Hybrid GDN + QSA：** 正式结果、累计审计与[运行说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/runs/qsa_hybrid/)已发布。
-- **模型发布** · 在 [Hugging Face Hub](https://huggingface.co/NextTransformer/models) 查看已公开的权重和分词器，在[方法目录](https://huggingface.co/spaces/NextTransformer/Methods) 查看已发布的架构。
+- **2K Scaling**：先完成 [T3 尺寸扫描](https://interactive-active-ai.github.io/NextTransformer/#scaling)，完善拟合与预测校验，最终在 C200 盲测。
+- **MoE 赛道**：[240 TPP 榜单](https://interactive-active-ai.github.io/NextTransformer/#leaderboard?track=d768-240tpp)随正式记录持续更新。
+- **Hybrid GDN + QSA**：正式结果、累计审计与[运行说明](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/results/runs/qsa_hybrid/)已发布。
+- **模型发布**：权重托管在 [Hugging Face Hub](https://huggingface.co/NextTransformer/models)，已发布架构见[方法目录](https://huggingface.co/spaces/NextTransformer/Methods)。
 
-详见[路线图](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/roadmap/)。
+详见[完整路线图](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/roadmap/)。
 
 ## 社区
 
-- [Discord](https://discord.gg/k2XPXW6Jz)：加入 #general 交流（永久邀请链接）
+- [Discord](https://discord.gg/k2XPXW6Jz)：加入 `#general` 交流（永久邀请链接）
 - [微信交流群](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/community/#wechat)
-- [GitHub Discussions](https://github.com/Interactive-Active-AI/NextTransformer/discussions)：提问与想法
+- [GitHub Discussions](https://github.com/Interactive-Active-AI/NextTransformer/discussions)：提案、提问与交流
 
-欢迎参与贡献；请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和[行为准则](CODE_OF_CONDUCT.md)。社区项目见[基于 NextTransformer 的项目](#基于-nexttransformer-的项目)。
-
-[仓库目录](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/repository/) · [安全政策](SECURITY.md)
+欢迎贡献代码与实验，详见 [CONTRIBUTING.md](CONTRIBUTING.md)、[行为准则](CODE_OF_CONDUCT.md)、[仓库目录](https://interactive-active-ai.github.io/NextTransformer/docs/zh-cn/getting-started/repository/)与[安全政策](SECURITY.md)。
 
 ## 引用
 
@@ -490,6 +409,4 @@ Arena 条目的权重收录在 [Arena collection](https://huggingface.co/collect
 
 ## 致谢
 
-NextTransformer 基于 [nanochat](https://github.com/karpathy/nanochat)，借鉴了 [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt) 的思路，使用
-[flash-linear-attention](https://github.com/fla-org/flash-linear-attention) 的 kernel，并在 [ClimbMix](https://huggingface.co/datasets/karpathy/climbmix-400b-shuffle)
-上训练。感谢模型库中每个方法的作者。本项目以 [MIT 许可证](LICENSE)发布；见[第三方声明](THIRD_PARTY_NOTICES.md)。
+基于 [nanochat](https://github.com/karpathy/nanochat)，借鉴 [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt)，使用 [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) 算子并在 [ClimbMix](https://huggingface.co/datasets/karpathy/climbmix-400b-shuffle) 上训练。感谢模型库中每个方法的作者。本项目以 [MIT 许可证](LICENSE)发布；详见[第三方声明](THIRD_PARTY_NOTICES.md)。
