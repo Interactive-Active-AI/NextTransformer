@@ -12,6 +12,7 @@ Further contributions from @karpathy and @chrisjmccormick.
 import torch
 import torch.distributed as dist
 from torch import Tensor
+from nanochat import ascend
 from nanochat.common import COMPUTE_DTYPE
 
 # -----------------------------------------------------------------------------
@@ -49,14 +50,25 @@ def adamw_step_fused(
     p32.mul_(1 - lr_t * wd_t)
     # Update running averages (lerp_ is cleaner and fuses well)
     exp_avg32.lerp_(grad32, 1 - beta1_t)
-    exp_avg_sq32.lerp_(grad32.square(), 1 - beta2_t)
+    reuse = ascend.ENABLED and p.device.type == "npu"
+    # Only the cast from a lower precision owns fresh storage. Never overwrite grad.
+    if reuse:
+        scratch = grad32.square_() if grad.dtype != torch.float32 else grad32.square()
+        exp_avg_sq32.lerp_(scratch, 1 - beta2_t)
+    else:
+        exp_avg_sq32.lerp_(grad32.square(), 1 - beta2_t)
     # Bias corrections
     bias1 = 1 - beta1_t ** step_t
     bias2 = 1 - beta2_t ** step_t
     # Compute update and apply
-    denom = (exp_avg_sq32 / bias2).sqrt() + eps_t
     step_size = lr_t / bias1
-    p32.add_(exp_avg32 / denom, alpha=-step_size)
+    if reuse:
+        denom = (exp_avg_sq32 / bias2).sqrt_().add_(eps_t)
+        torch.div(exp_avg32, denom, out=scratch)
+        p32.add_(scratch, alpha=-step_size)
+    else:
+        denom = (exp_avg_sq32 / bias2).sqrt() + eps_t
+        p32.add_(exp_avg32 / denom, alpha=-step_size)
     # Write back (no-ops in the common case where everything is already fp32)
     p.copy_(p32)
     exp_avg.copy_(exp_avg32)
@@ -136,12 +148,19 @@ def muon_step_fused(
     X = g.bfloat16() if COMPUTE_DTYPE == torch.bfloat16 else g
 
     # MuonEq row equilibration: rescale each row to the mean row norm so the spectrum entering orthogonalization is better conditioned
-    target = X.float().norm(dim=(-2, -1), keepdim=True) / (X.size(-2) ** 0.5)
-    row_norm = X.float().norm(dim=-1, keepdim=True).clamp_min(1e-6)
+    use_fallback = ascend.ENABLED and X.device.type == "npu"
+    if use_fallback:
+        target, row_norm = ascend.row_norms(X)
+    else:
+        target = X.float().norm(dim=(-2, -1), keepdim=True) / (X.size(-2) ** 0.5)
+        row_norm = X.float().norm(dim=-1, keepdim=True).clamp_min(1e-6)
     X = X * (target / row_norm).to(X.dtype)
 
     # Polar Express orthogonalization: replace each update with the nearest orthogonal matrix
-    X = X / (X.norm(dim=(-2, -1), keepdim=True) * 1.01 + 1e-6)
+    if use_fallback:
+        X = X / (ascend.l2_norm(X, (-2, -1)) * 1.01 + 1e-6).to(X.dtype)
+    else:
+        X = X / (X.norm(dim=(-2, -1), keepdim=True) * 1.01 + 1e-6)
     if g.size(-2) > g.size(-1): # Tall matrix
         for a, b, c in polar_express_coeffs[:ns_steps]:
             A = X.mT @ X
@@ -157,8 +176,14 @@ def muon_step_fused(
 
     # Muon+ renormalization: snap Frobenius norm to sqrt(min(m, n))
     target_norm = min(g.size(-2), g.size(-1)) ** 0.5
-    current_norm = g.float().norm(dim=(-2, -1), keepdim=True).clamp_min(1e-6)
-    g = g * (target_norm / current_norm).to(g.dtype)
+    if use_fallback:
+        current_norm = ascend.l2_norm(g, (-2, -1)).clamp_min(1e-6)
+    else:
+        current_norm = g.float().norm(dim=(-2, -1), keepdim=True).clamp_min(1e-6)
+    if use_fallback:
+        g.mul_((target_norm / current_norm).to(g.dtype))
+    else:
+        g = g * (target_norm / current_norm).to(g.dtype)
 
     # Variance reduction
     beta2 = beta2_t.to(g.dtype)
@@ -171,13 +196,20 @@ def muon_step_fused(
     scaled_sq_sum = (v_mean * red_dim_size) * step_size.float().square()
     v_norm_new = scaled_sq_sum.sum(dim=(-2, -1), keepdim=True).sqrt()
     final_scale = step_size * (v_norm / v_norm_new.clamp_min(1e-10))
-    g = g * final_scale.to(g.dtype)
+    if use_fallback:
+        g.mul_(final_scale.to(g.dtype))
+    else:
+        g = g * final_scale.to(g.dtype)
 
     # Cautious weight decay + parameter update
     lr = lr_t.to(g.dtype)
     wd = wd_t.to(g.dtype)
     mask = (g * stacked_params) >= 0
-    stacked_params.sub_(lr * g + lr * wd * stacked_params * mask)
+    if use_fallback:
+        decay = (lr * wd * stacked_params).mul_(mask)
+        stacked_params.sub_((lr * g).add_(decay))
+    else:
+        stacked_params.sub_(lr * g + lr * wd * stacked_params * mask)
 
 # -----------------------------------------------------------------------------
 
