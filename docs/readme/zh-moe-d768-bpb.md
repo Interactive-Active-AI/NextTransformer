@@ -453,4 +453,9 @@ Slurm 环境直接提交 `sbatch launch/slurm.sbatch`。
 
 ## 致谢
 
-基于 [nanochat](https://github.com/karpathy/nanochat)，借鉴 [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt)，使用 [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) 算子并在 [ClimbMix](https://huggingface.co/datasets/karpathy/climbmix-400b-shuffle) 上训练。本项目以 [MIT 许可证](../../LICENSE)发布（[第三方声明](../../THIRD_PARTY_NOTICES.md)）。
+- **训练框架与骨干网络：** [nanochat](https://github.com/karpathy/nanochat)、[modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt)（Muon）与 [Marin](https://github.com/marin-community/marin)（Grug MoE 骨干与 MuonH 优化器）。
+- **数据集与评测基准：** [ClimbMix](https://huggingface.co/datasets/karpathy/climbmix-400b-shuffle)、[Dolma 3 HQ](https://huggingface.co/allenai) 与 `dolma2-tokenizer`（AllenAI），以及 [DCLM](https://github.com/mlfoundations/dclm)（CORE 评测集）。
+- **算子与生态工具：** [PyTorch](https://pytorch.org/)、[Triton](https://github.com/triton-lang/triton)、[flash-linear-attention](https://github.com/fla-org/flash-linear-attention)、[Hugging Face Transformers & Hub](https://github.com/huggingface/transformers)、[Accelerate](https://github.com/huggingface/accelerate) 与 [uv](https://docs.astral.sh/uv/)。
+- **架构作者与社区项目：** [LoomFormer](https://github.com/Caiyun-AI/LoomFormer)、[ResearchBoost-Agent](https://github.com/DAGroup-PKU/ResearchBoost-Agent)、[NextTransformer-V](https://github.com/Enderfga/NextTransformer-V)，以及模型库中所有架构的原作者与贡献者。
+
+本项目以 [MIT 许可证](../../LICENSE)发布 · 详见[第三方声明](../../THIRD_PARTY_NOTICES.md)。

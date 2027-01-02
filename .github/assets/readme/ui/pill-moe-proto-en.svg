@@ -2,5 +2,5 @@
 
 <rect x="0.75" y="0.75" width="122.50" height="24.50" rx="13" fill="#F3EFFC" stroke="#D7CBF6" stroke-width="1.2"/>
 <text x="14.0" y="17.2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="12" font-weight="600" fill="#593CA3">MoE Protocol</text>
-<path d="M107.0 16.0 L113.0 10.0 M108.5 10.0 H113.0 V14.5" fill="none" stroke="#593CA3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+<path d="M 107.0 16.0 L 113.0 10.0 M 108.5 10.0 H 113.0 V 14.5" fill="none" stroke="#593CA3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
 </svg>

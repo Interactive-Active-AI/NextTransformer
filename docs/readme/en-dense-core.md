@@ -454,4 +454,9 @@ Parameters, memory and speed are **outcomes**, never controls. Both tracks enfor
 
 ## Acknowledgments
 
-Built on [nanochat](https://github.com/karpathy/nanochat) and ideas from [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt), using [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) kernels and [ClimbMix](https://huggingface.co/datasets/karpathy/climbmix-400b-shuffle). Released under the [MIT License](../../LICENSE) ([third-party notices](../../THIRD_PARTY_NOTICES.md)).
+- **Training runtimes & backbones:** [nanochat](https://github.com/karpathy/nanochat), [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt) (Muon), and [Marin](https://github.com/marin-community/marin) (compute-optimal Grug MoE & MuonH).
+- **Datasets & evaluation:** [ClimbMix](https://huggingface.co/datasets/karpathy/climbmix-400b-shuffle), [Dolma 3 HQ](https://huggingface.co/allenai) & `dolma2-tokenizer` (AllenAI), and [DCLM](https://github.com/mlfoundations/dclm) (CORE benchmark suite).
+- **Kernels & ecosystem:** [PyTorch](https://pytorch.org/), [Triton](https://github.com/triton-lang/triton), [flash-linear-attention](https://github.com/fla-org/flash-linear-attention), [Hugging Face Transformers & Hub](https://github.com/huggingface/transformers), [Accelerate](https://github.com/huggingface/accelerate), and [uv](https://docs.astral.sh/uv/).
+- **Methods & community:** [LoomFormer](https://github.com/Caiyun-AI/LoomFormer), [ResearchBoost-Agent](https://github.com/DAGroup-PKU/ResearchBoost-Agent), [NextTransformer-V](https://github.com/Enderfga/NextTransformer-V), and the authors and contributors of every architecture in the zoo.
+
+Released under the [MIT License](../../LICENSE) · See [third-party notices](../../THIRD_PARTY_NOTICES.md).

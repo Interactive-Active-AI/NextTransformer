@@ -8,11 +8,11 @@
 <rect x="330" y="14" width="300" height="86" rx="12" fill="#FFFFFF" stroke="#E2E9F3" stroke-width="1.1"/>
 <rect x="344" y="28" width="6" height="58" rx="3" fill="#1E9B6E"/>
 <text x="360" y="44" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="14.5" font-weight="750" fill="#1F2D3D">23 / 23 训练一致通过</text>
-<text x="360" y="65" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.8" font-weight="600" fill="#1E9B6E">22 组逐步完全对齐（SM80 · 50 步）</text>
+<text x="360" y="65" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.8" font-weight="600" fill="#1E9B6E">22 组逐步完全对齐（SM 80 · 50 步）</text>
 <text x="360" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.2" font-weight="500" fill="#637387">mHC 与 iHC 各 6 组随机种子零偏差</text>
 <rect x="644" y="14" width="300" height="86" rx="12" fill="#FFFFFF" stroke="#E2E9F3" stroke-width="1.1"/>
 <rect x="658" y="28" width="6" height="58" rx="3" fill="#3B74D6"/>
 <text x="674" y="44" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="14.5" font-weight="750" fill="#1F2D3D">最高 4.83× 提速 · 省 11.02 GiB</text>
-<text x="674" y="65" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.8" font-weight="600" fill="#3B74D6">9 组 SM80 端到端全胜 · SM90 显著降显存</text>
+<text x="674" y="65" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.8" font-weight="600" fill="#3B74D6">9 组 SM 80 端到端全胜 · SM 90 显著降显存</text>
 <text x="674" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.2" font-weight="500" fill="#637387">Block MSAR 4.83× · mHC 2.63×–2.71×</text>
 </svg>

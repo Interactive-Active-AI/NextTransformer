@@ -2,5 +2,5 @@
 
 <rect x="0.75" y="0.75" width="139.50" height="24.50" rx="13" fill="#FDF1F4" stroke="#F4C8D4" stroke-width="1.2"/>
 <text x="14.0" y="17.2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="12" font-weight="600" fill="#A93855">宣传片与交互演示</text>
-<path d="M124.0 16.0 L130.0 10.0 M125.5 10.0 H130.0 V14.5" fill="none" stroke="#A93855" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+<path d="M 124.0 16.0 L 130.0 10.0 M 125.5 10.0 H 130.0 V 14.5" fill="none" stroke="#A93855" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
 </svg>
