@@ -13,8 +13,7 @@ A link such as `#leaderboard?track=d768-240tpp` opens a particular MoE budget. T
 
 The leaderboard defaults to **Final BPB** (ascending) within the selected budget. Use
 `#leaderboard?metric=core` or `#leaderboard?track=d768-240tpp&metric=core` for downstream scores.
-Dense also provides `#leaderboard?metric=equal` for the historical mean. Scroll within the rankings
-or focus the list and use Page Up and Page Down. The column labels stay in view.
+Dense also provides `#leaderboard?metric=equal` for the historical mean.
 
 Dense uses the independent `finalBpb` pass. Missing passes and CORE-only Arena entries have no BPB
 rank. Replay follows the periodic validation series. Weighted CORE-22 uses the 22 centered scores

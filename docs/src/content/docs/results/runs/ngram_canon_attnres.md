@@ -12,7 +12,7 @@ agent the published results in `results/runs/` as history; the agent selected wi
 used the validation shard or CORE-22.
 
 The protocol's validation measurements are **0.658060 periodic validation BPB** and **0.655244 independent final
-validation BPB** (0.657481 on the training split), lower than every run published at the time except Hydra (0.654993). The model has 23 layers, FFN
+validation BPB** (0.657481 on the training split), lower than every published run except Hydra (0.654993). The model has 23 layers, FFN
 width 6144 and **1,850,401,032 parameters**, of which the two lookup tables hold 491,520,000 and the 163 Canon layers
 2,998,272.
 

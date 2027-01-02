@@ -7,12 +7,12 @@ Hydra (`hydra`) is a deeper, narrower AttnRes-Canon trunk (27 layers, FFN 4608) 
 trigram memory as one more depth source. It is an
 [Arena v2 entry](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/arena/hydra.json): Claude
 Opus 5.5 designed and selected it in one NextT-Gym research session that ran without human intervention (involvement
-L0). At 46,875 updates (49.152B tokens) and seed 42, it reached **37.0390 CORE ×100**, the highest equal-weight result at publication.
-Hydra is now [Arena-only](../../../protocol/admission/) under the lookup parameter cap. The gym offered the agent the published results in `results/runs/` as history; the agent selected with
+L0). At 46,875 updates (49.152B tokens) and seed 42, it reached **37.0390 CORE ×100**, the highest of the published
+runs. The gym offered the agent the published results in `results/runs/` as history; the agent selected with
 dev-split values only, and never used the validation shard or CORE-22.
 
 The protocol's validation measurements are **0.657746 periodic validation BPB** and **0.654993 independent final
-validation BPB** (0.657100 on the training split), also the lowest at publication. The model has 27 layers, FFN
+validation BPB** (0.657100 on the training split), also the lowest of the published runs. The model has 27 layers, FFN
 width 4608 and **1,780,828,720 parameters**, of which the four lookup tables hold 335,525,888, the projection 1,572,864
 and the 162 Canon layers 1,327,104.
 

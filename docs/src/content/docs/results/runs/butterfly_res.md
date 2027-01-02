@@ -15,9 +15,9 @@ At update 46,875 (49.152B input tokens) and seed 42, ButterflyRes reached **0.65
 **0.652595 independent final validation BPB** (0.654860 on the training split), and **36.7570 CORE ×100**. The
 calibrated model has 23 layers, hidden width 1,536, FFN width 6,016, and **1,354,727,688 parameters**.
 
-Both periodic validation BPB (**0.655432**) and independent final validation BPB (**0.652595**) were the lowest
-at publication, improving over the Dense Baseline by **−0.01174** periodic / **−0.01187** final
-BPB and over Hydra by **−0.00231** periodic / **−0.00240** final BPB. On equal-weight CORE ×100, ButterflyRes then led the
+Both periodic validation BPB (**0.655432**) and independent final validation BPB (**0.652595**) are the lowest among
+all published runs across all families, improving over the Dense Baseline by **−0.01174** periodic / **−0.01187** final
+BPB and over Hydra by **−0.00231** periodic / **−0.00240** final BPB. On CORE ×100, ButterflyRes is highest in the
 Residual family (**36.7570**, +3.66 over Dense Baseline, +1.43 over mHC, +0.76 over AttnRes-Canon, +0.01 over MSAR)
 and second overall behind Hydra (37.0390, −0.28). Across the six scheduled CORE evaluations (8k to 46,875 updates),
 its mean CORE ×100 is **30.45** (versus 30.10 for Hydra and 28.90 for MSAR).

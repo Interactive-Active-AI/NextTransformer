@@ -3,7 +3,7 @@
     python docs/scripts/generate.py           # rewrite the generated files
     python docs/scripts/generate.py --check   # exit 1 when a generated file is out of date (CI)
 
-Writes the bilingual method catalog, results pages and compact README previews.
+Writes the bilingual method catalog, results pages and scrollable README charts.
 """
 import argparse, html, json, math, sys
 from pathlib import Path
@@ -22,6 +22,15 @@ TITLE = {"baseline": "Baseline", "looped": "Looped", "sparse": "Sparse", "linear
 ASSETS = ROOT/".github/assets/readme"
 START, END = "<!-- generated:leaderboard -->", "<!-- /generated:leaderboard -->"
 MOE = ROOT/"moe"
+MOE_START, MOE_END = "<!-- generated:moe-results -->", "<!-- /generated:moe-results -->"
+MOE_FAMILY = {
+    "baseline": "baseline",
+    "hc": "residual", "mhc": "residual", "simplehc": "residual", "ihc": "residual", "more": "residual",
+    "looped_moe": "looped", "loopmoe_full": "looped", "mor": "looped",
+    "gated_deltanet": "hybrid", "gdn2": "hybrid", "kda_plus": "hybrid", "mamba3_siso": "hybrid",
+}
+
+
 def load(path): return json.loads(path.read_text())
 
 
@@ -216,48 +225,111 @@ with the historical matrix-FLOPs accounting.
 """
 
 
+COLOR = {"baseline": "#7A8288", "looped": "#8B5CF6", "sparse": "#E5607E", "linear": "#3F7FD9", "residual": "#33456E",
+         "hybrid": "#F07856", "others": "#D99A2B"}
 FAMILY_ZH = {"baseline": "基线", "looped": "循环", "sparse": "稀疏", "linear": "线性", "residual": "残差", "hybrid": "混合", "others": "其他"}
 METHOD_LABELS = method_labels()
 
 
-def preview(rows, metric, label, zh):
-    """Small, self-contained GitHub image. Full rankings and evidence live in the observatory."""
-    top = [r for r in rows if r["rank"]][:5]
-    base = next(r for r in rows if r["base"])
-    shown = top if base in top else [*top, base]
-    primary = "Final BPB ↓" if metric == "bpb" else label + " ↑"
-    secondary = label if metric == "bpb" else "Final BPB"
+def chart(rows, metric, label, zh):
+    """Keep rows at reading size inside GitHub's scrollable tables, even in a narrow README."""
+    base = next(row for row in rows if row["base"])
     other = "core" if metric == "bpb" else "bpb"
+    titles = {"bpb": "Final BPB", "core": label}
     digits = {"bpb": 6, "core": 3}
-    ink, accent, tint = "#213247", "#225da1", "#edf5ff"
-    if metric == "core":
-        accent, tint = "#6a4895", "#f4f0fb"
-    delta = "相对基线" if zh else "vs base"
-    width, height = 612, 52 + 39 * len(shown)
-    fmt = lambda row, key: f"{row[key]:.{digits[key]}f}" if row.get(key) is not None else "—"
-    title = primary + " · " + ", ".join(f"{r['name']} {fmt(r, metric)}" for r in top)
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-           'font-family="system-ui, sans-serif" font-size="17" fill="#213247">',
-           f'<title>{html.escape(title)}</title>',
-           f'<rect x="1" y="1" width="610" height="{height-2}" rx="15" fill="#fff" stroke="#dbe3eb"/>']
+    title = titles[metric] + (" ↓" if metric == "bpb" else " ↑")
+    scores = [r[metric] for r in rows if r["rank"]]
+    low, high = min(scores), max(scores)
+    top, step = 98, 32
+    height = top + step * len(rows) + 12
+    # Omit the viewBox so text stays legible when the image shrinks to phone width.
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="{height}" '
+           'font-family="system-ui, sans-serif" font-size="14" fill="#263441">',
+           f'<title>{title} · {len(scores)}</title>',
+           """<style>
+    text {font-variant-numeric:tabular-nums}
+    .score {transform:translateX(-204px)}
+    .delta {transform:translateX(-100px)}
+    .bar {x:214px; width:calc((100% - 530px) * var(--length))}
+    .reference {x:calc(214px + (100% - 530px) * var(--length))}
+    @media (max-width:665px) {
+      .wide {display:none}
+      .bar {x:44px; y:28px; height:3px; width:calc((100% - 62px) * var(--length))}
+      .score {transform:translateX(-112px)}
+      .delta {transform:translateX(-12px)}
+    }
+    @media (max-width:565px) {
+      .legend {transform:translate(var(--x),var(--y))}
+      .legend text {font-size:10px}
+    }
+    @media (max-width:455px) {
+      .delta {display:none}
+      .score {transform:translateX(-9px)}
+      .name {font-size:12px}
+      .value {font-size:13px}
+    }
+</style>""",
+           f'<rect width="100%" height="{height}" fill="white" rx="18"/>']
 
-    def text(x, y, value, color=ink, weight=500, align="end", size=19):
-        out.append(f'<text x="{x}" y="{y}" text-anchor="{align}" fill="{color}" font-weight="{weight}" '
-                   f'font-size="{size}">{html.escape(str(value))}</text>')
+    def text(x, y, value, color="#293748", weight=500, size=14, cls="", end=False):
+        anchor = "end" if end else "start"
+        out.append(f'<text x="{x}" y="{y}" class="{cls}" text-anchor="{anchor}" fill="{color}" '
+                   f'font-weight="{weight}" font-size="{size}">{html.escape(str(value))}</text>')
 
-    for x, value in [(37, "#"), (54, "方法" if zh else "Method"), (356, primary), (480, delta), (594, secondary)]:
-        text(x, 28, value, accent if x == 356 else "#53687d", 650, "start" if x == 54 else "end", 15)
-    for i, row in enumerate(shown):
-        y = 40 + 39 * i
-        bg = "#fbf2f3" if row["base"] else tint if not i else "#f7f9fc" if i % 2 == 0 else "#fff"
-        out.append(f'<rect x="10" y="{y}" width="592" height="38" rx="6" fill="{bg}"/>')
-        text(37, y+25, row["rank"] or "—", "#52677d", 550)
-        name = row["name"]
-        text(54, y+25, name, ink, 650 if i == 0 or row["base"] else 500, "start", min(19, 345 // len(name)))
-        text(356, y+25, fmt(row, metric), accent, 700)
-        diff = "—" if row["base"] or base[metric] is None else f"{row[metric]-base[metric]:+.{digits[metric]}f}"
-        text(480, y+25, diff.replace("-", "−"), "#53687d", 450, size=18)
-        text(594, y+25, fmt(row, other))
+    def fmt(row, key):
+        return "—" if row[key] is None else f"{row[key]:.{digits[key]}f}"
+
+    def length(value):
+        # Longer bars are better for both metrics. Leave the last ranked row a visible stub.
+        if high == low:
+            return 1
+        return .06 + .94 * ((high - value) if metric == "bpb" else (value - low)) / (high - low)
+
+    accent = "#255F99" if metric == "bpb" else "#694CA0"
+    muted = "#59697B"
+    text(12, 27, title, accent, 750, 18)
+    reference = ("基线 " if zh else "Base ") + fmt(base, metric)
+    text("98%", 26, reference, "#A45258", 650, 12, end=True)
+    x = 12
+    index = 0
+    for family in FAMILIES:
+        if not any(r["family"] == family for r in rows):
+            continue
+        name = FAMILY_ZH[family] if zh else TITLE[family]
+        small_x, small_y = 6 + 63 * (index % 4), 43 + 16 * (index // 4)
+        out.append(f'<g class="legend" transform="translate({x} 51)" style="--x:{small_x}px;--y:{small_y}px">'
+                   f'<circle cx="4" cy="0" r="4" fill="{COLOR[family]}"/>')
+        text(12, 4, name, muted, 550, 12)
+        out.append("</g>")
+        x += 54 if zh else 27 + 7 * len(name)
+        index += 1
+    text(12, 86, "#", muted, 650, 12)
+    text(44, 86, "方法" if zh else "Method", muted, 650, 12)
+    text("100%", 86, title, accent, 700, 12, "score", True)
+    text("100%", 86, "相对基线" if zh else "vs base", muted, 650, 12, "delta", True)
+    text("98%", 86, titles[other], muted, 650, 12, "wide", True)
+    for i, r in enumerate(rows):
+        color = COLOR[r["family"]]
+        bg = "#FBEEF0" if r["base"] else "#EFF5FC" if not i else "#F6F8FA" if i % 2 else "#FFFFFF"
+        out.append(f'<g transform="translate(0 {top + i * step})">'
+                   f'<rect width="100%" height="{step-1}" rx="6" fill="{bg}"/>'
+                   f'<circle cx="33" cy="16" r="4.5" fill="{color}"/>')
+        text(23, 21, r["rank"] or "–", muted, 600, 12, end=True)
+        flag = "‡" if r.get("core_only") else "†" if not r.get("complete", True) else ""
+        text(44, 21, r["name"] + flag, weight=700 if r["base"] or not i else 500, cls="name")
+        if r["rank"]:
+            out.append(f'<rect class="bar" style="--length:{length(r[metric]):.6f}" '
+                       f'y="10" height="12" rx="6" fill="{color}" opacity=".9"/>')
+        diff = None if r["base"] or r[metric] is None or base[metric] is None else r[metric] - base[metric]
+        delta = "—" if diff is None else f"{diff:+.{digits[metric]}f}".replace("-", "−")
+        better = diff is not None and (diff < 0 if metric == "bpb" else diff > 0)
+        text("100%", 21, fmt(r, metric), accent if r["rank"] else muted, 700, 14, "score value", True)
+        text("100%", 21, delta, "#2166A6" if better else muted, 550, 13, "delta", True)
+        text("98%", 21, fmt(r, other), muted, 500, 13, "wide", True)
+        out.append("</g>")
+    if base["rank"]:
+        out.append(f'<rect class="wide reference" style="--length:{length(base[metric]):.6f}" width="1" '
+                   f'y="{top-4}" height="{step*len(rows)+4}" fill="none" stroke="#C36970" stroke-dasharray="4 4"/>')
     return "\n".join(out + ["</svg>", ""])
 
 
@@ -275,18 +347,24 @@ def snapshot(rows, track, zh, images):
     for metric, title in [("bpb", "Final BPB ↓"), ("core", label + " ↑")]:
         ordered = ranked(rows, metric)
         path = ASSETS / f"results{suffix}{'-core' if metric == 'core' else ''}-{lang}.svg"
-        images[path] = preview(ordered, metric, label, zh)
+        images[path] = chart(ordered, metric, label, zh)
         eligible = [r for r in ordered if r["rank"]]
         length = f"{len(eligible)} 项上榜" if zh else f"{len(eligible)} ranked"
         link = url + "metric=" + metric
         alt = ", ".join(f"{r['name']} {r[metric]:.{6 if metric == 'bpb' else 3}f}" for r in eligible[:5])
+        # GitHub preserves the HTML height and gives Markdown tables overflow:auto.
+        height = 106 + 32 * min(7, max(3, len(rows) - 1))
         out.extend([f'<details name="nt-{name}"' + (' open' if metric == "bpb" else '') + '>',
                     f'<summary><b>{title}</b> · {length}</summary>', '',
-                    f'[![{title} · {alt}]({path.relative_to(ROOT)})]({link})', '', '</details>', ''])
-    links = [f"[Final BPB ↗]({url}metric=bpb)", f"[{label} ↗]({url}metric=core)"]
+                    f'<table height="{height}"><tr><td>',
+                    f'<a href="{html.escape(link)}"><img width="980" src="{path.relative_to(ROOT)}" '
+                    f'alt="{html.escape(title + " · " + alt)}"></a>',
+                    '</td></tr></table>', '', '</details>', ''])
     if not track:
-        links.append(f"[{'等权' if zh else 'Equal CORE'} ↗]({url}metric=equal)")
-    out.extend([("完整榜　" if zh else "All　") + " · ".join(links), "", "</details>"])
+        note = ("† 历史记录不完整　‡ 仅参与 CORE 排名　" if zh else
+                "† Partial record　‡ CORE rank only　")
+        out.extend([note + f"[{'等权 CORE' if zh else 'Equal-weight CORE'} ↗]({url}metric=equal)", ""])
+    out.append("</details>")
     return "\n".join(out)
 
 
@@ -362,7 +440,8 @@ def moe_finished(track_name):
         plugin_path = MOE / "methods" / key / "method.json"
         plugin = load(plugin_path) if plugin_path.is_file() else {}
         name = "MoE Baseline" if key == "baseline" else METHOD_LABELS.get(key, plugin.get("title", record["name"]))
-        rows.append(dict(method=key, name=name, bpb=bpb_val, core=100 * core_val, base=key == "baseline"))
+        family = plugin.get("family") if plugin.get("family") in COLOR else MOE_FAMILY.get(key, "others")
+        rows.append(dict(method=key, name=name, family=family, bpb=bpb_val, core=100 * core_val, base=key == "baseline"))
     return ranked(rows, "bpb")
 
 
@@ -378,15 +457,41 @@ def moe_leaderboard_tracks():
     return tracks
 
 
+def moe_snapshot(chinese):
+    out = ["| 240 TPP 榜单 | 更新步数 | 输入 tokens | 观测站入口 |" if chinese else
+           "| 240 TPP leaderboard | Updates | Input tokens | Observatory views |",
+           "|---|---:|---:|---|"]
+    atlas, results = ("模型配置", "曲线与评测") if chinese else ("Model atlas", "Curves and evaluations")
+    for t in moe_tracks():
+        if t["main"]:
+            name = t["name"]
+            out.append(f"| [d{t['width']}]({SITE}#leaderboard?track={name}) | {t['updates']:,} | "
+                       f"{t['tokens']/1e9:.2f}B | [{atlas}]({SITE}#atlas?track={name}) · [{results}]({SITE}#results?track={name}) |")
+    return "\n".join(out)
+
+
 def splice(text, block, start=START, end=END):
     before, rest = text.split(start, 1)
     return before + start + "\n" + block + "\n" + end + rest.split(end, 1)[1]
 
 
 def readme_sections(path, chinese, images):
+    arena_only = arena_only_methods()
+    cards = sorted((card for card in (load(p) for p in (ROOT / "results/methods").glob("*.json")) if card["id"] not in arena_only),
+                   key=lambda card: (card.get("order", 99), card["id"]))
+    table = ["| 模型族 | 模型 |" if chinese else "| Family | Models |", "|---|---|"]
+    for family in ("baseline", "residual", "looped", "sparse", "linear", "hybrid", "others"):
+        label = TITLE[family]
+        alt = FAMILY_ZH[family] if chinese else label
+        badge = f'<img src="https://img.shields.io/badge/{label}-{COLOR[family][1:]}?style=flat-square" alt="{alt}">'
+        names = [METHOD_LABELS.get(card["id"], card["name"]) + (r"\*" if card.get("status") == "pending" else "")
+                 for card in cards if card["family"] == family]
+        table.append(f"| {badge} | {' · '.join(names)} |")
     panels = [snapshot(leaderboard_rows(), None, chinese, images)]
     panels.extend(snapshot(rows, track, chinese, images) for track, rows in moe_leaderboard_tracks())
-    return splice(path.read_text(), "\n\n".join(panels))
+    text = splice(path.read_text(), "\n\n".join(panels))
+    text = splice(text, "\n".join(table), "<!-- generated:model-zoo -->", "<!-- /generated:model-zoo -->")
+    return splice(text, moe_snapshot(chinese), MOE_START, MOE_END)
 
 
 def chinese_leaderboard(table):

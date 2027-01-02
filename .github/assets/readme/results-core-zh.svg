@@ -1,45 +1,520 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 286" width="612" height="286" font-family="system-ui, sans-serif" font-size="17" fill="#213247">
-<title>CORE-22 ↑ · Loomformer 40.495, Clean-CLB S=4 38.668, Clean-CLB 38.203, Temporal-CLB 38.135, ButterflyRes 38.121</title>
-<rect x="1" y="1" width="610" height="284" rx="15" fill="#fff" stroke="#dbe3eb"/>
-<text x="37" y="28" text-anchor="end" fill="#53687d" font-weight="650" font-size="15">#</text>
-<text x="54" y="28" text-anchor="start" fill="#53687d" font-weight="650" font-size="15">方法</text>
-<text x="356" y="28" text-anchor="end" fill="#6a4895" font-weight="650" font-size="15">CORE-22 ↑</text>
-<text x="480" y="28" text-anchor="end" fill="#53687d" font-weight="650" font-size="15">相对基线</text>
-<text x="594" y="28" text-anchor="end" fill="#53687d" font-weight="650" font-size="15">Final BPB</text>
-<rect x="10" y="40" width="592" height="38" rx="6" fill="#f4f0fb"/>
-<text x="37" y="65" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">1</text>
-<text x="54" y="65" text-anchor="start" fill="#213247" font-weight="650" font-size="19">Loomformer</text>
-<text x="356" y="65" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">40.495</text>
-<text x="480" y="65" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+5.280</text>
-<text x="594" y="65" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.649912</text>
-<rect x="10" y="79" width="592" height="38" rx="6" fill="#fff"/>
-<text x="37" y="104" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">2</text>
-<text x="54" y="104" text-anchor="start" fill="#213247" font-weight="500" font-size="19">Clean-CLB S=4</text>
-<text x="356" y="104" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">38.668</text>
-<text x="480" y="104" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+3.452</text>
-<text x="594" y="104" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.653832</text>
-<rect x="10" y="118" width="592" height="38" rx="6" fill="#f7f9fc"/>
-<text x="37" y="143" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">3</text>
-<text x="54" y="143" text-anchor="start" fill="#213247" font-weight="500" font-size="19">Clean-CLB</text>
-<text x="356" y="143" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">38.203</text>
-<text x="480" y="143" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+2.988</text>
-<text x="594" y="143" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.652031</text>
-<rect x="10" y="157" width="592" height="38" rx="6" fill="#fff"/>
-<text x="37" y="182" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">4</text>
-<text x="54" y="182" text-anchor="start" fill="#213247" font-weight="500" font-size="19">Temporal-CLB</text>
-<text x="356" y="182" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">38.135</text>
-<text x="480" y="182" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+2.920</text>
-<text x="594" y="182" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.650941</text>
-<rect x="10" y="196" width="592" height="38" rx="6" fill="#f7f9fc"/>
-<text x="37" y="221" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">5</text>
-<text x="54" y="221" text-anchor="start" fill="#213247" font-weight="500" font-size="19">ButterflyRes</text>
-<text x="356" y="221" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">38.121</text>
-<text x="480" y="221" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">+2.905</text>
-<text x="594" y="221" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.652595</text>
-<rect x="10" y="235" width="592" height="38" rx="6" fill="#fbf2f3"/>
-<text x="37" y="260" text-anchor="end" fill="#52677d" font-weight="550" font-size="19">22</text>
-<text x="54" y="260" text-anchor="start" fill="#213247" font-weight="650" font-size="19">Dense Baseline</text>
-<text x="356" y="260" text-anchor="end" fill="#6a4895" font-weight="700" font-size="19">35.215</text>
-<text x="480" y="260" text-anchor="end" fill="#53687d" font-weight="450" font-size="18">—</text>
-<text x="594" y="260" text-anchor="end" fill="#213247" font-weight="500" font-size="19">0.664460</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="1966" font-family="system-ui, sans-serif" font-size="14" fill="#263441">
+<title>CORE-22 ↑ · 58</title>
+<style>
+    text {font-variant-numeric:tabular-nums}
+    .score {transform:translateX(-204px)}
+    .delta {transform:translateX(-100px)}
+    .bar {x:214px; width:calc((100% - 530px) * var(--length))}
+    .reference {x:calc(214px + (100% - 530px) * var(--length))}
+    @media (max-width:665px) {
+      .wide {display:none}
+      .bar {x:44px; y:28px; height:3px; width:calc((100% - 62px) * var(--length))}
+      .score {transform:translateX(-112px)}
+      .delta {transform:translateX(-12px)}
+    }
+    @media (max-width:565px) {
+      .legend {transform:translate(var(--x),var(--y))}
+      .legend text {font-size:10px}
+    }
+    @media (max-width:455px) {
+      .delta {display:none}
+      .score {transform:translateX(-9px)}
+      .name {font-size:12px}
+      .value {font-size:13px}
+    }
+</style>
+<rect width="100%" height="1966" fill="white" rx="18"/>
+<text x="12" y="27" class="" text-anchor="start" fill="#694CA0" font-weight="750" font-size="18">CORE-22 ↑</text>
+<text x="98%" y="26" class="" text-anchor="end" fill="#A45258" font-weight="650" font-size="12">基线 35.215</text>
+<g class="legend" transform="translate(12 51)" style="--x:6px;--y:43px"><circle cx="4" cy="0" r="4" fill="#7A8288"/>
+<text x="12" y="4" class="" text-anchor="start" fill="#59697B" font-weight="550" font-size="12">基线</text>
+</g>
+<g class="legend" transform="translate(66 51)" style="--x:69px;--y:43px"><circle cx="4" cy="0" r="4" fill="#8B5CF6"/>
+<text x="12" y="4" class="" text-anchor="start" fill="#59697B" font-weight="550" font-size="12">循环</text>
+</g>
+<g class="legend" transform="translate(120 51)" style="--x:132px;--y:43px"><circle cx="4" cy="0" r="4" fill="#E5607E"/>
+<text x="12" y="4" class="" text-anchor="start" fill="#59697B" font-weight="550" font-size="12">稀疏</text>
+</g>
+<g class="legend" transform="translate(174 51)" style="--x:195px;--y:43px"><circle cx="4" cy="0" r="4" fill="#3F7FD9"/>
+<text x="12" y="4" class="" text-anchor="start" fill="#59697B" font-weight="550" font-size="12">线性</text>
+</g>
+<g class="legend" transform="translate(228 51)" style="--x:6px;--y:59px"><circle cx="4" cy="0" r="4" fill="#33456E"/>
+<text x="12" y="4" class="" text-anchor="start" fill="#59697B" font-weight="550" font-size="12">残差</text>
+</g>
+<g class="legend" transform="translate(282 51)" style="--x:69px;--y:59px"><circle cx="4" cy="0" r="4" fill="#F07856"/>
+<text x="12" y="4" class="" text-anchor="start" fill="#59697B" font-weight="550" font-size="12">混合</text>
+</g>
+<g class="legend" transform="translate(336 51)" style="--x:132px;--y:59px"><circle cx="4" cy="0" r="4" fill="#D99A2B"/>
+<text x="12" y="4" class="" text-anchor="start" fill="#59697B" font-weight="550" font-size="12">其他</text>
+</g>
+<text x="12" y="86" class="" text-anchor="start" fill="#59697B" font-weight="650" font-size="12">#</text>
+<text x="44" y="86" class="" text-anchor="start" fill="#59697B" font-weight="650" font-size="12">方法</text>
+<text x="100%" y="86" class="score" text-anchor="end" fill="#694CA0" font-weight="700" font-size="12">CORE-22 ↑</text>
+<text x="100%" y="86" class="delta" text-anchor="end" fill="#59697B" font-weight="650" font-size="12">相对基线</text>
+<text x="98%" y="86" class="wide" text-anchor="end" fill="#59697B" font-weight="650" font-size="12">Final BPB</text>
+<g transform="translate(0 98)"><rect width="100%" height="31" rx="6" fill="#EFF5FC"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">1</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="700" font-size="14">Loomformer</text>
+<rect class="bar" style="--length:1.000000" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">40.495</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+5.280</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.649912</text>
+</g>
+<g transform="translate(0 130)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">2</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Clean-CLB S=4</text>
+<rect class="bar" style="--length:0.881220" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">38.668</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+3.452</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.653832</text>
+</g>
+<g transform="translate(0 162)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">3</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Clean-CLB</text>
+<rect class="bar" style="--length:0.851048" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">38.203</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+2.988</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.652031</text>
+</g>
+<g transform="translate(0 194)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">4</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Temporal-CLB</text>
+<rect class="bar" style="--length:0.846640" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">38.135</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+2.920</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.650941</text>
+</g>
+<g transform="translate(0 226)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">5</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">ButterflyRes</text>
+<rect class="bar" style="--length:0.845689" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">38.121</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+2.905</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.652595</text>
+</g>
+<g transform="translate(0 258)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">6</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">MSAR</text>
+<rect class="bar" style="--length:0.820020" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">37.726</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+2.511</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.658278</text>
+</g>
+<g transform="translate(0 290)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">7</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">AttnRes-Canon‡</text>
+<rect class="bar" style="--length:0.791583" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">37.288</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+2.073</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.657754</text>
+</g>
+<g transform="translate(0 322)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#F07856"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">8</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GDN-CLB</text>
+<rect class="bar" style="--length:0.781106" y="10" height="12" rx="6" fill="#F07856" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">37.127</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+1.912</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.654304</text>
+</g>
+<g transform="translate(0 354)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">9</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">mHC</text>
+<rect class="bar" style="--length:0.762951" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">36.848</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+1.632</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.658908</text>
+</g>
+<g transform="translate(0 386)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">10</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Hyperloop-CLB</text>
+<rect class="bar" style="--length:0.754427" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">36.717</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+1.501</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.662718</text>
+</g>
+<g transform="translate(0 418)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">11</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">HC</text>
+<rect class="bar" style="--length:0.754034" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">36.710</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+1.495</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.661683</text>
+</g>
+<g transform="translate(0 450)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">12</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">SimpleHC</text>
+<rect class="bar" style="--length:0.752037" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">36.680</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+1.464</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.660070</text>
+</g>
+<g transform="translate(0 482)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">13</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Static SConv</text>
+<rect class="bar" style="--length:0.728020" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">36.310</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+1.095</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.662302</text>
+</g>
+<g transform="translate(0 514)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">14</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Canon A–D</text>
+<rect class="bar" style="--length:0.727469" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">36.302</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+1.086</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.661404</text>
+</g>
+<g transform="translate(0 546)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">15</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Gated Attn (head)</text>
+<rect class="bar" style="--length:0.702270" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.914</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+0.699</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.664678</text>
+</g>
+<g transform="translate(0 578)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">16</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">AttnRes</text>
+<rect class="bar" style="--length:0.686431" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.670</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+0.455</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.660217</text>
+</g>
+<g transform="translate(0 610)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#E5607E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">17</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">NSA†</text>
+<rect class="bar" style="--length:0.683149" y="10" height="12" rx="6" fill="#E5607E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.620</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+0.404</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.665103</text>
+</g>
+<g transform="translate(0 642)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">18</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">SSSL</text>
+<rect class="bar" style="--length:0.681941" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.601</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+0.386</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">—</text>
+</g>
+<g transform="translate(0 674)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#F07856"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">19</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GDN–MHA 1:1</text>
+<rect class="bar" style="--length:0.677449" y="10" height="12" rx="6" fill="#F07856" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.532</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+0.317</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.662907</text>
+</g>
+<g transform="translate(0 706)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">20</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Dynamic-KV SConv</text>
+<rect class="bar" style="--length:0.675476" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.502</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+0.286</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.664908</text>
+</g>
+<g transform="translate(0 738)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#F07856"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">21</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GDN–MHA 3:1</text>
+<rect class="bar" style="--length:0.668963" y="10" height="12" rx="6" fill="#F07856" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.401</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#2166A6" font-weight="550" font-size="13">+0.186</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.661963</text>
+</g>
+<g transform="translate(0 770)"><rect width="100%" height="31" rx="6" fill="#FBEEF0"/><circle cx="33" cy="16" r="4.5" fill="#7A8288"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">22</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="700" font-size="14">Dense Baseline</text>
+<rect class="bar" style="--length:0.656870" y="10" height="12" rx="6" fill="#7A8288" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.215</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">—</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.664460</text>
+</g>
+<g transform="translate(0 802)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">23</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Gated Attn (elem)</text>
+<rect class="bar" style="--length:0.656094" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.203</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.012</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.666731</text>
+</g>
+<g transform="translate(0 834)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#F07856"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">24</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GDN–QSA</text>
+<rect class="bar" style="--length:0.652844" y="10" height="12" rx="6" fill="#F07856" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.153</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.062</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.663760</text>
+</g>
+<g transform="translate(0 866)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">25</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Inkling REL</text>
+<rect class="bar" style="--length:0.650110" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.111</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.104</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.665655</text>
+</g>
+<g transform="translate(0 898)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#F07856"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">26</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GDN–SWA</text>
+<rect class="bar" style="--length:0.643297" y="10" height="12" rx="6" fill="#F07856" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">35.007</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.209</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.663800</text>
+</g>
+<g transform="translate(0 930)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#F07856"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">27</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">MoBA–MHA</text>
+<rect class="bar" style="--length:0.623703" y="10" height="12" rx="6" fill="#F07856" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.705</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.510</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.667620</text>
+</g>
+<g transform="translate(0 962)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">28</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">RWKV-7</text>
+<rect class="bar" style="--length:0.611942" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.524</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.691</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.668420</text>
+</g>
+<g transform="translate(0 994)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">29</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">MLA-QK</text>
+<rect class="bar" style="--length:0.609069" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.480</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.736</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.673241</text>
+</g>
+<g transform="translate(0 1026)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">30</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GQA</text>
+<rect class="bar" style="--length:0.607921" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.462</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.753</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.671447</text>
+</g>
+<g transform="translate(0 1058)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">31</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Fixed Recursive†</text>
+<rect class="bar" style="--length:0.593223" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.236</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−0.979</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.675701</text>
+</g>
+<g transform="translate(0 1090)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">32</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">XSA</text>
+<rect class="bar" style="--length:0.589626" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.181</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.035</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.664079</text>
+</g>
+<g transform="translate(0 1122)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">33</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">LoopFormer</text>
+<rect class="bar" style="--length:0.584186" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.097</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.118</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">—</text>
+</g>
+<g transform="translate(0 1154)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">34</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Hyperloop</text>
+<rect class="bar" style="--length:0.584142" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.096</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.119</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.673829</text>
+</g>
+<g transform="translate(0 1186)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#E5607E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">35</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">DSA†</text>
+<rect class="bar" style="--length:0.581265" y="10" height="12" rx="6" fill="#E5607E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.052</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.163</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.665161</text>
+</g>
+<g transform="translate(0 1218)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#33456E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">36</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Standard Residual</text>
+<rect class="bar" style="--length:0.580045" y="10" height="12" rx="6" fill="#33456E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">34.033</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.182</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.671214</text>
+</g>
+<g transform="translate(0 1250)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">37</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">MQA</text>
+<rect class="bar" style="--length:0.575693" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">33.966</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.249</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.674317</text>
+</g>
+<g transform="translate(0 1282)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#E5607E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">38</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">MoBA†</text>
+<rect class="bar" style="--length:0.547772" y="10" height="12" rx="6" fill="#E5607E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">33.537</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.679</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.671396</text>
+</g>
+<g transform="translate(0 1314)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#F07856"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">39</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">KDA–MLA-NoPE</text>
+<rect class="bar" style="--length:0.535442" y="10" height="12" rx="6" fill="#F07856" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">33.347</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.868</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.671160</text>
+</g>
+<g transform="translate(0 1346)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#E5607E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">40</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">SeerAttn-style†</text>
+<rect class="bar" style="--length:0.533729" y="10" height="12" rx="6" fill="#E5607E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">33.321</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.895</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.665913</text>
+</g>
+<g transform="translate(0 1378)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">41</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">KDA</text>
+<rect class="bar" style="--length:0.528987" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">33.248</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.968</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.664387</text>
+</g>
+<g transform="translate(0 1410)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">42</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Parcae</text>
+<rect class="bar" style="--length:0.528627" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">33.242</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.973</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.679147</text>
+</g>
+<g transform="translate(0 1442)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">43</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GLA</text>
+<rect class="bar" style="--length:0.527317" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">33.222</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−1.994</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.666320</text>
+</g>
+<g transform="translate(0 1474)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">44</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GDN</text>
+<rect class="bar" style="--length:0.498440" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">32.778</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−2.438</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.667272</text>
+</g>
+<g transform="translate(0 1506)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">45</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">MoR</text>
+<rect class="bar" style="--length:0.478973" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">32.478</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−2.737</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">—</text>
+</g>
+<g transform="translate(0 1538)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#E5607E"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">46</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">QSA†</text>
+<rect class="bar" style="--length:0.474687" y="10" height="12" rx="6" fill="#E5607E" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">32.412</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−2.803</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.668083</text>
+</g>
+<g transform="translate(0 1570)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">47</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">UT-ACT†</text>
+<rect class="bar" style="--length:0.467094" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">32.295</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−2.920</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.686641</text>
+</g>
+<g transform="translate(0 1602)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">48</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Lightning</text>
+<rect class="bar" style="--length:0.451057" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">32.048</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−3.167</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.672178</text>
+</g>
+<g transform="translate(0 1634)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#F07856"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">49</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">DeltaNet–MHA</text>
+<rect class="bar" style="--length:0.441241" y="10" height="12" rx="6" fill="#F07856" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">31.897</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−3.318</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.670325</text>
+</g>
+<g transform="translate(0 1666)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">50</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">RetNet</text>
+<rect class="bar" style="--length:0.419157" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">31.558</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−3.658</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.679692</text>
+</g>
+<g transform="translate(0 1698)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">51</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Circle Loop</text>
+<rect class="bar" style="--length:0.396058" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">31.202</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−4.013</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">—</text>
+</g>
+<g transform="translate(0 1730)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">52</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">DeltaNet</text>
+<rect class="bar" style="--length:0.359361" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">30.637</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−4.578</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.675966</text>
+</g>
+<g transform="translate(0 1762)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">53</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">GSA + QK-norm</text>
+<rect class="bar" style="--length:0.341951" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">30.370</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−4.846</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.682638</text>
+</g>
+<g transform="translate(0 1794)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#D99A2B"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">54</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">MLA-NoPE-QK</text>
+<rect class="bar" style="--length:0.336276" y="10" height="12" rx="6" fill="#D99A2B" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">30.282</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−4.933</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.682963</text>
+</g>
+<g transform="translate(0 1826)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">55</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Ouro†</text>
+<rect class="bar" style="--length:0.310014" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">29.878</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−5.337</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.704742</text>
+</g>
+<g transform="translate(0 1858)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">56</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">Huginn†</text>
+<rect class="bar" style="--length:0.275390" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">29.345</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−5.870</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.700871</text>
+</g>
+<g transform="translate(0 1890)"><rect width="100%" height="31" rx="6" fill="#FFFFFF"/><circle cx="33" cy="16" r="4.5" fill="#8B5CF6"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">57</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">DeepLoop†</text>
+<rect class="bar" style="--length:0.182048" y="10" height="12" rx="6" fill="#8B5CF6" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">27.909</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−7.306</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.714455</text>
+</g>
+<g transform="translate(0 1922)"><rect width="100%" height="31" rx="6" fill="#F6F8FA"/><circle cx="33" cy="16" r="4.5" fill="#3F7FD9"/>
+<text x="23" y="21" class="" text-anchor="end" fill="#59697B" font-weight="600" font-size="12">58</text>
+<text x="44" y="21" class="name" text-anchor="start" fill="#293748" font-weight="500" font-size="14">ELU-Norm</text>
+<rect class="bar" style="--length:0.060000" y="10" height="12" rx="6" fill="#3F7FD9" opacity=".9"/>
+<text x="100%" y="21" class="score value" text-anchor="end" fill="#694CA0" font-weight="700" font-size="14">26.031</text>
+<text x="100%" y="21" class="delta" text-anchor="end" fill="#59697B" font-weight="550" font-size="13">−9.184</text>
+<text x="98%" y="21" class="wide" text-anchor="end" fill="#59697B" font-weight="500" font-size="13">0.697047</text>
+</g>
+<rect class="wide reference" style="--length:0.656870" width="1" y="94" height="1860" fill="none" stroke="#C36970" stroke-dasharray="4 4"/>
 </svg>

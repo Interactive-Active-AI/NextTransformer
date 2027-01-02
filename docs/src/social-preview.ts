@@ -13,8 +13,8 @@ export const onRequest = defineRouteMiddleware(({ locals, site }) => {
     const scoring = id.endsWith('/runs') ? '../scoring/' : '../../scoring/';
     entry.data.banner = {
       content: chinese
-        ? `运行记录保留等权 CORE。<a href="${scoring}">查看主榜 Final BPB 与加权 CORE-22 的计分方式</a>`
-        : `Run records retain equal-weight CORE. <a href="${scoring}">How the board uses Final BPB and weighted CORE-22</a>`,
+        ? `历史记录中的名次与计分规则以当时为准，CORE 为等权分数。<a href="${scoring}">查看主榜 Final BPB 与加权 CORE-22 的计分方式</a>`
+        : `These historical notes use the rankings at publication and equal-weight CORE. <a href="${scoring}">How the board uses Final BPB and weighted CORE-22</a>`,
     };
   }
   const docsTitle = chinese ? `${siteTitle} 文档` : `${siteTitle} Docs`;

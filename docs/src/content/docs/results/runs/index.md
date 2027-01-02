@@ -21,7 +21,7 @@ leaderboard is measured against it.
 
 Both share the Dense shell and were trained as independent single-segment runs: cumulative compute **+0.041%**
 (Standard Residual) and **+0.160%** (Block AttnRes). Read-only audits of both run directories found no problems. Read
-AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed in four segments and reached 35.3278 CORE ×100. Its run notes include the registered switch to log-space Sinkhorn and the paired comparison. [HC](./hc/) completed in four segments with unchanged source and reached 35.0943 CORE ×100. Its run notes compare the whole Residual family.
+AttnRes as a paired difference from Standard Residual. [mHC](./mhc/) completed in four segments and reached 35.3278 CORE ×100. Its run notes include the registered switch to log-space Sinkhorn and the paired comparison. [HC](./hc/) completed in four segments with unchanged source and reached 35.0943 CORE ×100, second on CORE; its run notes compare the whole Residual family.
 
 - [Clean-CLB](./clean_clb/) (`clean_clb`) completed one uninterrupted segment with a clean read-only audit: periodic validation BPB **0.654836** (**0.652031** independent final), CORE ×100 **36.6814**, cumulative compute **+0.8355%** versus the SSSL anchor.
 - [Clean-CLB S=4](./clean_clb_s4/) uses four Clean-CLB streams. Final CORE ×100 was **37.4881** and independent final BPB was **0.653832**.

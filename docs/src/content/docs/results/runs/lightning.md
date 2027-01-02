@@ -42,5 +42,5 @@ CORE ×100 progressed 19.11 → 20.65 → 22.83 → 25.19 → 29.00 → 29.81 at
 40,000 / 46,875. The result sits in the normal linear-family range but below the strongest linear entries (KDA
 31.06, GLA 31.11, GDN 30.55 CORE ×100); DeltaNet at 28.34 is below it. It is a single-seed 2K-context result and
 does not establish statistical superiority. CORE used full prompts with no truncation (`coreContext.truncation:
-none`, longest evaluated input 5,835 tokens). The main leaderboard ranks independent Final BPB
-over 20,971,520 validation tokens.
+none`, longest evaluated input 5,835 tokens). The main leaderboard ranks the final periodic validation BPB; the
+independently sampled final BPB uses 20,971,520 tokens per split and remains a separate field.

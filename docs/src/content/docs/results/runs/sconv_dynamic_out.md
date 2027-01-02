@@ -15,7 +15,7 @@ At complete checkpoint 12,400, the user requested changing rolling checkpoint ca
 
 ## Results and evaluation context
 
-At update 46,875, periodic validation BPB is **0.667611**, independent final validation BPB is **0.664908**, and CORE ×100 is **33.3858**. The leaderboard uses independent Final BPB. This is one run at seed 42.
+At update 46,875, periodic validation BPB is **0.667611**, independent final validation BPB is **0.664908**, and CORE ×100 is **33.3858**. The leaderboard uses periodic validation BPB. This is one run at seed 42.
 
 Training context was 2,048 tokens. All six full CORE-22 events used **left truncation at 2,048 tokens**, verified in the frozen evaluator and declared through the current exporter's `legacy_core_2048` option. These are the original scores, not the newer full-prompt policy.
 

@@ -9,8 +9,6 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 
 缺少独立终评时，BPB 留空，不用定期验证值补位。† 表示历史记录的 `complete=false`，‡ 表示按竞技场规则只参加 CORE 排名。用 `python -m nexttransformer.export_run --summary` 复现下表，或加 `--metric core`、`--metric equal` 切换排序。
 
-<div class="nt-ranking" role="region" tabindex="0" aria-label="Dense 排行榜">
-
 <!-- generated:leaderboard -->
 | 排名 | 模型 | 模型族 | Final BPB ↓ | Δ BPB | CORE-22 ↑ | Δ CORE | 等权 ↑ | GFLOPs/token |
 |---:|---|---|---:|---:|---:|---:|---:|---:|
@@ -73,8 +71,6 @@ description: 同一参考协议下完成的正式训练，以及各方法与 Den
 | — | [LoopFormer](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/loopformer.json) | 循环 | — | — | 34.097 | -1.118 | 32.034 | 4.776¹ |
 | — | [MoR](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mor.json) | 循环 | — | — | 32.478 | -2.737 | 30.368 | 4.958¹ |
 <!-- /generated:leaderboard -->
-
-</div>
 
 所有运行均为单种子，所用机器和 rank 数可能不同。排名展示观测结果，不代表差异具有统计显著性。算力仅在相同标记下可直接比较：
 

@@ -7,7 +7,6 @@ import './flash-residuals.css';
 
 const library = REPO_FILE + 'flash_residuals/';
 const guide = docs('guides/flash-residuals/');
-const submissions = docs('guides/flash-residuals-submissions/');
 const example = comparisons('sm80').find(row => row.name === 'mHC')!;
 
 function Film() {
@@ -249,13 +248,9 @@ function Integration() {
       <h2 id="fr-use">Try it in your model</h2>
       <p>The standalone package works without NextTransformer. Run a PyTorch reference on CPU or GPU, then check the fused implementation on supported CUDA inputs. Compare outputs and gradients before timing a full step.</p>
       <p>NextTransformer keeps speedups off by default. Its Dense and MoE trainers use <code>--speedups</code> to select implementations. Formal runs allow only supported exact options. Fast modes are for research and can change numerical results.</p>
-      <a href={guide}>Training modes and commands <ArrowUpRight size={15}/></a>
-      <div className="fr-submission">
-        <h3>Submit an operator</h3>
-        <p>Start with a PyTorch reference and tests for outputs and gradients. For a fused path, document supported inputs and pair each timing with its reference. A library contribution needs no full model training run.</p>
-        <a href={submissions}>Submission guide <ArrowUpRight size={15}/></a>
-        <a href={library + 'CONTRIBUTING.md#4-open-the-pull-request'}>PR checklist <ArrowUpRight size={15}/></a>
-      </div>
+      <a href={guide}>Training modes and commands <ArrowUpRight size={15}/></a>{' · '}
+      <a href={docs('guides/flash-residuals-submissions/')}>Submit an operator</a>{' · '}
+      <a href={library + 'CONTRIBUTING.md#4-open-the-pull-request'}>PR checklist</a>
     </div>
     <div className="fr-example">
       <b>One call for a residual update and RMSNorm</b>
@@ -283,7 +278,6 @@ export default function FlashResiduals() {
           <a href={guide}><BookOpen size={17}/> <span className="fr-long">Get started</span><span className="fr-short">Docs</span></a>
           <a href={FLASH_POST_URL}><span className="fr-long">Read the article</span><span className="fr-short">Article</span> <ArrowUpRight size={15}/></a>
           <a href={library + 'README.md'}>Source <ArrowUpRight size={15}/></a>
-          <a href={submissions}><span className="fr-long">Submit an operator</span><span className="fr-short">Submit</span> <ArrowUpRight size={15}/></a>
         </div>
       </div>
       <Film/>

@@ -17,7 +17,7 @@ at seed 42. The model has 23 layers, hidden width 1,536, FFN width 6,272, and 79
 
 Validation BPB lands near the published Dense baseline (`dense_full`: 0.667172 periodic validation BPB,
 0.664460 independent final BPB, 33.0952 CORE ×100): +0.0038 on periodic validation BPB. CORE stays below
-the baseline (−0.33 ×100) but above every looped method published at the time. The best were Fixed Recursive
+the baseline (−0.33 ×100) but above every published looped method — the best are Fixed Recursive
 (32.4469 ×100) and LoopFormer-Fixed2 (32.0341 ×100) — including [Hyperloop](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/hyperloop.json) (32.1385 ×100). Against an earlier default-Muon formal attempt (excluded from the leaderboard due to recipe-mismatch instability;
 0.816696 periodic validation BPB, 13.6613 CORE ×100), the official-style auxiliary recipe recovers 19.10 CORE ×100 and
 0.1457 validation BPB. All comparisons are single-seed observations, not statistical results.

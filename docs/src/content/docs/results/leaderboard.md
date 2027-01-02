@@ -9,8 +9,6 @@ description: Finished formal runs under the reference protocol, compared with th
 
 Missing Final BPB stays blank even when periodic validation is available. † marks a historical record with `complete=false`. ‡ marks an Arena entry eligible for CORE ranks only. Reproduce this table with `python -m nexttransformer.export_run --summary` or add `--metric core` or `--metric equal` to change the order.
 
-<div class="nt-ranking" role="region" tabindex="0" aria-label="Dense leaderboard">
-
 <!-- generated:leaderboard -->
 | Rank | Model | Family | Final BPB ↓ | Δ BPB | CORE-22 ↑ | Δ CORE | Equal ↑ | GFLOPs/token |
 |---:|---|---|---:|---:|---:|---:|---:|---:|
@@ -73,8 +71,6 @@ Missing Final BPB stays blank even when periodic validation is available. † ma
 | — | [LoopFormer](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/loopformer.json) | looped | — | — | 34.097 | -1.118 | 32.034 | 4.776¹ |
 | — | [MoR](https://github.com/Interactive-Active-AI/NextTransformer/blob/main/results/runs/mor.json) | looped | — | — | 32.478 | -2.737 | 30.368 | 4.958¹ |
 <!-- /generated:leaderboard -->
-
-</div>
 
 All runs are single-seed and were trained on different machines and rank counts; orderings are observations, not
 statistical results. Unmarked compute comes from the operator-level ledger. ¹ The historical matrix-FLOPs estimate of the

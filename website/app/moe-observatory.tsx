@@ -71,7 +71,7 @@ function ModelCard({model, onClose, onExplore}:{model:MoeModel;onClose:()=>void;
         <div><dt>Calibrated FLOPs / token</dt><dd>{number(model.cost.flops_per_token)}</dd></div>
         {Object.entries(shape.options).map(([key,value])=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{value}</dd></div>)}
       </dl>
-      {f && <p><strong>{score(f.moe_core)}</strong> MoE-CORE · <strong>{f.val_macro_bpb.toFixed(6)}</strong> final val BPB</p>}
+      {f && <p><strong>{score(f.moe_core)}</strong> MoE-CORE · <strong>{f.val_macro_bpb.toFixed(4)}</strong> final val BPB</p>}
       <Sources model={model}/>
       {f && <button className="secondary" onClick={onExplore}>Explore results <ArrowRight size={15}/></button>}
     </div>
@@ -94,7 +94,7 @@ function Models({models,open}:{models:MoeModel[]; open:(model:MoeModel)=>void}) 
 
 type Navigate = (view:string, model?:string)=>void;
 function Results({track,focus,navigate,open}:{track:MoeTrack;focus:MoeModel;navigate:Navigate;open:(m:MoeModel)=>void}) {
-  const [metric,setMetric]=useState<'core'|'val'>('val');
+  const [metric,setMetric]=useState<'core'|'val'>('core');
   const final=focus.record!.final;
   const pair=track.baseline.run && focus!==track.baseline ? [track.baseline,focus] : [focus];
   const options=track.models.filter(m=>m.run);
@@ -104,15 +104,15 @@ function Results({track,focus,navigate,open}:{track:MoeTrack;focus:MoeModel;navi
       <label className="moe-picker">Model <select value={focus.key} onChange={e=>navigate('overview',e.target.value)}>
         {options.map(m=><option value={m.key} key={m.id}>{m.name}</option>)}</select></label></div>
     <div className="moe-summary">
-      <div><small>Final BPB ↓</small><strong>{final.val_macro_bpb.toFixed(6)}</strong></div>
       <div><small>Final MoE-CORE ↑</small><strong>{score(final.moe_core)}</strong></div>
+      <div><small>Final val BPB ↓</small><strong>{final.val_macro_bpb.toFixed(4)}</strong></div>
       <div><small>STEM / Know / Gen / Long · ×100</small><b>{score(final.clusters.stem)} / {score(final.clusters.knowledge)} / {score(final.clusters.general)} / {score(final.clusters.long)}</b></div>
       <button className="secondary" onClick={()=>open(focus)}>Model card <ArrowUpRight size={15}/></button>
     </div>
     <div className="chart-card moe-chart">
       <div className="leaderboard-metric" role="group" aria-label="MoE chart metric">
-        <button aria-pressed={metric==='val'} onClick={()=>setMetric('val')}>Validation BPB ↓</button>
-        <button aria-pressed={metric==='core'} onClick={()=>setMetric('core')}>MoE-CORE ↑</button></div>
+        <button aria-pressed={metric==='core'} onClick={()=>setMetric('core')}>MoE-CORE ↑</button>
+        <button aria-pressed={metric==='val'} onClick={()=>setMetric('val')}>Validation BPB ↓</button></div>
       <div className="plot-key">{pair.map(m=><span key={m.id}><i style={{background:seriesColor(m.id,track.models)}}/>{m.name}</span>)}
         <small>{metric==='core'?'Scheduled MoE-CORE ×100':'Sampled validation · bits / byte'}</small></div>
       <Chart runs={pair.map(m=>m.run!)} methods={track.models} metric={metric} max={track.updates} cursor={track.updates}
