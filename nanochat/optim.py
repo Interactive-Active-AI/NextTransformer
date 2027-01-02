@@ -12,6 +12,7 @@ Further contributions from @karpathy and @chrisjmccormick.
 import torch
 import torch.distributed as dist
 from torch import Tensor
+from nanochat import ascend
 from nanochat.common import COMPUTE_DTYPE
 
 # -----------------------------------------------------------------------------
@@ -136,12 +137,19 @@ def muon_step_fused(
     X = g.bfloat16() if COMPUTE_DTYPE == torch.bfloat16 else g
 
     # MuonEq row equilibration: rescale each row to the mean row norm so the spectrum entering orthogonalization is better conditioned
-    target = X.float().norm(dim=(-2, -1), keepdim=True) / (X.size(-2) ** 0.5)
-    row_norm = X.float().norm(dim=-1, keepdim=True).clamp_min(1e-6)
+    use_fallback = ascend.ENABLED and X.device.type == "npu"
+    if use_fallback:
+        target, row_norm = ascend.row_norms(X)
+    else:
+        target = X.float().norm(dim=(-2, -1), keepdim=True) / (X.size(-2) ** 0.5)
+        row_norm = X.float().norm(dim=-1, keepdim=True).clamp_min(1e-6)
     X = X * (target / row_norm).to(X.dtype)
 
     # Polar Express orthogonalization: replace each update with the nearest orthogonal matrix
-    X = X / (X.norm(dim=(-2, -1), keepdim=True) * 1.01 + 1e-6)
+    if use_fallback:
+        X = X / (ascend.l2_norm(X, (-2, -1)) * 1.01 + 1e-6).to(X.dtype)
+    else:
+        X = X / (X.norm(dim=(-2, -1), keepdim=True) * 1.01 + 1e-6)
     if g.size(-2) > g.size(-1): # Tall matrix
         for a, b, c in polar_express_coeffs[:ns_steps]:
             A = X.mT @ X
@@ -157,7 +165,10 @@ def muon_step_fused(
 
     # Muon+ renormalization: snap Frobenius norm to sqrt(min(m, n))
     target_norm = min(g.size(-2), g.size(-1)) ** 0.5
-    current_norm = g.float().norm(dim=(-2, -1), keepdim=True).clamp_min(1e-6)
+    if use_fallback:
+        current_norm = ascend.l2_norm(g, (-2, -1)).clamp_min(1e-6)
+    else:
+        current_norm = g.float().norm(dim=(-2, -1), keepdim=True).clamp_min(1e-6)
     g = g * (target_norm / current_norm).to(g.dtype)
 
     # Variance reduction
