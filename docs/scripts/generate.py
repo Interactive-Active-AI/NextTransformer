@@ -5,7 +5,7 @@
 
 Writes the bilingual method catalog, results pages and scrollable README charts.
 """
-import argparse, html, json, math, sys
+import argparse, html, json, math, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -333,54 +333,139 @@ def chart(rows, metric, label, zh):
     return "\n".join(out + ["</svg>", ""])
 
 
-def leaderboard_board(tracks_data, zh, images):
-    """Single unified bidirectional-scroll leaderboard across Dense and MoE tracks."""
+README_VIEWS = ROOT / "docs/readme"
+TRACK_SPECS = [
+    ("dense", None, "Dense · 49.152B", "CORE-22", ""),
+    ("moe-d768", "d768-240tpp", "MoE · d768", "MoE-CORE", "-moe-d768-240tpp"),
+    ("moe-d1024", "d1024-240tpp", "MoE · d1024", "MoE-CORE", "-moe-d1024-240tpp"),
+]
+
+
+def view_relpath(lang, track_key, metric_key):
+    if track_key == "dense" and metric_key == "bpb":
+        return "README.zh-CN.md" if lang == "zh" else "README.md"
+    return f"docs/readme/{lang}-{track_key}-{metric_key}.md"
+
+
+def view_href(cur_track, cur_metric, dst_track, dst_metric, lang, is_subview):
+    if (cur_track, cur_metric) == (dst_track, dst_metric):
+        return "#results"
+    target = view_relpath(lang, dst_track, dst_metric)
+    if is_subview:
+        if target.startswith("docs/readme/"):
+            return Path(target).name + "#results"
+        return "../../" + target + "#results"
+    return target + "#results"
+
+
+def rewrite_subview_paths(markdown_text):
+    """Rewrite root-relative asset and repository links for files inside docs/readme/."""
+    skip = ("http://", "https://", "#", "../", "mailto:")
+
+    def fix(val):
+        if val.startswith(skip):
+            return val
+        if val.startswith("docs/readme/"):
+            return val[len("docs/readme/"):]
+        return "../../" + val
+
+    text = re.sub(r'(href|src)="([^"]+)"', lambda m: f'{m.group(1)}="{fix(m.group(2))}"', markdown_text)
+    text = re.sub(r"\]\(([^)\s]+)\)", lambda m: f"]({fix(m.group(1))})", text)
+    return text
+
+
+def ensure_charts(tracks_map, zh, images):
+    """Generate all 12 leaderboard SVGs (3 tracks x 2 metrics x 2 languages)."""
     lang = "zh" if zh else "en"
-    headers, cells = [], []
-    # Show all default Final BPB rankings side-by-side first (Dense -> MoE), then CORE rankings.
-    for metric in ("bpb", "core"):
-        for track, rows in tracks_data:
-            name = track["name"] if track else "dense"
-            model = f"MoE · d{track['width']} · 240 TPP" if track else "Dense · 49.152B"
-            label = "MoE-CORE" if track else "CORE-22"
-            title = "Final BPB ↓" if metric == "bpb" else f"{label} ↑"
-            url = SITE + "#leaderboard?" + (f"track={name}&" if track else "")
-            suffix = f"-moe-{name}" if track else ""
-            ordered = ranked(rows, metric)
-            path = ASSETS / f"results{suffix}{'-core' if metric == 'core' else ''}-{lang}.svg"
-            images[path] = chart(ordered, metric, label, zh)
+    meta = {}
+    for track_key, track_name, model, core_label, suffix in TRACK_SPECS:
+        rows = tracks_map[track_key]
+        for metric_key in ("bpb", "core"):
+            ordered = ranked(rows, metric_key)
+            path = ASSETS / f"results{suffix}{'-core' if metric_key == 'core' else ''}-{lang}.svg"
+            images[path] = chart(ordered, metric_key, core_label, zh)
             eligible = [r for r in ordered if r["rank"]]
-            length = f"{len(eligible)} 项上榜" if zh else f"{len(eligible)} ranked"
-            link = url + "metric=" + metric
-            alt = ", ".join(f"{r['name']} {r[metric]:.{6 if metric == 'bpb' else 3}f}" for r in eligible[:5])
-            headers.append(f'<th align="left"><kbd>{model}</kbd> &nbsp;{title} <sub>({length})</sub></th>')
-            # GitHub preserves HTML table height and gives Markdown tables overflow:auto.
-            # Uniform 352px viewport height keeps every track aligned horizontally while scrolling vertically.
-            cells.append(
-                f'<td valign="top"><table height="352"><tr><td>'
-                f'<a href="{html.escape(link)}"><img width="720" src="{path.relative_to(ROOT)}" '
-                f'alt="{html.escape(model + " · " + title + " · " + alt)}"></a>'
-                f'</td></tr></table></td>'
-            )
-    equal_url = SITE + "#leaderboard?metric=equal"
-    note = (
-        f'<sub>† 历史记录不完整 · ‡ 仅参与 CORE 排名 · <a href="{equal_url}">等权 CORE ↗</a></sub>'
-        if zh else
-        f'<sub>† Partial record · ‡ CORE rank only · <a href="{equal_url}">Equal-weight CORE ↗</a></sub>'
-    )
-    out = [
-        "<table>",
-        "<thead><tr>",
-        *headers,
-        "</tr></thead>",
-        "<tbody><tr>",
-        *cells,
-        "</tr></tbody>",
-        "</table>",
-        "",
-        note,
+            alt = ", ".join(f"{r['name']} {r[metric_key]:.{6 if metric_key == 'bpb' else 3}f}" for r in eligible[:5])
+            meta[(track_key, metric_key)] = (path, len(rows), len(eligible), alt)
+    return meta
+
+
+def leaderboard_view(cur_track, cur_metric, meta, zh, is_subview=False):
+    """Render a 2D button-controlled full-width scrollable leaderboard view."""
+    lang = "zh" if zh else "en"
+    prefix = "../../" if is_subview else ""
+    ctrl = f"{prefix}.github/assets/readme/controls"
+    ui = f"{prefix}.github/assets/readme/ui"
+    docs_prefix = SITE + ("docs/zh-cn/" if zh else "docs/")
+
+    spec = next(s for s in TRACK_SPECS if s[0] == cur_track)
+    _, track_name, model, core_label, _ = spec
+    chart_path, row_count, _, alt = meta[(cur_track, cur_metric)]
+    metric_title = "Final BPB ↓" if cur_metric == "bpb" else f"{core_label} ↑"
+    obs_url = SITE + "#leaderboard?" + (f"track={track_name}&" if track_name else "") + f"metric={cur_metric}"
+
+    t_btns = []
+    for t_key, _, t_label, _, _ in TRACK_SPECS:
+        state = "on" if t_key == cur_track else "off"
+        href = view_href(cur_track, cur_metric, t_key, cur_metric, lang, is_subview)
+        t_btns.append(f'<a href="{href}"><img src="{ctrl}/track-{t_key}-{state}-{lang}.svg" alt="{t_label}" height="30"></a>')
+
+    core_btn_key = "core-dense" if cur_track == "dense" else "core-moe"
+    bpb_href = view_href(cur_track, cur_metric, cur_track, "bpb", lang, is_subview)
+    core_href = view_href(cur_track, cur_metric, cur_track, "core", lang, is_subview)
+    bpb_state = "on" if cur_metric == "bpb" else "off"
+    core_state = "on" if cur_metric == "core" else "off"
+
+    track_alt = "赛道" if zh else "Track"
+    metric_alt = "指标" if zh else "Metric"
+    controls = "\n".join([
+        "<p>",
+        f'<a href="#results"><img src="{ctrl}/lbl-track-{lang}.svg" alt="{track_alt}" height="30"></a>&thinsp;',
+        "&thinsp;\n".join(t_btns),
+        f'<a href="#results"><img src="{ctrl}/sep.svg" alt="" height="30"></a>',
+        f'<a href="#results"><img src="{ctrl}/lbl-metric-{lang}.svg" alt="{metric_alt}" height="30"></a>&thinsp;',
+        f'<a href="{bpb_href}"><img src="{ctrl}/metric-bpb-{bpb_state}-{lang}.svg" alt="Final BPB ↓" height="30"></a>&thinsp;',
+        f'<a href="{core_href}"><img src="{ctrl}/metric-{core_btn_key}-{core_state}-{lang}.svg" alt="{core_label} ↑" height="30"></a>',
+        "</p>",
+    ])
+
+    height = 392 if row_count > 7 else 326
+    chart_html = "\n".join([
+        f'<table height="{height}"><tr><td>',
+        f'<a href="{html.escape(obs_url)}"><img width="980" src="{prefix}{chart_path.relative_to(ROOT)}" '
+        f'alt="{html.escape(model + " · " + metric_title + " · " + alt)}"></a>',
+        "</td></tr></table>",
+    ])
+
+    action_pills = [
+        (obs_url, f"pill-observatory-{lang}.svg", "打开交互式观测站" if zh else "Open Interactive Observatory"),
+        (docs_prefix + ("moe/results/" if track_name else "results/leaderboard/"),
+         f"pill-{'moe-results' if track_name else 'full-table'}-{lang}.svg",
+         ("MoE 结果" if zh else "MoE Results") if track_name else ("完整榜单表格" if zh else "Full Table")),
+        (docs_prefix + "results/scoring/", f"pill-scoring-{lang}.svg", "计分说明" if zh else "Scoring Guide"),
     ]
-    return "\n".join(out)
+    if not track_name:
+        action_pills.append((SITE + "#leaderboard?metric=equal", f"pill-equal-core-{lang}.svg", "等权 CORE" if zh else "Equal-weight CORE"))
+    action_pills.append(("https://github.com/Interactive-Active-AI/NextTransformer/discussions/159",
+                         f"pill-d159-{lang}.svg", "Discussion #159"))
+
+    footer_lines = [
+        "<sub>† 历史记录不完整 · ‡ 仅参与 CORE 排名 · 图表内可上下滚动查看全部方法</sub>"
+        if (zh and not track_name) else
+        "<sub>† Partial record · ‡ CORE rank only · Scroll vertically inside the chart for all methods</sub>"
+        if (not zh and not track_name) else
+        "<sub>图表内可上下滚动查看全部方法 · 点击上方按钮切换赛道或排序指标</sub>"
+        if zh else
+        "<sub>Scroll vertically inside the chart for all methods · Click buttons above to switch track or metric</sub>",
+        "",
+        "<p>",
+        "&thinsp;\n".join(
+            f'<a href="{html.escape(u)}"><img src="{ui}/{img}" alt="{html.escape(a)}" height="26"></a>'
+            for u, img, a in action_pills
+        ),
+        "</p>",
+    ]
+    return "\n\n".join([controls, chart_html, "\n".join(footer_lines)])
 
 
 def moe_tracks():
@@ -502,10 +587,31 @@ def readme_sections(path, chinese, images):
         names = [METHOD_LABELS.get(card["id"], card["name"]) + (r"\*" if card.get("status") == "pending" else "")
                  for card in cards if card["family"] == family]
         table.append(f"| {badge} | {' · '.join(names)} |")
-    tracks_data = [(None, leaderboard_rows()), *moe_leaderboard_tracks()]
-    text = splice(path.read_text(), leaderboard_board(tracks_data, chinese, images))
-    text = splice(text, "\n".join(table), "<!-- generated:model-zoo -->", "<!-- /generated:model-zoo -->")
-    return splice(text, moe_snapshot(chinese), MOE_START, MOE_END)
+
+    moe_by_name = {track["name"]: rows for track, rows in moe_leaderboard_tracks()}
+    tracks_map = {
+        "dense": leaderboard_rows(),
+        "moe-d768": moe_by_name["d768-240tpp"],
+        "moe-d1024": moe_by_name["d1024-240tpp"],
+    }
+    meta = ensure_charts(tracks_map, chinese, images)
+
+    base = path.read_text()
+    base = splice(base, "\n".join(table), "<!-- generated:model-zoo -->", "<!-- /generated:model-zoo -->")
+    base = splice(base, moe_snapshot(chinese), MOE_START, MOE_END)
+
+    main_text = splice(base, leaderboard_view("dense", "bpb", meta, chinese, is_subview=False))
+    lang = "zh" if chinese else "en"
+    subviews = {}
+    sub_base = rewrite_subview_paths(base)
+    for track_key, _, _, _, _ in TRACK_SPECS:
+        for metric_key in ("bpb", "core"):
+            if (track_key, metric_key) == ("dense", "bpb"):
+                continue
+            target = ROOT / view_relpath(lang, track_key, metric_key)
+            block = leaderboard_view(track_key, metric_key, meta, chinese, is_subview=True)
+            subviews[target] = splice(sub_base, block)
+    return main_text, subviews
 
 
 def chinese_leaderboard(table):
@@ -525,13 +631,17 @@ def outputs():
     zh = DOCS / "zh-cn"
     zh_leaderboard = zh / "results/leaderboard.md"
     images = {}
+    en_text, en_views = readme_sections(readme, False, images)
+    zh_text, zh_views = readme_sections(readme_zh, True, images)
     return {DOCS/"methods/zoo.md": zoo(), DOCS/"methods/configurations.md": configurations(),
             zh/"methods/zoo.md": zoo(True), zh/"methods/configurations.md": configurations(True),
             DOCS/"moe/results.md": moe_results(), zh/"moe/results.md": moe_results(True),
             zh_leaderboard: splice(zh_leaderboard.read_text(), chinese_leaderboard(docs_table)),
             leaderboard: splice(leaderboard.read_text(), docs_table),
-            readme: readme_sections(readme, False, images),
-            readme_zh: readme_sections(readme_zh, True, images),
+            readme: en_text,
+            readme_zh: zh_text,
+            **en_views,
+            **zh_views,
             **images}
 
 
@@ -549,6 +659,7 @@ def main():
         for path in stale: print(f"out of date: {path.relative_to(ROOT)} (run python docs/scripts/generate.py)")
         sys.exit(1 if stale else 0)
     for path in stale:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(files[path])
     print(f"updated {len(stale)} file(s)" if stale else "all generated files are up to date")
 

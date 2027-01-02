@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="114" viewBox="0 0 960 114">
+<rect x="1" y="1" width="958" height="112" rx="16" fill="#F8FAFD" stroke="#DCE5F2" stroke-width="1.4"/>
+<rect x="16" y="14" width="300" height="86" rx="12" fill="#FFFFFF" stroke="#E2E9F3" stroke-width="1.1"/>
+<rect x="30" y="28" width="6" height="58" rx="3" fill="#D85A77"/>
+<text x="46" y="44" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="14.5" font-weight="750" fill="#1F2D3D">20 Designs · 37 Op Groups</text>
+<text x="46" y="65" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.8" font-weight="600" fill="#D85A77">Standalone PyTorch + Triton / CUDA</text>
+<text x="46" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.2" font-weight="500" fill="#637387">Includes 7 reusable building blocks</text>
+<rect x="330" y="14" width="300" height="86" rx="12" fill="#FFFFFF" stroke="#E2E9F3" stroke-width="1.1"/>
+<rect x="344" y="28" width="6" height="58" rx="3" fill="#1E9B6E"/>
+<text x="360" y="44" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="14.5" font-weight="750" fill="#1F2D3D">23 / 23 Parity Checks Passed</text>
+<text x="360" y="65" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.8" font-weight="600" fill="#1E9B6E">22 matched every step (SM80 · 50 steps)</text>
+<text x="360" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.2" font-weight="500" fill="#637387">All 6 seeds each for mHC &amp; iHC matched</text>
+<rect x="644" y="14" width="300" height="86" rx="12" fill="#FFFFFF" stroke="#E2E9F3" stroke-width="1.1"/>
+<rect x="658" y="28" width="6" height="58" rx="3" fill="#3B74D6"/>
+<text x="674" y="44" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="14.5" font-weight="750" fill="#1F2D3D">Up to 4.83× Faster · −11.02 GiB</text>
+<text x="674" y="65" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.8" font-weight="600" fill="#3B74D6">Faster &amp; lighter in all 9 SM80 configs</text>
+<text x="674" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="11.2" font-weight="500" fill="#637387">Block MSAR 4.83× · mHC 2.63×–2.71×</text>
+</svg>

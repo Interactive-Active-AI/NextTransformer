@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="106" height="26" viewBox="0 0 106 26">
+
+<rect x="0.75" y="0.75" width="104.50" height="24.50" rx="13" fill="#EEF4FD" stroke="#C5D9F7" stroke-width="1.2"/>
+<text x="14.0" y="17.2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif" font-size="12" font-weight="600" fill="#235596">Dense 协议</text>
+<path d="M89.0 16.0 L95.0 10.0 M90.5 10.0 H95.0 V14.5" fill="none" stroke="#235596" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+</svg>
